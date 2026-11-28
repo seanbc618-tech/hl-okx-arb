@@ -27,6 +27,34 @@ def _select_strategy(cfg, name: str | None) -> dict:
     return cfg
 
 
+def cmd_scan(cfg) -> int:
+    from paper.venues.scan import run_scan
+
+    doc = run_scan(cfg, write=True)
+    counts = doc["counts"]
+    print(
+        "scan",
+        doc["clock"]["utc"],
+        "beijing",
+        doc["clock"]["beijing"],
+        "scanned",
+        counts["scanned"],
+        "skipped",
+        counts["skipped"],
+        "basis_clears",
+        counts["basis_clears"],
+        "funding_clears",
+        counts["funding_clears"],
+        "orders_submitted",
+        doc["orders_submitted"],
+    )
+    wrote = doc.get("wrote") or {}
+    if wrote:
+        print("wrote", wrote.get("markdown"))
+        print("wrote", wrote.get("json"))
+    return 0
+
+
 def cmd_list_strategies() -> int:
     for row in list_strategies():
         flag = " default" if row["default"] else ""
@@ -98,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("rtt")
     sub.add_parser("list-strategies")
+    sub.add_parser("scan", help="analysis-only public scan; no orders and no keys")
     pp = sub.add_parser("paper")
     pp.add_argument("--duration-seconds", type=int, default=120)
     pp.add_argument("--interval-seconds", type=float, default=15.0)
@@ -119,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if args.cmd == "list-strategies":
         return cmd_list_strategies()
+    if args.cmd == "scan":
+        return cmd_scan(load_config())
     cfg = load_config()
     chosen = getattr(args, "strategy", None)
     if chosen or args.cmd in ("paper", "backtest"):
