@@ -28,6 +28,7 @@ from paper.engine.signals import (
 )
 from paper.engine.snapshots import PublicMarketCache, fetch_live_snapshots, hl_tiers_for_coin
 from paper.engine.universe import is_banned_from_cfg
+from paper.strategies.registry import create_strategy, resolve_strategy_name
 
 BJT = ZoneInfo("Asia/Shanghai")
 
@@ -68,6 +69,9 @@ class PaperEngine:
         self.confirm_buf: dict[str, list[Decision]] = {}
         self.market_cache = PublicMarketCache(self.cfg)
         self._last_snaps: dict[str, Snapshot] = {}
+        self.strategy_name = resolve_strategy_name(self.cfg)
+        self.strategy = create_strategy(self.strategy_name, self.cfg)
+        self._strategy_started = False
         self._load()
 
     def _load(self) -> None:
@@ -337,26 +341,31 @@ class PaperEngine:
         # Re-observe after forced closes so realized PnL updates circuits.
         self._observe_marked(snaps, day_key)
 
-        for coin, snap in snaps.items():
-            pos = self.portfolio.positions.get(coin)
-            if not pos:
-                continue
-            dec = evaluate_exit(snap, self.cfg, pos, now)
-            self.log_signal(coin, dec)
-            if dec.action == "exit":
-                self.close_position(snap, dec.reason)
-
-        for coin, snap in snaps.items():
-            if is_banned_from_cfg(coin, self.cfg):
-                dec = Decision("reject", "blacklist", {})
+        # hl_okx_basis keeps the locked evaluate_entry / evaluate_exit path.
+        # Other plugins speak Intent; the same risk checks still wrap them.
+        if self.strategy_name != "hl_okx_basis":
+            self._plugin_step(snaps, now)
+        else:
+            for coin, snap in snaps.items():
+                pos = self.portfolio.positions.get(coin)
+                if not pos:
+                    continue
+                dec = evaluate_exit(snap, self.cfg, pos, now)
                 self.log_signal(coin, dec)
-                continue
-            if coin in self.portfolio.positions:
-                continue
-            dec = evaluate_entry(snap, self.cfg, now_ms=now)
-            self.log_signal(coin, dec)
-            if dec.action in ("enter_losh", "enter_lhso"):
-                self.confirm_and_maybe_open(snap, dec)
+                if dec.action == "exit":
+                    self.close_position(snap, dec.reason)
+
+            for coin, snap in snaps.items():
+                if is_banned_from_cfg(coin, self.cfg):
+                    dec = Decision("reject", "blacklist", {})
+                    self.log_signal(coin, dec)
+                    continue
+                if coin in self.portfolio.positions:
+                    continue
+                dec = evaluate_entry(snap, self.cfg, now_ms=now)
+                self.log_signal(coin, dec)
+                if dec.action in ("enter_losh", "enter_lhso"):
+                    self.confirm_and_maybe_open(snap, dec)
 
         self.log_equity(snaps)
         self._persist()
@@ -369,6 +378,79 @@ class PaperEngine:
             soft=self.risk.soft_circuit,
             hard=self.risk.hard_circuit,
         )
+
+    def _plugin_step(self, snaps: dict[str, Snapshot], now: int) -> None:
+        """Apply plugin intents. Hedge pairs reuse the paper fill path. No live orders."""
+        from paper.strategies.context import context_from_snapshots
+
+        ctx = context_from_snapshots(
+            self.cfg,
+            snaps,
+            self.portfolio.positions,
+            self.marked_equity(snaps),
+            self.last_usdc,
+            now,
+        )
+        if not self._strategy_started:
+            self.strategy.on_start(ctx)
+            self._strategy_started = True
+        try:
+            intents = list(self.strategy.on_bar(ctx) or [])
+        except Exception as exc:  # noqa: BLE001
+            self.event("strategy_error", strategy=self.strategy_name, error=str(exc))
+            return
+        if not intents:
+            for coin in snaps:
+                self.log_signal(coin, Decision("flat", "no_intent", {"strategy": self.strategy_name}))
+            return
+        by_coin: dict[str, list] = {}
+        for intent in intents:
+            if is_banned_from_cfg(intent.symbol, self.cfg):
+                self.event("skip_open", reason="blacklist", symbol=intent.symbol, strategy=self.strategy_name)
+                continue
+            coin = intent.symbol.split("-")[0]
+            for name, spec in (self.cfg.get("specs") or {}).items():
+                if intent.symbol in (spec.get("okx_inst_id"), spec.get("hl_coin")):
+                    coin = name
+                    break
+            by_coin.setdefault(coin, []).append(intent)
+        for coin, batch in by_coin.items():
+            snap = snaps.get(coin)
+            if snap is None:
+                self.event("skip_open", coin=coin, reason="no_snapshot", strategy=self.strategy_name)
+                continue
+            okx = [i for i in batch if i.venue == "okx"]
+            hl = [i for i in batch if i.venue == "hl"]
+            if len(okx) == 1 and len(hl) == 1 and okx[0].side != hl[0].side:
+                if okx[0].side == "buy" and hl[0].side == "sell":
+                    action = "enter_losh"
+                elif okx[0].side == "sell" and hl[0].side == "buy":
+                    action = "enter_lhso"
+                else:
+                    self.event("skip_open", coin=coin, reason="bad_hedge_sides", strategy=self.strategy_name)
+                    continue
+                pos = self.portfolio.positions.get(coin)
+                closing = False
+                if pos:
+                    held = pos.get("direction")
+                    closing = (held == "losh" and action == "enter_lhso") or (held == "lhso" and action == "enter_losh")
+                if closing:
+                    self.log_signal(coin, Decision("exit", okx[0].reason, {"strategy": self.strategy_name}))
+                    self.close_position(snap, okx[0].reason)
+                    continue
+                if pos:
+                    continue
+                dec = Decision(action, okx[0].reason, {"strategy": self.strategy_name, "size": okx[0].size})
+                self.log_signal(coin, dec)
+                self.confirm_and_maybe_open(snap, dec)
+                continue
+            self.event(
+                "plugin_intent_not_filled",
+                coin=coin,
+                strategy=self.strategy_name,
+                n=len(batch),
+                note="single-venue intents are backtested on candles; the hedge paper loop does not invent a fill",
+            )
 
     def poll_live(self, coins: list[str]) -> dict[str, Snapshot]:
         ts = self.clock.now_ms()

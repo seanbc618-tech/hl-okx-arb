@@ -398,6 +398,7 @@ def run_btc_backtest(cfg=None, days: int = 30) -> int:
 ## 价差样本（小时收盘 raw mid，1:1 报价数字）
 
 - 均值 / 中位 / 最小 / 最大 / 最大绝对值：{ss['mean']} / {ss['median']} / {ss['min']} / {ss['max']} / {ss['max_abs']}
+- 最小是 OKX 低于 HL 的一侧，最大是 OKX 高于 HL 的一侧。不要把最小一侧的绝对值写成两边都达到的「最大价差」。正侧只到最大这个数，负侧只到最小这个数，两边都远低于 32 bps。
 - |差|≥10 / 19 / 32 bps 占比：{ss['frac_abs_ge_10']} / {ss['frac_abs_ge_19']} / {ss['frac_abs_ge_32']}
 
 ## 第 10.3 节指标

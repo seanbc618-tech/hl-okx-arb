@@ -1,0 +1,332 @@
+{
+  "strategy": "ma_trend",
+  "directional": true,
+  "not_live_trading": true,
+  "window": {
+    "start_ms": 1793214743446,
+    "end_ms": 1795806743446,
+    "days": 30,
+    "cache": "backtest/data/btc_30d.json",
+    "refreshed": false
+  },
+  "sample": {
+    "matched_hourly_bars": 720,
+    "okx_funding_events": 90,
+    "hl_funding_events": 720,
+    "okx_interval_hours": 8.0,
+    "okx_interval_source": "history_gap"
+  },
+  "costs": {
+    "taker_four_leg_bps": 19.0,
+    "slip_buffer_bps": 8.0,
+    "entry_hurdle_bps": 27.0,
+    "maker_not_used": true,
+    "basis_entry_threshold_bps": 32.0,
+    "note": "Hedge plugins reserve taker+slip at entry and do not assume maker. Directional plugins pay taker plus min slip on each candle fill. Hourly closes are not executable books."
+  },
+  "spread_stats_bps": {
+    "n": 720,
+    "mean": -1.137670639247888,
+    "median": -1.0702380327009926,
+    "min": -7.943920217277399,
+    "max": 4.946649802837368,
+    "max_abs": 7.943920217277399,
+    "frac_abs_ge_10": 0.0,
+    "frac_abs_ge_19": 0.0,
+    "frac_abs_ge_32": 0.0
+  },
+  "known_next_settlement": {
+    "max_best_edge_bps": 0.0,
+    "samples": 0,
+    "hl_hourly_times_8_used": false,
+    "scored": "next OKX settlement and next HL hour only"
+  },
+  "ex_post_funding": {
+    "full_sample": {
+      "okx_settlements": 90,
+      "hl_hours": 720,
+      "okx_signed_bps": 41.204584472144006,
+      "hl_signed_bps": 62.82175500000001,
+      "okx_abs_bps": 48.900242833052005,
+      "hl_abs_bps": 74.833437,
+      "static_losh_bps": 21.617170527856004,
+      "static_lhso_bps": -21.617170527856004,
+      "best_static_bps": 21.617170527856004,
+      "best_static_direction": "losh",
+      "span_days": 29.958333449074075,
+      "best_static_bps_per_day": 0.7215745349988462,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "last_7d": {
+      "okx_settlements": 21,
+      "hl_hours": 169,
+      "okx_signed_bps": 4.7962129129969995,
+      "hl_signed_bps": 6.414465,
+      "okx_abs_bps": 7.777540101931,
+      "hl_abs_bps": 14.322281,
+      "static_losh_bps": 1.6182520870030004,
+      "static_lhso_bps": -1.6182520870030004,
+      "best_static_bps": 1.6182520870030004,
+      "best_static_direction": "losh",
+      "span_days": 7.0,
+      "best_static_bps_per_day": 0.2311788695718572,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "max_rolling_24h_best_static_bps": null
+  },
+  "performance": {
+    "end_equity": 9882.129585780398,
+    "pnl": -117.87041421960203,
+    "pnl_pct_on_capital": -1.1787041421960203,
+    "fees": -165.05818676439623,
+    "funding": 1.0391023464969102,
+    "price_pnl": 46.14867019829124,
+    "max_drawdown_pct": 5.582717359856618,
+    "trades": 15,
+    "entered": true,
+    "soft_circuit": true,
+    "hard_circuit": false,
+    "hard_reason": ""
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "patient_exempt_from_24h_48h": false
+  },
+  "conclusion": "Directional, not arbitrage. Trades 15, PnL -117.8704. Hourly closes can gap through the 0.8% single-trade stop. Candle fills, taker costs, shared circuits. This is not a live result and not a 30% annualized claim.",
+  "trades": [
+    {
+      "trade_id": "t1",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793304000000,
+      "closed_ms": 1793404800000,
+      "reason": "ma_trend:exit_short",
+      "fees": -10.908275175109125,
+      "funding": 3.487773735908138,
+      "price_pnl": 166.7724088924986,
+      "pnl": 159.3519074532976,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t2",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793466000000,
+      "closed_ms": 1793559600000,
+      "reason": "ma_trend:exit_long",
+      "fees": -11.007982161989535,
+      "funding": -2.6437953850265377,
+      "price_pnl": 14.513021799152613,
+      "pnl": 0.8612442521365402,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t3",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793574000000,
+      "closed_ms": 1793610000000,
+      "reason": "ma_trend:exit_long",
+      "fees": -10.980193771573273,
+      "funding": -1.85524773430481,
+      "price_pnl": -36.01132441223006,
+      "pnl": -48.84676591810814,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t4",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793620800000,
+      "closed_ms": 1793707200000,
+      "reason": "ma_trend:exit_short",
+      "fees": -10.973789316667954,
+      "funding": 2.972745158552581,
+      "price_pnl": 47.65578787645062,
+      "pnl": 39.65474371833524,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t5",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793718000000,
+      "closed_ms": 1793750400000,
+      "reason": "ma_trend:exit_long",
+      "fees": -10.969177081120062,
+      "funding": -1.9950512835371152,
+      "price_pnl": -56.041670690798206,
+      "pnl": -69.00589905545539,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t6",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793757600000,
+      "closed_ms": 1793764800000,
+      "reason": "single_trade_loss",
+      "fees": -11.087717961684717,
+      "funding": 0.0,
+      "price_pnl": -159.4872030631207,
+      "pnl": -170.5749210248054,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t7",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793772000000,
+      "closed_ms": 1793880000000,
+      "reason": "ma_trend:exit_long",
+      "fees": -11.12033476559995,
+      "funding": -3.7188291479983056,
+      "price_pnl": 218.79048290899797,
+      "pnl": 203.95131899539973,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t8",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1793887200000,
+      "closed_ms": 1793980800000,
+      "reason": "ma_trend:exit_short",
+      "fees": -10.83758517523039,
+      "funding": 1.9015145227044057,
+      "price_pnl": 295.2996813992889,
+      "pnl": 286.3636107467629,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t9",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1794038400000,
+      "closed_ms": 1794052800000,
+      "reason": "ma_trend:exit_long",
+      "fees": -10.978371703399867,
+      "funding": 0.0,
+      "price_pnl": -39.324175636605226,
+      "pnl": -50.30254734000509,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t10",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1794063600000,
+      "closed_ms": 1794106800000,
+      "reason": "ma_trend:exit_short",
+      "fees": -11.011475719411397,
+      "funding": 1.5652441599961842,
+      "price_pnl": -20.864944384358687,
+      "pnl": -30.3111759437739,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t11",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1794139200000,
+      "closed_ms": 1794153600000,
+      "reason": "ma_trend:exit_long",
+      "fees": -10.985724782819961,
+      "funding": -0.1276523814841481,
+      "price_pnl": -25.954940327341152,
+      "pnl": -37.06831749164526,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t12",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1794171600000,
+      "closed_ms": 1794178800000,
+      "reason": "single_trade_loss",
+      "fees": -11.05374247072304,
+      "funding": 0.0,
+      "price_pnl": -97.71358313280005,
+      "pnl": -108.76732560352309,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t13",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1794207600000,
+      "closed_ms": 1794211200000,
+      "reason": "single_trade_loss",
+      "fees": -11.051367131157642,
+      "funding": 0.9704808854360817,
+      "price_pnl": -93.39478392298604,
+      "pnl": -103.4756701687076,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t14",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1794315600000,
+      "closed_ms": 1794319200000,
+      "reason": "single_trade_loss",
+      "fees": -11.049413036636714,
+      "funding": 0.0,
+      "price_pnl": -89.8418847940274,
+      "pnl": -100.89129783066412,
+      "venues": [
+        "okx"
+      ]
+    },
+    {
+      "trade_id": "t15",
+      "coin": "BTC",
+      "tag": "directional",
+      "opened_ms": 1794322800000,
+      "closed_ms": 1794340800000,
+      "reason": "single_trade_loss",
+      "fees": -11.043036511272607,
+      "funding": 0.4819198162504359,
+      "price_pnl": -78.24820231382994,
+      "pnl": -88.8093190088521,
+      "venues": [
+        "okx"
+      ]
+    }
+  ],
+  "supports_30pct_annualized": false
+}

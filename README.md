@@ -85,6 +85,34 @@ venv/bin/python -m pip install PyYAML pytest
 
 再次启动纸面若发现已有 `state.json`，引擎会加载后继续追加日志。读某一轮记录时，按该轮 `paper_start` / `paper_stop` 的时间切分。
 
+### 2.1 策略插件（纸面 / 回测，不是实盘）
+
+同一套程序可以切换策略。接口只有一个：`on_start` / `on_bar` 返回 `Intent` 列表 / `on_stop`。`Intent` 只有 venue、symbol、side、size、type、reason，是意向，不是交易所订单。宿主用共享风控包住它。
+
+`paper/config.yaml` 的 `strategy` 选择插件。命令行 `--strategy NAME` 覆盖该字段。
+
+```bash
+paper/run.sh list-strategies
+python -m paper.cli list-strategies
+paper/run.sh backtest --strategy hl_okx_basis
+paper/run.sh backtest --strategy funding_carry
+paper/run.sh backtest --strategy patient_funding_carry
+```
+
+默认 `hl_okx_basis`。不要把它改名叫别的插件。32/40 bps、24 小时持仓、48 小时硬上限保持不动。
+
+| 插件 | 做什么 | 这份 30 日 BTC 公共数据上的结果 |
+| --- | --- | --- |
+| `hl_okx_basis` | 同标的 OKX/HL 对冲，币等额，taker，主力 32 bps / 次级 40 bps | 0 笔。小时收盘 mid 均值 -1.13767、中位 -1.07024、最小 -7.94392、最大 +4.94665 bps。最小是 OKX 更便宜的一侧，不是两边都到过约 7.94 bps；正侧只到约 +4.95 |
+| `funding_carry` | 只在「下一笔 OKX 结算 + 下一小时 HL」能覆盖四腿 taker 19 bps + 8 bps 滑点缓冲时进场。OKX 周期按公开时间间隔读（1/2/4/8 小时）。不把 HL 小时费率 ×8 当成锁定收入。持仓仍是 24h/48h | 0 笔。样本里这笔已知收入最大约 1.18 bps，门槛 27 bps。事后把未来 24 小时资金费全加总，最大也只有约 3.32 bps |
+| `patient_funding_carry` | 同样的结算记账，但允许用 30 天复核/翻向时钟，而不是 24h/48h。2x/3x、5%/8%/4%、0.8% 盯市止损仍然有效，可以更早平仓 | 0 笔。最近 7 日事后静态净额约 0.23 bps/天，按这个速度 30 天也覆盖不了 19 bps taker。全窗口事后静态合计不是成交 |
+
+`grid` 和 `ma_trend` 是单所、有方向的可选插件，不是对冲。报告里写了 Directional。它们用 taker，不用 maker，并且同样经过熔断；小时 K 可能跳过 0.8% 止损。不要把它们的盈亏当成套利结果。
+
+这次没有做 `overlap_carry_screen`（次级仍是 40 bps，`secondaries` 仍为空，黑名单不变），也没有做 `okx_perp_vs_expiry`（没有可核验的到期合约成交序列，不编造成交）。
+
+报告在 `paper/reports/backtest_<策略名>.md` 和同名 `.json`。先看窗口、成本假设、交易笔数、PnL、最大回撤，再看结论里写明样本**不能**支持什么。0 笔是结果，不是没跑完。这不是实盘，也不支持 30% 年化。
+
 ---
 
 ## 3. 命令一览（无活进程时）
@@ -92,12 +120,18 @@ venv/bin/python -m pip install PyYAML pytest
 ```bash
 # 在仓库根目录
 paper/run.sh test                 # 离线单测
-paper/run.sh backtest-btc --days 30
+paper/run.sh list-strategies
+paper/run.sh backtest --strategy hl_okx_basis
+paper/run.sh backtest --strategy funding_carry
+paper/run.sh backtest --strategy patient_funding_carry
+paper/run.sh backtest-btc --days 30   # 旧的单策略报告；默认会重新下载公共数据
 paper/run.sh accept               # 第 9.4 节验收；会写 RTT 报告并打公共 API
 paper/run.sh rtt                  # 只测公共 API RTT，覆盖 api_rtt.*
-paper/run.sh paper --duration-seconds N --interval-seconds S
+paper/run.sh paper --strategy hl_okx_basis --duration-seconds N --interval-seconds S
 paper/run.sh help
 ```
+
+`backtest` 默认读已有的 `backtest/data/btc_30d.json`，不重新下载。`--refresh` 才会再拉公共 K 线。`--strategy` 覆盖 `paper/config.yaml` 里的 `strategy`。这是纸面回测，不是实盘。
 
 等价：在仓库根目录 `export PYTHONPATH=.` 后 `venv/bin/python -m paper.cli {test 以外的子命令}`。`test` 走 pytest。
 
@@ -179,7 +213,8 @@ tail -n 10 paper/logs/equity.csv
 | 文件 | 内容 |
 | --- | --- |
 | `paper/reports/ACCEPTANCE.md` | 第 9.4 节验收（后轮还含相加缓冲、0.8% 止损、新鲜度回归） |
-| `paper/reports/BTC_BACKTEST_30D.md` | BTC ≥30 日回测指标、假设与缺口 |
+| `paper/reports/BTC_BACKTEST_30D.md` | 旧的 BTC ≥30 日回测。价差最小约 -7.94 bps 是负侧，正侧最大约 +4.95 bps |
+| `paper/reports/backtest_<策略>.md` | 可切换插件的回测：窗口、成本、笔数、PnL、最大回撤、样本不能支持的结论 |
 | `paper/reports/api_rtt.md` | 公共 API RTT（活纸面启动时写过一轮）；`api_rtt_accept_round.*` 是验收阶段备份 |
 | `IMPLEMENTATION_REPORT.md` | 首轮实现与验收/回测汇报 |
 | `REVIEW_FIX_REPORT.md` | 复审修改（相加缓冲、缓存并行、新鲜度、0.8% 止损）与 24h 启动证据 |
