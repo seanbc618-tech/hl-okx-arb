@@ -1,0 +1,467 @@
+{
+  "title": "Intrabar public-candle check for five alt basis hours",
+  "not_a_book": true,
+  "not_live_trading": true,
+  "funding_hurdle_unchanged_bps": 27,
+  "entry_gate_unchanged_bps": {
+    "majors": 32,
+    "alts": 40
+  },
+  "spread_measured": false,
+  "fetched_at_utc": "2026-11-28 10:44:35 UTC",
+  "fetched_at_bjt": "2026-11-28 18:44:35 北京时间",
+  "sources": {
+    "okx": "GET https://www.okx.com/api/v5/market/history-candles",
+    "hl": "POST https://api.hyperliquid.xyz/info {type:candleSnapshot}"
+  },
+  "not_used": [
+    "order book",
+    "bid",
+    "ask",
+    "trades",
+    "l2",
+    "third-party tape"
+  ],
+  "hl_recent_control": {
+    "coin": "NEAR",
+    "start_ms": 1795855475694,
+    "end_ms": 1795862675694,
+    "start_bjt": "2026-11-28 16:44",
+    "end_bjt": "2026-11-28 18:44",
+    "intervals": {
+      "1m": {
+        "n": 121,
+        "first_bjt": "2026-11-28 16:44",
+        "last_bjt": "2026-11-28 18:44"
+      },
+      "5m": {
+        "n": 25,
+        "first_bjt": "2026-11-28 16:40",
+        "last_bjt": "2026-11-28 18:40"
+      }
+    }
+  },
+  "data_file": "backtest/data/alt_basis_intrabar_1m_5m.json",
+  "windows": [
+    {
+      "id": "NEAR_20260822",
+      "coin": "NEAR",
+      "entry_bjt": "2026-08-22 05:00",
+      "hold_hours": 2,
+      "cover_hours_bjt": [
+        "2026-08-22 04:00",
+        "2026-08-22 05:00",
+        "2026-08-22 06:00",
+        "2026-08-22 07:00"
+      ],
+      "pulled_start_bjt": "2026-08-22 04:00",
+      "pulled_end_exclusive_bjt": "2026-08-22 08:00",
+      "hourly_already_reported": {
+        "entry_open_spread_bps": -14.57271,
+        "entry_close_spread_bps": -48.30304,
+        "exit_open_spread_bps": -27.18075,
+        "exit_close_spread_bps": -17.79586,
+        "hold_hours": 2.0,
+        "windows": [
+          "180d"
+        ]
+      },
+      "okx": {
+        "1m": {
+          "n": 240,
+          "first_bjt": "2026-08-22 04:00",
+          "last_bjt": "2026-08-22 07:59",
+          "gaps": 0,
+          "unconfirmed": 0
+        },
+        "5m": {
+          "n": 48,
+          "first_bjt": "2026-08-22 04:00",
+          "last_bjt": "2026-08-22 07:55",
+          "gaps": 0,
+          "unconfirmed": 0
+        }
+      },
+      "hl": {
+        "1m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "5m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "1h": {
+          "n_returned": 5,
+          "n_open_in_window": 4,
+          "first_bjt": "2026-08-22 04:00",
+          "last_bjt": "2026-08-22 07:00"
+        }
+      },
+      "spread": {
+        "1m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 240,
+          "hl_n": 0,
+          "okx_gaps": 0
+        },
+        "5m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 48,
+          "hl_n": 0,
+          "okx_gaps": 0
+        }
+      }
+    },
+    {
+      "id": "NEAR_20261005",
+      "coin": "NEAR",
+      "entry_bjt": "2026-10-05 11:00",
+      "hold_hours": 1,
+      "cover_hours_bjt": [
+        "2026-10-05 10:00",
+        "2026-10-05 11:00",
+        "2026-10-05 12:00"
+      ],
+      "pulled_start_bjt": "2026-10-05 10:00",
+      "pulled_end_exclusive_bjt": "2026-10-05 13:00",
+      "hourly_already_reported": {
+        "entry_open_spread_bps": -10.74038,
+        "entry_close_spread_bps": -53.99724,
+        "exit_open_spread_bps": -51.73604,
+        "exit_close_spread_bps": -4.31739,
+        "hold_hours": 1.0,
+        "windows": [
+          "90d",
+          "180d"
+        ]
+      },
+      "okx": {
+        "1m": {
+          "n": 180,
+          "first_bjt": "2026-10-05 10:00",
+          "last_bjt": "2026-10-05 12:59",
+          "gaps": 0,
+          "unconfirmed": 0
+        },
+        "5m": {
+          "n": 36,
+          "first_bjt": "2026-10-05 10:00",
+          "last_bjt": "2026-10-05 12:55",
+          "gaps": 0,
+          "unconfirmed": 0
+        }
+      },
+      "hl": {
+        "1m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "5m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "1h": {
+          "n_returned": 4,
+          "n_open_in_window": 3,
+          "first_bjt": "2026-10-05 10:00",
+          "last_bjt": "2026-10-05 12:00"
+        }
+      },
+      "spread": {
+        "1m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 180,
+          "hl_n": 0,
+          "okx_gaps": 0
+        },
+        "5m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 36,
+          "hl_n": 0,
+          "okx_gaps": 0
+        }
+      }
+    },
+    {
+      "id": "OP_20260923",
+      "coin": "OP",
+      "entry_bjt": "2026-09-23 22:00",
+      "hold_hours": 1,
+      "cover_hours_bjt": [
+        "2026-09-23 21:00",
+        "2026-09-23 22:00",
+        "2026-09-23 23:00"
+      ],
+      "pulled_start_bjt": "2026-09-23 21:00",
+      "pulled_end_exclusive_bjt": "2026-09-24 00:00",
+      "hourly_already_reported": {
+        "entry_open_spread_bps": -16.49918,
+        "entry_close_spread_bps": -44.33186,
+        "exit_open_spread_bps": 7.14201,
+        "exit_close_spread_bps": -8.13736,
+        "hold_hours": 1.0,
+        "windows": [
+          "90d",
+          "180d"
+        ]
+      },
+      "okx": {
+        "1m": {
+          "n": 180,
+          "first_bjt": "2026-09-23 21:00",
+          "last_bjt": "2026-09-23 23:59",
+          "gaps": 0,
+          "unconfirmed": 0
+        },
+        "5m": {
+          "n": 36,
+          "first_bjt": "2026-09-23 21:00",
+          "last_bjt": "2026-09-23 23:55",
+          "gaps": 0,
+          "unconfirmed": 0
+        }
+      },
+      "hl": {
+        "1m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "5m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "1h": {
+          "n_returned": 4,
+          "n_open_in_window": 3,
+          "first_bjt": "2026-09-23 21:00",
+          "last_bjt": "2026-09-23 23:00"
+        }
+      },
+      "spread": {
+        "1m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 180,
+          "hl_n": 0,
+          "okx_gaps": 0
+        },
+        "5m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 36,
+          "hl_n": 0,
+          "okx_gaps": 0
+        }
+      }
+    },
+    {
+      "id": "AAVE_20260822",
+      "coin": "AAVE",
+      "entry_bjt": "2026-08-22 04:00",
+      "hold_hours": 2,
+      "cover_hours_bjt": [
+        "2026-08-22 03:00",
+        "2026-08-22 04:00",
+        "2026-08-22 05:00",
+        "2026-08-22 06:00"
+      ],
+      "pulled_start_bjt": "2026-08-22 03:00",
+      "pulled_end_exclusive_bjt": "2026-08-22 07:00",
+      "hourly_already_reported": {
+        "entry_open_spread_bps": -15.44402,
+        "entry_close_spread_bps": -49.65753,
+        "exit_open_spread_bps": -38.54197,
+        "exit_close_spread_bps": -23.17497,
+        "hold_hours": 2.0,
+        "windows": [
+          "180d"
+        ]
+      },
+      "okx": {
+        "1m": {
+          "n": 240,
+          "first_bjt": "2026-08-22 03:00",
+          "last_bjt": "2026-08-22 06:59",
+          "gaps": 0,
+          "unconfirmed": 0
+        },
+        "5m": {
+          "n": 48,
+          "first_bjt": "2026-08-22 03:00",
+          "last_bjt": "2026-08-22 06:55",
+          "gaps": 0,
+          "unconfirmed": 0
+        }
+      },
+      "hl": {
+        "1m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "5m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "1h": {
+          "n_returned": 5,
+          "n_open_in_window": 4,
+          "first_bjt": "2026-08-22 03:00",
+          "last_bjt": "2026-08-22 06:00"
+        }
+      },
+      "spread": {
+        "1m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 240,
+          "hl_n": 0,
+          "okx_gaps": 0
+        },
+        "5m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 48,
+          "hl_n": 0,
+          "okx_gaps": 0
+        }
+      }
+    },
+    {
+      "id": "DOGE_20260822",
+      "coin": "DOGE",
+      "entry_bjt": "2026-08-22 05:00",
+      "hold_hours": 1,
+      "cover_hours_bjt": [
+        "2026-08-22 04:00",
+        "2026-08-22 05:00",
+        "2026-08-22 06:00"
+      ],
+      "pulled_start_bjt": "2026-08-22 04:00",
+      "pulled_end_exclusive_bjt": "2026-08-22 07:00",
+      "hourly_already_reported": {
+        "entry_open_spread_bps": -23.32975,
+        "entry_close_spread_bps": -66.0769,
+        "exit_open_spread_bps": -65.31863,
+        "exit_close_spread_bps": -21.32841,
+        "hold_hours": 1.0,
+        "windows": [
+          "180d"
+        ]
+      },
+      "okx": {
+        "1m": {
+          "n": 180,
+          "first_bjt": "2026-08-22 04:00",
+          "last_bjt": "2026-08-22 06:59",
+          "gaps": 0,
+          "unconfirmed": 0
+        },
+        "5m": {
+          "n": 36,
+          "first_bjt": "2026-08-22 04:00",
+          "last_bjt": "2026-08-22 06:55",
+          "gaps": 0,
+          "unconfirmed": 0
+        }
+      },
+      "hl": {
+        "1m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "5m": {
+          "n_returned": 0,
+          "n_open_in_window": 0,
+          "first_bjt": null,
+          "last_bjt": null
+        },
+        "1h": {
+          "n_returned": 4,
+          "n_open_in_window": 3,
+          "first_bjt": "2026-08-22 04:00",
+          "last_bjt": "2026-08-22 06:00"
+        }
+      },
+      "spread": {
+        "1m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 180,
+          "hl_n": 0,
+          "okx_gaps": 0
+        },
+        "5m": {
+          "measured": false,
+          "reason": "missing_hl_candles",
+          "n_paired": 0,
+          "n_past_40": null,
+          "longest_run_bars": null,
+          "longest_run_minutes": null,
+          "okx_n": 36,
+          "hl_n": 0,
+          "okx_gaps": 0
+        }
+      }
+    }
+  ],
+  "stop": "Hyperliquid candleSnapshot returned 0 one-minute bars and 0 five-minute bars in every listed window. OKX history-candles returned a complete 1m and 5m grid. The cross-venue spread needs both. No OKX-only path was used as a spread, and no bars were invented for Hyperliquid. Minutes past 40 bps are unknown, not zero."
+}

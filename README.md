@@ -128,6 +128,8 @@ python -m paper.cli backtest-universe
 
 这几笔平仓的压力测试写在 `paper/reports/stress_alt_basis_close_fills.md`，不改原来的 30/90/180 报告，也不把小时收盘写成订单簿。匹配上的小时 K 是 90 日 2160 根、180 日 4320 根。缓存里的 `coverage.overlap_hours` 是首尾时间相减，所以会显示 2159 / 4319，那是跨度不是根数。NEAR、OP、AAVE、DOGE 的成交都是负向收盘穿过 40 bps，1 到 2 根小时 K 后以 `stop_adverse` 平仓；同一根 K 的开盘价差没有过 40 bps。缓存没有 bid/ask/L2，做不了盘口相对中间价的实测扣减。把滑点从模拟器实际预留的 8 bps 放到配置里的 16 bps，八月的 NEAR 和 AAVE 就不再为正；OP 若改用下一小时开盘成交则为亏。`confirmed_hl_okx_basis` 仍走原来的 Intent 接口，要求连续两根收盘都越过 32/40 bps 才进场，门槛和止损没有放宽。180 日里只有 AAVE 一笔，价差盈亏盖不住 27 bps 费用，净额靠持仓内实际结算的资金费才到约 +0.64 USD，把滑点按 16 bps 计则为负。其余币对 0 笔。默认策略仍是 `hl_okx_basis`。
 
+同一五笔成交的 1 分钟 / 5 分钟检查写在 `paper/reports/stress_alt_basis_intrabar.md`，不改上面的压力测试数字。OKX `history-candles` 在这些窗口有连续 1m 和 5m。同一窗口的 Hyperliquid `candleSnapshot` 1m 和 5m 返回 0 根，所以没有计算 OKX 减 HL 的分钟价差，也没有把缺的 K 线编出来。这仍不是订单簿。
+
 `overlap_carry_screen` 只做筛选，不下单，价差旗标保持 40 bps。`okx_perp_vs_expiry` 用 `BTC-USDT-SWAP` 对 `BTC-USD_UM-261225` 的小时收盘，不是 HL 对冲，也不是反向 `BTC-USD` 交割。它在 32 bps 和 24h/48h 下有成交，结果是亏损并触发熔断，不能当成可成交优势。`grid` / `ma_trend` 仍是方向策略，不是套利。
 
 ---

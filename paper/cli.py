@@ -117,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("backtest-venues")
     ub.add_argument("--days", type=int, default=30)
     sub.add_parser("stress-alt-basis")
+    intra = sub.add_parser("stress-alt-intrabar")
+    intra.add_argument("--fetch", action="store_true", help="re-query public 1m/5m candles into the new cache file")
     args = p.parse_args(argv)
     if args.cmd == "list-strategies":
         return cmd_list_strategies()
@@ -153,6 +155,10 @@ def main(argv: list[str] | None = None) -> int:
         from paper.strategies.alt_basis_stress import main as stress_main
 
         return stress_main()
+    if args.cmd == "stress-alt-intrabar":
+        from paper.strategies.alt_basis_intrabar import main as intrabar_main
+
+        return intrabar_main(["--fetch"] if getattr(args, "fetch", False) else [])
     if args.cmd == "backtest-btc":
         if chosen:
             return cmd_backtest(cfg, days=args.days, refresh=False)
