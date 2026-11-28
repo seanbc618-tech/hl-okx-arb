@@ -1,0 +1,4144 @@
+{
+  "snapshot_start": {
+    "unix_ms": 1795804835393,
+    "utc": "2026-11-27 18:40:35 UTC",
+    "bjt": "2026-11-28 02:40:35 北京时间 UTC+8",
+    "pt": "2026-11-27 10:40:35 太平洋时间 PST"
+  },
+  "analysis_time": {
+    "utc": "2026-11-27 18:44:43 UTC",
+    "bjt": "2026-11-28 02:44:43 北京时间 UTC+8",
+    "pt": "2026-11-27 10:44:43 太平洋时间 PST",
+    "unix_ms": 1795805083810
+  },
+  "cost_model": {
+    "okx_regular_user_maker": 0.0002,
+    "okx_regular_user_taker": 0.0005,
+    "okx_source": "https://www.okx.com/v3/users/support/common/fee/fee-table?instType=4&owner=1&feeClazz=4  (live official fees page API, Futures table); also https://www.okx.com/fees and https://www.okx.com/en-us/help/how-to-calculate-the-contract-transaction-fee",
+    "hl_tier0_base_maker": 0.00015,
+    "hl_tier0_base_taker": 0.00045,
+    "hl_source": "https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees  (Tier 0 Base rate, no staking discount assumed)",
+    "four_leg_taker_bps": 19.0,
+    "four_leg_maker_bps": 7.0,
+    "paper_assumes": "taker both venues both ways; do not assume maker",
+    "slip_buffer_majors_bps": 8.0,
+    "slip_buffer_alts_bps": 16.0,
+    "extra_uncertainty_buffer_bps": 5.0,
+    "entry_threshold_majors_bps": 32,
+    "entry_threshold_alts_bps": 40,
+    "usdc_usdt_mid": 1.000855,
+    "usdc_premium_vs_usdt_bps": 8.55,
+    "usdc_usdt_source": "https://www.okx.com/api/v5/market/ticker?instId=USDC-USDT"
+  },
+  "target_30pct": {
+    "user_target_ann_on_capital": 0.3,
+    "paper_default_capital_usd": 10000,
+    "optional_capital_usd": 25000,
+    "leverage_each_side": 2,
+    "notional_per_side_default": 10000,
+    "note": "Total capital C split equally; each venue uses leverage L; notional each side = (C/2)*L. For C=10000, L=2: notional=10000. For C=25000, L=2: notional=25000.",
+    "needed_net_bps_per_day_on_notional_C10k_L2": 8.219178082191782,
+    "scenarios": [
+      {
+        "capital": 10000,
+        "leverage": 2,
+        "notional_each_side": 10000.0,
+        "usd_per_day_for_30pct": 8.219178082191782,
+        "needed_net_bps_per_day_on_notional": 8.219178082191782
+      },
+      {
+        "capital": 25000,
+        "leverage": 2,
+        "notional_each_side": 25000.0,
+        "usd_per_day_for_30pct": 20.54794520547945,
+        "needed_net_bps_per_day_on_notional": 8.21917808219178
+      },
+      {
+        "capital": 25000,
+        "leverage": 3,
+        "notional_each_side": 37500.0,
+        "usd_per_day_for_30pct": 20.54794520547945,
+        "needed_net_bps_per_day_on_notional": 5.47945205479452
+      },
+      {
+        "capital": 10000,
+        "leverage": 1,
+        "notional_each_side": 5000.0,
+        "usd_per_day_for_30pct": 8.219178082191782,
+        "needed_net_bps_per_day_on_notional": 16.438356164383563
+      },
+      {
+        "capital": 25000,
+        "leverage": 1,
+        "notional_each_side": 12500.0,
+        "usd_per_day_for_30pct": 20.54794520547945,
+        "needed_net_bps_per_day_on_notional": 16.43835616438356
+      }
+    ]
+  },
+  "live_rows": [
+    {
+      "coin": "BTC",
+      "okx_instId": "BTC-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.01",
+        "ctValCcy": "BTC",
+        "lotSz": "0.01",
+        "minSz_contracts": "0.01",
+        "tickSz": "0.1",
+        "maxLever": "100",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.0001
+      },
+      "hl_specs": {
+        "szDecimals": 5,
+        "maxLeverage": 40
+      },
+      "okx_mid": 59835.15,
+      "okx_mark": 59835.0,
+      "okx_index": 59868.7,
+      "hl_mid": 59837.5,
+      "hl_mark": 59841.0,
+      "hl_oracle": 59870.0,
+      "prem_okx_vs_index_bps": -5.6039299333374535,
+      "prem_hl_vs_oracle_bps": -5.42842826123267,
+      "cross_local_premium_okx_minus_hl_bps": -0.17550167210478268,
+      "raw_mid_okx_minus_hl_bps": -0.39273802326596763,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -8.939084385154656,
+      "exec_long_okx_short_hl_bps": -0.300820613565422,
+      "exec_long_hl_short_okx_bps": 0.48465543296651326,
+      "okx_funding_8h": 7.9599160826e-06,
+      "okx_funding_8h_bps": 0.079599160826,
+      "okx_funding_24h_bps_if_8h_cycle": 0.238797482478,
+      "hl_funding_1h": 4.6274e-06,
+      "hl_funding_1h_bps": 0.046274,
+      "hl_funding_8h_equiv_bps": 0.370192,
+      "hl_funding_24h_bps": 1.110576,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.290592839174,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.290592839174,
+      "okx_book": {
+        "spread_bps": 0.016712584492559975,
+        "best_bid": "59835.1",
+        "best_ask": "59835.2",
+        "bid_top1": 234619.41061,
+        "ask_top1": 402780.6488,
+        "bid_top10": 241949.17713,
+        "ask_top10": 403426.87653,
+        "bid_cum_25lv": 529523.35445,
+        "ask_cum_25lv": 540207.44092,
+        "bid_within_2bp": {
+          "notional": 529523.35445,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 540207.44092,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "bid_within_5bp": {
+          "notional": 529523.35445,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 540207.44092,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.16711928138709004,
+        "best_bid": "59837.0",
+        "best_ask": "59838.0",
+        "bid_top1": 476216.35472,
+        "ask_top1": 96527.07132,
+        "bid_top10": 1072866.4851,
+        "ask_top10": 1736884.57479,
+        "bid_cum_25lv": 3454245.73618,
+        "ask_cum_25lv": 5512695.6809,
+        "bid_within_2bp": {
+          "notional": 1829263.07661,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 2420138.9937,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 3454245.73618,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 5512695.6809,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        }
+      },
+      "okx_vol24h_notional_est": 7769165903.56224,
+      "hl_vol24h_notional": 3574061021.53843,
+      "hl_oi_notional_est": 2122632608.61175,
+      "okx_oi_raw": {
+        "instId": "BTC-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "3188306.89000001334",
+        "oiCcy": "31883.0689000001334",
+        "oiUsd": "1907726615.93839798200234",
+        "ts": "1795804731777"
+      }
+    },
+    {
+      "coin": "ETH",
+      "okx_instId": "ETH-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.1",
+        "ctValCcy": "ETH",
+        "lotSz": "0.01",
+        "minSz_contracts": "0.01",
+        "tickSz": "0.01",
+        "maxLever": "100",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.001
+      },
+      "hl_specs": {
+        "szDecimals": 4,
+        "maxLeverage": 25
+      },
+      "okx_mid": 1667.675,
+      "okx_mark": 1667.68,
+      "okx_index": 1668.51,
+      "hl_mid": 1667.85,
+      "hl_mark": 1667.85,
+      "hl_oracle": 1668.55,
+      "prem_okx_vs_index_bps": -5.004465061641824,
+      "prem_hl_vs_oracle_bps": -4.195259356926673,
+      "cross_local_premium_okx_minus_hl_bps": -0.8092057047151513,
+      "raw_mid_okx_minus_hl_bps": -1.0493100786233052,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -9.595656300392495,
+      "exec_long_okx_short_hl_bps": -0.7195269110559807,
+      "exec_long_hl_short_okx_bps": 1.3790932461906296,
+      "okx_funding_8h": -4.92644338703e-05,
+      "okx_funding_8h_bps": -0.492644338703,
+      "okx_funding_24h_bps_if_8h_cycle": -1.477933016109,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 1.492644338703,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -1.492644338703,
+      "okx_book": {
+        "spread_bps": 0.059963721948221325,
+        "best_bid": "1667.67",
+        "best_ask": "1667.68",
+        "bid_top1": 132703.17258,
+        "ask_top1": 189466.79248,
+        "bid_top10": 310473.05188,
+        "ask_top10": 219824.34896,
+        "bid_cum_25lv": 542501.43751,
+        "ask_cum_25lv": 400833.75241,
+        "bid_within_2bp": {
+          "notional": 542501.43751,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 400833.75241,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "bid_within_5bp": {
+          "notional": 542501.43751,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 400833.75241,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.5995743022454058,
+        "best_bid": "1667.8",
+        "best_ask": "1667.9",
+        "bid_top1": 460649.02848,
+        "ask_top1": 188502.38862,
+        "bid_top10": 3781063.339,
+        "ask_top10": 3315790.39484,
+        "bid_cum_25lv": 10167219.69114,
+        "ask_cum_25lv": 8437157.63229,
+        "bid_within_2bp": {
+          "notional": 1225655.04406,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 823933.54469,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 3049568.27736,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 2749370.47084,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 6626693633.912875,
+      "hl_vol24h_notional": 1041579110.8222498,
+      "hl_oi_notional_est": 1001731226.8899903,
+      "okx_oi_raw": {
+        "instId": "ETH-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "6781681.88000001435",
+        "oiCcy": "678168.188000001435",
+        "oiUsd": "1130960742.08196239310645",
+        "ts": "1795804734386"
+      }
+    },
+    {
+      "coin": "SOL",
+      "okx_instId": "SOL-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "SOL",
+        "lotSz": "0.01",
+        "minSz_contracts": "0.01",
+        "tickSz": "0.01",
+        "maxLever": "100",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.01
+      },
+      "hl_specs": {
+        "szDecimals": 2,
+        "maxLeverage": 20
+      },
+      "okx_mid": 71.805,
+      "okx_mark": 71.81,
+      "okx_index": 71.85,
+      "hl_mid": 71.8175,
+      "hl_mark": 71.81,
+      "hl_oracle": 71.845,
+      "prem_okx_vs_index_bps": -6.263048016701461,
+      "prem_hl_vs_oracle_bps": -3.8276845987890598,
+      "cross_local_premium_okx_minus_hl_bps": -2.4353634179124017,
+      "raw_mid_okx_minus_hl_bps": -1.740674337238246,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -10.287020391551744,
+      "exec_long_okx_short_hl_bps": -2.228063151664955,
+      "exec_long_hl_short_okx_bps": 3.7598565684346115,
+      "okx_funding_8h": 3.82158685447e-05,
+      "okx_funding_8h_bps": 0.382158685447,
+      "okx_funding_24h_bps_if_8h_cycle": 1.146476056341,
+      "hl_funding_1h": 4.417e-06,
+      "hl_funding_1h_bps": 0.04417,
+      "hl_funding_8h_equiv_bps": 0.35336,
+      "hl_funding_24h_bps": 1.06008,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.028798685447,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.028798685447,
+      "okx_book": {
+        "spread_bps": 1.3926606782257502,
+        "best_bid": "71.81",
+        "best_ask": "71.82",
+        "bid_top1": 142544.2862,
+        "ask_top1": 3519.18,
+        "bid_top10": 1765115.1698,
+        "ask_top10": 1139643.6082,
+        "bid_cum_25lv": 4034404.9096,
+        "ask_cum_25lv": 3476311.4148,
+        "bid_within_2bp": {
+          "notional": 544473.3034,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 3519.18,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 1087106.2595,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 352049.558,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.13924182824520487,
+        "best_bid": "71.826",
+        "best_ask": "71.827",
+        "bid_top1": 44550.0765,
+        "ask_top1": 60.33468,
+        "bid_top10": 122209.38081,
+        "ask_top10": 82693.42339,
+        "bid_cum_25lv": 463790.9878,
+        "ask_cum_25lv": 428326.82517,
+        "bid_within_2bp": {
+          "notional": 193454.21184,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 6995.77937,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 463790.9878,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 428326.82517,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        }
+      },
+      "okx_vol24h_notional_est": 768680997.99,
+      "hl_vol24h_notional": 219569189.56494,
+      "hl_oi_notional_est": 293315163.3723,
+      "okx_oi_raw": {
+        "instId": "SOL-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "2885799.24000000024",
+        "oiCcy": "2885799.24000000024",
+        "oiUsd": "207200385.432000017232",
+        "ts": "1795804737396"
+      }
+    },
+    {
+      "coin": "XRP",
+      "okx_instId": "XRP-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "100",
+        "ctValCcy": "XRP",
+        "lotSz": "0.01",
+        "minSz_contracts": "0.01",
+        "tickSz": "0.0001",
+        "maxLever": "100",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 20
+      },
+      "okx_mid": 0.94555,
+      "okx_mark": 0.9458,
+      "okx_index": 0.9462,
+      "hl_mid": 0.94562,
+      "hl_mark": 0.94561,
+      "hl_oracle": 0.94605,
+      "prem_okx_vs_index_bps": -6.869583597548087,
+      "prem_hl_vs_oracle_bps": -4.54521431213995,
+      "cross_local_premium_okx_minus_hl_bps": -2.3243692854081366,
+      "raw_mid_okx_minus_hl_bps": -0.7402824706398684,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -9.286628760653567,
+      "exec_long_okx_short_hl_bps": -2.749620605233797,
+      "exec_long_hl_short_okx_bps": 3.9129216305250187,
+      "okx_funding_8h": -1.10053656352e-05,
+      "okx_funding_8h_bps": -0.110053656352,
+      "okx_funding_24h_bps_if_8h_cycle": -0.330160969056,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 1.110053656352,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -1.110053656352,
+      "okx_book": {
+        "spread_bps": 1.057585532229919,
+        "best_bid": "0.9459",
+        "best_ask": "0.946",
+        "bid_top1": 2975.8014,
+        "ask_top1": 33892.342,
+        "bid_top10": 516824.4729,
+        "ask_top10": 614983.0543,
+        "bid_cum_25lv": 1764314.5031,
+        "ask_cum_25lv": 2040338.095,
+        "bid_within_2bp": {
+          "notional": 330189.8818,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 33892.342,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 516824.4729,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 87857.886,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.1057507243924621,
+        "best_bid": "0.94586",
+        "best_ask": "0.94587",
+        "bid_top1": 8427.6126,
+        "ask_top1": 383.07735,
+        "bid_top10": 38763.80608,
+        "ask_top10": 20402.3875,
+        "bid_cum_25lv": 91619.62793,
+        "ask_cum_25lv": 160796.42606,
+        "bid_within_2bp": {
+          "notional": 91619.62793,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 383.07735,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 91619.62793,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 77940.82554,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 233779136.97315,
+      "hl_vol24h_notional": 31529975.69841,
+      "hl_oi_notional_est": 59744025.7388,
+      "okx_oi_raw": {
+        "instId": "XRP-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "602600.219999999944",
+        "oiCcy": "60260021.9999999944",
+        "oiUsd": "56981876.80319999470464",
+        "ts": "1795804740332"
+      }
+    },
+    {
+      "coin": "DOGE",
+      "okx_instId": "DOGE-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1000",
+        "ctValCcy": "DOGE",
+        "lotSz": "0.01",
+        "minSz_contracts": "0.01",
+        "tickSz": "0.00001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 10.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.057465,
+      "okx_mark": 0.05747,
+      "okx_index": 0.0575,
+      "hl_mid": 0.057455,
+      "hl_mark": 0.057455,
+      "hl_oracle": 0.057491,
+      "prem_okx_vs_index_bps": -6.086956521739131,
+      "prem_hl_vs_oracle_bps": -6.261849680819607,
+      "cross_local_premium_okx_minus_hl_bps": 0.17489315908047612,
+      "raw_mid_okx_minus_hl_bps": 1.7403411068569439,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -6.80600558311508,
+      "exec_long_okx_short_hl_bps": -1.9143752175426383,
+      "exec_long_hl_short_okx_bps": 4.524886877828054,
+      "okx_funding_8h": 5.19249335475e-05,
+      "okx_funding_8h_bps": 0.519249335475,
+      "okx_funding_24h_bps_if_8h_cycle": 1.557748006425,
+      "hl_funding_1h": -1.05918e-05,
+      "hl_funding_1h_bps": -0.105918,
+      "hl_funding_8h_equiv_bps": -0.847344,
+      "hl_funding_24h_bps": -2.542032,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -1.366593335475,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 1.366593335475,
+      "okx_book": {
+        "spread_bps": 1.7401896806751935,
+        "best_bid": "0.05748",
+        "best_ask": "0.05749",
+        "bid_top1": 24711.8016,
+        "ask_top1": 17532.7253,
+        "bid_top10": 529875.5023,
+        "ask_top10": 512949.5593,
+        "bid_cum_25lv": 1700165.124,
+        "ask_cum_25lv": 1840721.3628,
+        "bid_within_2bp": {
+          "notional": 169992.9109,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 17532.7253,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 271685.8472,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 61820.9503,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.8702462796971543,
+        "best_bid": "0.057481",
+        "best_ask": "0.057486",
+        "bid_top1": 400.010279,
+        "ask_top1": 129.860874,
+        "bid_top10": 41680.2589,
+        "ask_top10": 60696.630979,
+        "bid_cum_25lv": 177469.073435,
+        "ask_cum_25lv": 187429.808716,
+        "bid_within_2bp": {
+          "notional": 177469.073435,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 129.860874,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 177469.073435,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 129.860874,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 196786392.7725,
+      "hl_vol24h_notional": 7206414.943773998,
+      "hl_oi_notional_est": 24007445.349,
+      "okx_oi_raw": {
+        "instId": "DOGE-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "971656.16999999951",
+        "oiCcy": "971656169.99999951",
+        "oiUsd": "55831363.5281999718446",
+        "ts": "1795804743444"
+      }
+    },
+    {
+      "coin": "SUI",
+      "okx_instId": "SUI-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "SUI",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.67075,
+      "okx_mark": 0.671,
+      "okx_index": 0.6714,
+      "hl_mid": 0.67073,
+      "hl_mark": 0.67076,
+      "hl_oracle": 0.6711,
+      "prem_okx_vs_index_bps": -9.681263032469467,
+      "prem_hl_vs_oracle_bps": -5.513336313515125,
+      "cross_local_premium_okx_minus_hl_bps": -4.167926718954343,
+      "raw_mid_okx_minus_hl_bps": 0.2981781316158273,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -8.24816835783011,
+      "exec_long_okx_short_hl_bps": -3.2799594477741003,
+      "exec_long_hl_short_okx_bps": 5.516295434892805,
+      "okx_funding_8h": 7.88247269453e-05,
+      "okx_funding_8h_bps": 0.788247269453,
+      "okx_funding_24h_bps_if_8h_cycle": 2.364741808359,
+      "hl_funding_1h": 7.6151e-06,
+      "hl_funding_1h_bps": 0.076151,
+      "hl_funding_8h_equiv_bps": 0.609208,
+      "hl_funding_24h_bps": 1.827624,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.179039269453,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.179039269453,
+      "okx_book": {
+        "spread_bps": 1.4908684308609765,
+        "best_bid": "0.671",
+        "best_ask": "0.6711",
+        "bid_top1": 17129.959,
+        "ask_top1": 9906.1071,
+        "bid_top10": 287242.6159,
+        "ask_top10": 204627.874,
+        "bid_cum_25lv": 574413.4855,
+        "ask_cum_25lv": 520324.0521,
+        "bid_within_2bp": {
+          "notional": 121049.9686,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 9906.1071,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 186207.8564,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 9906.1071,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.7454564429800367,
+        "best_bid": "0.67102",
+        "best_ask": "0.67107",
+        "bid_top1": 399.995022,
+        "ask_top1": 468.272646,
+        "bid_top10": 19020.812166,
+        "ask_top10": 12131.360177,
+        "bid_cum_25lv": 70352.895133,
+        "ask_cum_25lv": 31989.623693,
+        "bid_within_2bp": {
+          "notional": 70352.895133,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 468.272646,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 70352.895133,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 468.272646,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 45514395.902,
+      "hl_vol24h_notional": 5373129.156989002,
+      "hl_oi_notional_est": 15621374.943716003,
+      "okx_oi_raw": {
+        "instId": "SUI-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "26586530",
+        "oiCcy": "26586530",
+        "oiUsd": "17834244.324",
+        "ts": "1795804746511"
+      }
+    },
+    {
+      "coin": "LINK",
+      "okx_instId": "LINK-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "LINK",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.1
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 9.3515,
+      "okx_mark": 9.357,
+      "okx_index": 9.361,
+      "hl_mid": 9.35105,
+      "hl_mark": 9.3515,
+      "hl_oracle": 9.3581,
+      "prem_okx_vs_index_bps": -10.148488409357974,
+      "prem_hl_vs_oracle_bps": -7.53358053451021,
+      "cross_local_premium_okx_minus_hl_bps": -2.614907874847764,
+      "raw_mid_okx_minus_hl_bps": 0.4812178018505498,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -8.065128717970387,
+      "exec_long_okx_short_hl_bps": -5.239927175705986,
+      "exec_long_hl_short_okx_bps": 6.41623735800733,
+      "okx_funding_8h": 7.652532182e-07,
+      "okx_funding_8h_bps": 0.007652532182,
+      "okx_funding_24h_bps_if_8h_cycle": 0.022957596546,
+      "hl_funding_1h": -8.4252e-06,
+      "hl_funding_1h_bps": -0.084252,
+      "hl_funding_8h_equiv_bps": -0.674016,
+      "hl_funding_24h_bps": -2.022048,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.681668532182,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.681668532182,
+      "okx_book": {
+        "spread_bps": 1.0693471635566487,
+        "best_bid": "9.356",
+        "best_ask": "9.357",
+        "bid_top1": 1038.516,
+        "ask_top1": 2454.3411,
+        "bid_top10": 60903.9709,
+        "ask_top10": 72552.6774,
+        "bid_cum_25lv": 462865.599,
+        "ask_cum_25lv": 431599.6508,
+        "bid_within_2bp": {
+          "notional": 50925.479,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 2454.3411,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 66419.0455,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 2454.3411,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.10693986236839713,
+        "best_bid": "9.3569",
+        "best_ask": "9.357",
+        "bid_top1": 901.06947,
+        "ask_top1": 93.57,
+        "bid_top10": 10655.55388,
+        "ask_top10": 5167.24521,
+        "bid_cum_25lv": 58446.12827,
+        "ask_cum_25lv": 24788.54721,
+        "bid_within_2bp": {
+          "notional": 58446.12827,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 93.57,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 58446.12827,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 93.57,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 37427605.7056,
+      "hl_vol24h_notional": 7887006.378360001,
+      "hl_oi_notional_est": 31188457.94387,
+      "okx_oi_raw": {
+        "instId": "LINK-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "1964352.50000000065",
+        "oiCcy": "1964352.50000000065",
+        "oiUsd": "18370624.5800000060788",
+        "ts": "1795804749786"
+      }
+    },
+    {
+      "coin": "AVAX",
+      "okx_instId": "AVAX-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "AVAX",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.1
+      },
+      "hl_specs": {
+        "szDecimals": 2,
+        "maxLeverage": 10
+      },
+      "okx_mid": 6.6195,
+      "okx_mark": 6.621,
+      "okx_index": 6.626,
+      "hl_mid": 6.6197,
+      "hl_mark": 6.6195,
+      "hl_oracle": 6.625,
+      "prem_okx_vs_index_bps": -9.809840024147299,
+      "prem_hl_vs_oracle_bps": -8.0,
+      "cross_local_premium_okx_minus_hl_bps": -1.8098400241472985,
+      "raw_mid_okx_minus_hl_bps": -0.30213305939935947,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -8.84847943917769,
+      "exec_long_okx_short_hl_bps": -2.8702640642939152,
+      "exec_long_hl_short_okx_bps": 5.438395069188471,
+      "okx_funding_8h": -7.91844194251e-05,
+      "okx_funding_8h_bps": -0.791844194251,
+      "okx_funding_24h_bps_if_8h_cycle": -2.375532582753,
+      "hl_funding_1h": -1.13206e-05,
+      "hl_funding_1h_bps": -0.113206,
+      "hl_funding_8h_equiv_bps": -0.905648,
+      "hl_funding_24h_bps": -2.716944,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.113803805749,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.113803805749,
+      "okx_book": {
+        "spread_bps": 1.5106881184379486,
+        "best_bid": "6.621",
+        "best_ask": "6.622",
+        "bid_top1": 1406.9625,
+        "ask_top1": 984.6914,
+        "bid_top10": 116722.7895,
+        "ask_top10": 136275.6951,
+        "bid_cum_25lv": 421984.6523,
+        "ask_cum_25lv": 456646.2837,
+        "bid_within_2bp": {
+          "notional": 27603.9842,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 984.6914,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 50482.4599,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 7432.1819,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 1.0574497333716029,
+        "best_bid": "6.6219",
+        "best_ask": "6.6226",
+        "bid_top1": 400.028979,
+        "ask_top1": 738.552352,
+        "bid_top10": 12752.705711,
+        "ask_top10": 6182.946373,
+        "bid_cum_25lv": 71144.791487,
+        "ask_cum_25lv": 38050.776125,
+        "bid_within_2bp": {
+          "notional": 71144.791487,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 738.552352,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 71144.791487,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 4064.559031,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 17956626.3009,
+      "hl_vol24h_notional": 2184567.1304249996,
+      "hl_oi_notional_est": 11667213.173965998,
+      "okx_oi_raw": {
+        "instId": "AVAX-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "1589291.79999999979",
+        "oiCcy": "1589291.79999999979",
+        "oiUsd": "10519522.42419999861001",
+        "ts": "1795804752538"
+      }
+    },
+    {
+      "coin": "BNB",
+      "okx_instId": "BNB-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.01",
+        "ctValCcy": "BNB",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.01",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.01
+      },
+      "hl_specs": {
+        "szDecimals": 3,
+        "maxLeverage": 10
+      },
+      "okx_mid": 552.115,
+      "okx_mark": 552.2,
+      "okx_index": 552.45,
+      "hl_mid": 552.04,
+      "hl_mark": 552.04,
+      "hl_oracle": 552.35,
+      "prem_okx_vs_index_bps": -6.063897185265635,
+      "prem_hl_vs_oracle_bps": -5.612383452521047,
+      "cross_local_premium_okx_minus_hl_bps": -0.45151373274458845,
+      "raw_mid_okx_minus_hl_bps": 1.3585049200519854,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -7.187841725477905,
+      "exec_long_okx_short_hl_bps": 0.0,
+      "exec_long_hl_short_okx_bps": 0.36226797868052946,
+      "okx_funding_8h": 7.59216066549e-05,
+      "okx_funding_8h_bps": 0.759216066549,
+      "okx_funding_24h_bps_if_8h_cycle": 2.277648199647,
+      "hl_funding_1h": 4.453e-06,
+      "hl_funding_1h_bps": 0.04453,
+      "hl_funding_8h_equiv_bps": 0.35624,
+      "hl_funding_24h_bps": 1.06872,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.402976066549,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.402976066549,
+      "okx_book": {
+        "spread_bps": 0.18112168660514566,
+        "best_bid": "552.2",
+        "best_ask": "552.21",
+        "bid_top1": 1877.48,
+        "ask_top1": 2170.1853,
+        "bid_top10": 7823.6056,
+        "ask_top10": 15446.1524,
+        "bid_cum_25lv": 41159.6717,
+        "ask_cum_25lv": 63189.9577,
+        "bid_within_2bp": {
+          "notional": 32731.2714,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 8189.3835,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 41159.6717,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 32757.5461,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.18114629374682995,
+        "best_bid": "552.12",
+        "best_ask": "552.13",
+        "bid_top1": 74.5362,
+        "ask_top1": 2244.40845,
+        "bid_top10": 38922.53134,
+        "ask_top10": 33439.63387,
+        "bid_cum_25lv": 99382.20455,
+        "ask_cum_25lv": 80724.81537,
+        "bid_within_2bp": {
+          "notional": 64173.64142,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 3165.40101,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 99382.20455,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 79274.35915,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 30360456.01755,
+      "hl_vol24h_notional": 5079988.4922400005,
+      "hl_oi_notional_est": 20455216.18664,
+      "okx_oi_raw": {
+        "instId": "BNB-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "5402091",
+        "oiCcy": "54020.91",
+        "oiUsd": "29825484.6201",
+        "ts": "1795804755784"
+      }
+    },
+    {
+      "coin": "ADA",
+      "okx_instId": "ADA-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "100",
+        "ctValCcy": "ADA",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 10.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.14875,
+      "okx_mark": 0.1487,
+      "okx_index": 0.1489,
+      "hl_mid": 0.148805,
+      "hl_mark": 0.1488,
+      "hl_oracle": 0.14895,
+      "prem_okx_vs_index_bps": -10.073875083948959,
+      "prem_hl_vs_oracle_bps": -9.734810339039946,
+      "cross_local_premium_okx_minus_hl_bps": -0.3390647449090127,
+      "raw_mid_okx_minus_hl_bps": -3.6967955504024466,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -12.243141020273256,
+      "exec_long_okx_short_hl_bps": -2.0164339365831525,
+      "exec_long_hl_short_okx_bps": 10.082169682915763,
+      "okx_funding_8h": -5.3331341337e-06,
+      "okx_funding_8h_bps": -0.053331341337,
+      "okx_funding_24h_bps_if_8h_cycle": -0.159994024011,
+      "hl_funding_1h": -1.08925e-05,
+      "hl_funding_1h_bps": -0.108925,
+      "hl_funding_8h_equiv_bps": -0.8714,
+      "hl_funding_24h_bps": -2.6142,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.818068658663,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.818068658663,
+      "okx_book": {
+        "spread_bps": 6.722689075630252,
+        "best_bid": "0.1487",
+        "best_ask": "0.1488",
+        "bid_top1": 31711.762,
+        "ask_top1": 24977.568,
+        "bid_top10": 697466.115,
+        "ask_top10": 712308.668,
+        "bid_cum_25lv": 1159459.544,
+        "ask_cum_25lv": 1174078.566,
+        "bid_within_2bp": {
+          "notional": 31711.762,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 24977.568,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 115982.822,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 115589.174,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 1.3440408588421089,
+        "best_bid": "0.14883",
+        "best_ask": "0.14885",
+        "bid_top1": 519.11904,
+        "ask_top1": 396.08985,
+        "bid_top10": 245696.38906,
+        "ask_top10": 172714.92117,
+        "bid_cum_25lv": 503019.64018,
+        "ask_cum_25lv": 471474.47946,
+        "bid_within_2bp": {
+          "notional": 150852.12469,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 396.08985,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 273479.15306,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 5471.07235,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 34028700.0375,
+      "hl_vol24h_notional": 8780566.456330003,
+      "hl_oi_notional_est": 20725883.90207,
+      "okx_oi_raw": {
+        "instId": "ADA-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "1316684.40000000061",
+        "oiCcy": "131668440.000000061",
+        "oiUsd": "19579097.0280000090707",
+        "ts": "1795804758501"
+      }
+    },
+    {
+      "coin": "DOT",
+      "okx_instId": "DOT-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "DOT",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.66675,
+      "okx_mark": 0.667,
+      "okx_index": 0.6677,
+      "hl_mid": 0.66687,
+      "hl_mark": 0.667,
+      "hl_oracle": 0.66752,
+      "prem_okx_vs_index_bps": -14.227946682641905,
+      "prem_hl_vs_oracle_bps": -9.737535953978908,
+      "cross_local_premium_okx_minus_hl_bps": -4.490410728662998,
+      "raw_mid_okx_minus_hl_bps": -1.7996130831871147,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -10.34595912228019,
+      "exec_long_okx_short_hl_bps": -4.199097194103268,
+      "exec_long_hl_short_okx_bps": 8.248226631274276,
+      "okx_funding_8h": -7.07008291052e-05,
+      "okx_funding_8h_bps": -0.707008291052,
+      "okx_funding_24h_bps_if_8h_cycle": -2.121024873156,
+      "hl_funding_1h": -4.5717e-06,
+      "hl_funding_1h_bps": -0.045717,
+      "hl_funding_8h_equiv_bps": -0.365736,
+      "hl_funding_24h_bps": -1.097208,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.341272291052,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.341272291052,
+      "okx_book": {
+        "spread_bps": 1.4998125234345707,
+        "best_bid": "0.667",
+        "best_ask": "0.6671",
+        "bid_top1": 275.471,
+        "ask_top1": 821.2001,
+        "bid_top10": 25655.0983,
+        "ask_top10": 39340.1863,
+        "bid_cum_25lv": 119930.735,
+        "ask_cum_25lv": 155899.5865,
+        "bid_within_2bp": {
+          "notional": 9666.3238,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 821.2001,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 14723.3717,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 821.2001,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 2.5492224871414217,
+        "best_bid": "0.66708",
+        "best_ask": "0.66725",
+        "bid_top1": 399.981168,
+        "ask_top1": 400.016375,
+        "bid_top10": 17205.104313,
+        "ask_top10": 8183.022524,
+        "bid_cum_25lv": 58729.87982,
+        "ask_cum_25lv": 33958.861544,
+        "bid_within_2bp": {
+          "notional": 16600.158881,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 400.016375,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 48418.710416,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 400.016375,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 10110150.2775,
+      "hl_vol24h_notional": 2519652.6960630007,
+      "hl_oi_notional_est": 5560865.680224,
+      "okx_oi_raw": {
+        "instId": "DOT-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "12093091",
+        "oiCcy": "12093091",
+        "oiUsd": "8062463.7697",
+        "ts": "1795804761791"
+      }
+    },
+    {
+      "coin": "LTC",
+      "okx_instId": "LTC-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "LTC",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.01",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.1
+      },
+      "hl_specs": {
+        "szDecimals": 2,
+        "maxLeverage": 10
+      },
+      "okx_mid": 43.745,
+      "okx_mark": 43.77,
+      "okx_index": 43.8,
+      "hl_mid": 43.761,
+      "hl_mark": 43.762,
+      "hl_oracle": 43.79,
+      "prem_okx_vs_index_bps": -12.557077625570777,
+      "prem_hl_vs_oracle_bps": -6.622516556291391,
+      "cross_local_premium_okx_minus_hl_bps": -5.934561069279385,
+      "raw_mid_okx_minus_hl_bps": -3.656892098827509,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -12.203237582254237,
+      "exec_long_okx_short_hl_bps": -6.171005416771421,
+      "exec_long_hl_short_okx_bps": 9.142230247068772,
+      "okx_funding_8h": -1.57549149727e-05,
+      "okx_funding_8h_bps": -0.157549149727,
+      "okx_funding_24h_bps_if_8h_cycle": -0.472647449181,
+      "hl_funding_1h": -1.2295e-05,
+      "hl_funding_1h_bps": -0.12295,
+      "hl_funding_8h_equiv_bps": -0.9836,
+      "hl_funding_24h_bps": -2.9508,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.826050850273,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.826050850273,
+      "okx_book": {
+        "spread_bps": 2.285975540061721,
+        "best_bid": "43.76",
+        "best_ask": "43.77",
+        "bid_top1": 1518.472,
+        "ask_top1": 4946.01,
+        "bid_top10": 234585.681,
+        "ask_top10": 301714.019,
+        "bid_cum_25lv": 828758.447,
+        "ask_cum_25lv": 783883.256,
+        "bid_within_2bp": {
+          "notional": 41028.369,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 4946.01,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 56308.509,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 4946.01,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.6855419208884623,
+        "best_bid": "43.777",
+        "best_ask": "43.78",
+        "bid_top1": 400.12178,
+        "ask_top1": 376.508,
+        "bid_top10": 5499.9035,
+        "ask_top10": 68583.4549,
+        "bid_cum_25lv": 35617.37252,
+        "ask_cum_25lv": 90161.43346,
+        "bid_within_2bp": {
+          "notional": 11680.77543,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 376.508,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 24408.91865,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 28598.60037,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 26405597.4975,
+      "hl_vol24h_notional": 2970717.8509399993,
+      "hl_oi_notional_est": 13998679.15818,
+      "okx_oi_raw": {
+        "instId": "LTC-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "470429.799999999971",
+        "oiCcy": "470429.799999999971",
+        "oiUsd": "20586008.04799999873096",
+        "ts": "1795804764550"
+      }
+    },
+    {
+      "coin": "BCH",
+      "okx_instId": "BCH-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.1",
+        "ctValCcy": "BCH",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.01",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.01
+      },
+      "hl_specs": {
+        "szDecimals": 3,
+        "maxLeverage": 10
+      },
+      "okx_mid": 205.595,
+      "okx_mark": 205.66,
+      "okx_index": 205.78,
+      "hl_mid": 205.54,
+      "hl_mark": 205.57,
+      "hl_oracle": 205.72,
+      "prem_okx_vs_index_bps": -8.990183691320828,
+      "prem_hl_vs_oracle_bps": -8.7497569511958,
+      "cross_local_premium_okx_minus_hl_bps": -0.24042674012502796,
+      "raw_mid_okx_minus_hl_bps": 2.675520206258285,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -5.870826566244605,
+      "exec_long_okx_short_hl_bps": -0.9729164386393764,
+      "exec_long_hl_short_okx_bps": 2.432291096598441,
+      "okx_funding_8h": -6.6060818616e-06,
+      "okx_funding_8h_bps": -0.066060818616,
+      "okx_funding_24h_bps_if_8h_cycle": -0.198182455848,
+      "hl_funding_1h": -2.8186e-06,
+      "hl_funding_1h_bps": -0.028186,
+      "hl_funding_8h_equiv_bps": -0.225488,
+      "hl_funding_24h_bps": -0.676464,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.159427181384,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.159427181384,
+      "okx_book": {
+        "spread_bps": 0.4863931515844257,
+        "best_bid": "205.66",
+        "best_ask": "205.67",
+        "bid_top1": 1351.1862,
+        "ask_top1": 263.2576,
+        "bid_top10": 11154.2688,
+        "ask_top10": 6418.8829,
+        "bid_cum_25lv": 47552.2044,
+        "ask_cum_25lv": 49082.2568,
+        "bid_within_2bp": {
+          "notional": 21933.6932,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 263.2576,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 27550.5601,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 1435.7338,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.9730466089325679,
+        "best_bid": "205.62",
+        "best_ask": "205.64",
+        "bid_top1": 399.9309,
+        "ask_top1": 373.64788,
+        "bid_top10": 26620.592,
+        "ask_top10": 28741.95848,
+        "bid_cum_25lv": 64258.2734,
+        "ask_cum_25lv": 85647.87116,
+        "bid_within_2bp": {
+          "notional": 38476.43245,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 373.64788,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 62053.14606,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 1095.30882,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 34578461.77565,
+      "hl_vol24h_notional": 977540.95057,
+      "hl_oi_notional_est": 3398883.84548,
+      "okx_oi_raw": {
+        "instId": "BCH-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "979493.799999999915",
+        "oiCcy": "97949.3799999999915",
+        "oiUsd": "20140351.51559999825223",
+        "ts": "1795804767618"
+      }
+    },
+    {
+      "coin": "UNI",
+      "okx_instId": "UNI-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "UNI",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 4.7905,
+      "okx_mark": 4.793,
+      "okx_index": 4.797,
+      "hl_mid": 4.79225,
+      "hl_mark": 4.7923,
+      "hl_oracle": 4.79406,
+      "prem_okx_vs_index_bps": -13.550135501355014,
+      "prem_hl_vs_oracle_bps": -3.7755055214160858,
+      "cross_local_premium_okx_minus_hl_bps": -9.774629979938927,
+      "raw_mid_okx_minus_hl_bps": -3.6523962328141715,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -12.198741717763962,
+      "exec_long_okx_short_hl_bps": -7.930917534110772,
+      "exec_long_hl_short_okx_bps": 10.22670945187968,
+      "okx_funding_8h": 1.50640963626e-05,
+      "okx_funding_8h_bps": 0.150640963626,
+      "okx_funding_24h_bps_if_8h_cycle": 0.451922890878,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.849359036374,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.849359036374,
+      "okx_book": {
+        "spread_bps": 2.0874647740319383,
+        "best_bid": "4.793",
+        "best_ask": "4.794",
+        "bid_top1": 1380.384,
+        "ask_top1": 8068.302,
+        "bid_top10": 179814.859,
+        "ask_top10": 161823.313,
+        "bid_cum_25lv": 290863.733,
+        "ask_cum_25lv": 265327.583,
+        "bid_within_2bp": {
+          "notional": 71381.972,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 8068.302,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 96700.916,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 8068.302,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.20867024883927174,
+        "best_bid": "4.7948",
+        "best_ask": "4.7949",
+        "bid_top1": 5358.66848,
+        "ask_top1": 657.86028,
+        "bid_top10": 16989.91715,
+        "ask_top10": 4647.80906,
+        "bid_cum_25lv": 41298.16965,
+        "ask_cum_25lv": 23018.15229,
+        "bid_within_2bp": {
+          "notional": 39798.29541,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 657.86028,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 41298.16965,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 657.86028,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 71362502.4255,
+      "hl_vol24h_notional": 9289189.207200004,
+      "hl_oi_notional_est": 22216452.157350004,
+      "okx_oi_raw": {
+        "instId": "UNI-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "6146488",
+        "oiCcy": "6146488",
+        "oiUsd": "29453970.496",
+        "ts": "1795804770890"
+      }
+    },
+    {
+      "coin": "AAVE",
+      "okx_instId": "AAVE-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.1",
+        "ctValCcy": "AAVE",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.01",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.01
+      },
+      "hl_specs": {
+        "szDecimals": 2,
+        "maxLeverage": 10
+      },
+      "okx_mid": 94.225,
+      "okx_mark": 94.27,
+      "okx_index": 94.33,
+      "hl_mid": 94.23,
+      "hl_mark": 94.234,
+      "hl_oracle": 94.29,
+      "prem_okx_vs_index_bps": -11.131135375808332,
+      "prem_hl_vs_oracle_bps": -6.363347120585428,
+      "cross_local_premium_okx_minus_hl_bps": -4.7677882552229045,
+      "raw_mid_okx_minus_hl_bps": -0.5306306545329124,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -9.076976988521968,
+      "exec_long_okx_short_hl_bps": -5.094054283515959,
+      "exec_long_hl_short_okx_bps": 6.261441723488366,
+      "okx_funding_8h": 4.8135764815e-05,
+      "okx_funding_8h_bps": 0.48135764815,
+      "okx_funding_24h_bps_if_8h_cycle": 1.44407294445,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.51864235185,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.51864235185,
+      "okx_book": {
+        "spread_bps": 1.061289466702043,
+        "best_bid": "94.27",
+        "best_ask": "94.28",
+        "bid_top1": 657.0619,
+        "ask_top1": 1055.936,
+        "bid_top10": 26284.3907,
+        "ask_top10": 27692.281,
+        "bid_cum_25lv": 92352.5933,
+        "ask_cum_25lv": 84233.6471,
+        "bid_within_2bp": {
+          "notional": 17664.7135,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 1055.936,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 29020.9709,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 1055.936,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.10612331529236974,
+        "best_bid": "94.278",
+        "best_ask": "94.279",
+        "bid_top1": 67.88016,
+        "ask_top1": 223.44123,
+        "bid_top10": 4582.31533,
+        "ask_top10": 7035.71889,
+        "bid_cum_25lv": 26945.42023,
+        "ask_cum_25lv": 11608.24244,
+        "bid_within_2bp": {
+          "notional": 26945.42023,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 223.44123,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 26945.42023,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 223.44123,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 26127830.21975,
+      "hl_vol24h_notional": 9553749.13338,
+      "hl_oi_notional_est": 34629598.4994,
+      "okx_oi_raw": {
+        "instId": "AAVE-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "1105399.09999999998",
+        "oiCcy": "110539.909999999998",
+        "oiUsd": "10420597.31569999981146",
+        "ts": "1795804773921"
+      }
+    },
+    {
+      "coin": "TRX",
+      "okx_instId": "TRX-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1000",
+        "ctValCcy": "TRX",
+        "lotSz": "0.01",
+        "minSz_contracts": "0.01",
+        "tickSz": "0.00001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 10.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.300855,
+      "okx_mark": 0.30093,
+      "okx_index": 0.30113,
+      "hl_mid": 0.300815,
+      "hl_mark": 0.30082,
+      "hl_oracle": 0.301059,
+      "prem_okx_vs_index_bps": -9.132268455484342,
+      "prem_hl_vs_oracle_bps": -8.104723658817706,
+      "cross_local_premium_okx_minus_hl_bps": -1.0275447966666356,
+      "raw_mid_okx_minus_hl_bps": 1.329632522811508,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -7.216714119104548,
+      "exec_long_okx_short_hl_bps": 0.332408130702877,
+      "exec_long_hl_short_okx_bps": 0.332408130702877,
+      "okx_funding_8h": -0.0001637400514333,
+      "okx_funding_8h_bps": -1.637400514333,
+      "okx_funding_24h_bps_if_8h_cycle": -4.912201542999,
+      "hl_funding_1h": 5.1336e-06,
+      "hl_funding_1h_bps": 0.051336,
+      "hl_funding_8h_equiv_bps": 0.410688,
+      "hl_funding_24h_bps": 1.232064,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 2.048088514333,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -2.048088514333,
+      "okx_book": {
+        "spread_bps": 0.3323860331388875,
+        "best_bid": "0.30092",
+        "best_ask": "0.30093",
+        "bid_top1": 5461.698,
+        "ask_top1": 3219.951,
+        "bid_top10": 27641.4733,
+        "ask_top10": 11406.8646,
+        "bid_cum_25lv": 66029.5097,
+        "ask_cum_25lv": 34221.3488,
+        "bid_within_2bp": {
+          "notional": 42693.3287,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 3219.951,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 60770.5164,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 8938.5006,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.3324302312052258,
+        "best_bid": "0.30085",
+        "best_ask": "0.30086",
+        "bid_top1": 379.97355,
+        "ask_top1": 400.1438,
+        "bid_top10": 97413.20576,
+        "ask_top10": 11612.49006,
+        "bid_cum_25lv": 152475.28922,
+        "ask_cum_25lv": 78385.65337,
+        "bid_within_2bp": {
+          "notional": 78100.92445,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 1093.9864,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 110592.33464,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 11052.0653,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 12132522.42255,
+      "hl_vol24h_notional": 2096085.3025300005,
+      "hl_oi_notional_est": 9262777.90331,
+      "okx_oi_raw": {
+        "instId": "TRX-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "70083.6000000000086",
+        "oiCcy": "70083600.0000000086",
+        "oiUsd": "21089556.912000002587912",
+        "ts": "1795804776498"
+      }
+    },
+    {
+      "coin": "NEAR",
+      "okx_instId": "NEAR-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "10",
+        "ctValCcy": "NEAR",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 3.0175,
+      "okx_mark": 3.02,
+      "okx_index": 3.0217,
+      "hl_mid": 3.01845,
+      "hl_mark": 3.0185,
+      "hl_oracle": 3.0195,
+      "prem_okx_vs_index_bps": -13.899460568554126,
+      "prem_hl_vs_oracle_bps": -3.4773969200198707,
+      "cross_local_premium_okx_minus_hl_bps": -10.422063648534253,
+      "raw_mid_okx_minus_hl_bps": -3.1478060620117794,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -11.694151712412783,
+      "exec_long_okx_short_hl_bps": -7.621004150133782,
+      "exec_long_hl_short_okx_bps": 11.928528234992006,
+      "okx_funding_8h": 7.32960988356e-05,
+      "okx_funding_8h_bps": 0.732960988356,
+      "okx_funding_24h_bps_if_8h_cycle": 2.198882965068,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.267039011644,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.267039011644,
+      "okx_book": {
+        "spread_bps": 3.3140016570008286,
+        "best_bid": "3.02",
+        "best_ask": "3.021",
+        "bid_top1": 4847.1,
+        "ask_top1": 16310.379,
+        "bid_top10": 292247.579,
+        "ask_top10": 275227.109,
+        "bid_cum_25lv": 880313.279,
+        "ask_cum_25lv": 889760.116,
+        "bid_within_2bp": {
+          "notional": 141541.269,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 16310.379,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 170455.119,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 16310.379,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.9938875913134224,
+        "best_bid": "3.0203",
+        "best_ask": "3.0206",
+        "bid_top1": 472.97898,
+        "ask_top1": 221.40998,
+        "bid_top10": 58263.07604,
+        "ask_top10": 28241.51782,
+        "bid_cum_25lv": 170381.20874,
+        "ask_cum_25lv": 85497.43913,
+        "bid_within_2bp": {
+          "notional": 170381.20874,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 221.40998,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 170381.20874,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 221.40998,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 90268243.9425,
+      "hl_vol24h_notional": 40188791.15100998,
+      "hl_oi_notional_est": 102346167.00020997,
+      "okx_oi_raw": {
+        "instId": "NEAR-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "1379791.89999999985",
+        "oiCcy": "13797918.9999999985",
+        "oiUsd": "41669715.37999999547",
+        "ts": "1795804779283"
+      }
+    },
+    {
+      "coin": "APT",
+      "okx_instId": "APT-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "APT",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 2,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.38485,
+      "okx_mark": 0.385,
+      "okx_index": 0.3851,
+      "hl_mid": 0.3849,
+      "hl_mark": 0.3849,
+      "hl_oracle": 0.3853,
+      "prem_okx_vs_index_bps": -6.491820306413919,
+      "prem_hl_vs_oracle_bps": -10.381520892810796,
+      "cross_local_premium_okx_minus_hl_bps": 3.889700586396878,
+      "raw_mid_okx_minus_hl_bps": -1.2991230919129588,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -9.845469255531578,
+      "exec_long_okx_short_hl_bps": -2.5982461838259177,
+      "exec_long_hl_short_okx_bps": 7.794738551477752,
+      "okx_funding_8h": -0.0001578838636153,
+      "okx_funding_8h_bps": -1.578838636153,
+      "okx_funding_24h_bps_if_8h_cycle": -4.736515908459,
+      "hl_funding_1h": -1.19472e-05,
+      "hl_funding_1h_bps": -0.119472,
+      "hl_funding_8h_equiv_bps": -0.955776,
+      "hl_funding_24h_bps": -2.867328,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.623062636153,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.623062636153,
+      "okx_book": {
+        "spread_bps": 2.5984149668702092,
+        "best_bid": "0.385",
+        "best_ask": "0.3851",
+        "bid_top1": 297.22,
+        "ask_top1": 674.3101,
+        "bid_top10": 27359.1259,
+        "ask_top10": 21568.0546,
+        "bid_cum_25lv": 64269.7487,
+        "ask_cum_25lv": 57205.2258,
+        "bid_within_2bp": {
+          "notional": 6540.0293,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 674.3101,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 7947.2807,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 674.3101,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 2.5980774227071968,
+        "best_bid": "0.385",
+        "best_ask": "0.3851",
+        "bid_top1": 1683.26235,
+        "ask_top1": 478.151713,
+        "bid_top10": 120152.933922,
+        "ask_top10": 71078.228907,
+        "bid_cum_25lv": 334890.62616,
+        "ask_cum_25lv": 208094.049726,
+        "bid_within_2bp": {
+          "notional": 15764.93146,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 478.151713,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 16894.17984,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 478.151713,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 5253627.3744,
+      "hl_vol24h_notional": 754614.5932470004,
+      "hl_oi_notional_est": 2128650.03624,
+      "okx_oi_raw": {
+        "instId": "APT-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "7795446",
+        "oiCcy": "7795446",
+        "oiUsd": "3001246.71",
+        "ts": "1795804782390"
+      }
+    },
+    {
+      "coin": "ARB",
+      "okx_instId": "ARB-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "10",
+        "ctValCcy": "ARB",
+        "lotSz": "0.1",
+        "minSz_contracts": "0.1",
+        "tickSz": "0.00001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.114435,
+      "okx_mark": 0.11444,
+      "okx_index": 0.11448,
+      "hl_mid": 0.11442,
+      "hl_mark": 0.11442,
+      "hl_oracle": 0.1145,
+      "prem_okx_vs_index_bps": -3.930817610062893,
+      "prem_hl_vs_oracle_bps": -6.986899563318778,
+      "cross_local_premium_okx_minus_hl_bps": 3.0560819532558843,
+      "raw_mid_okx_minus_hl_bps": 1.3108736973192634,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -7.235472942229741,
+      "exec_long_okx_short_hl_bps": 0.0,
+      "exec_long_hl_short_okx_bps": 1.7478315964256843,
+      "okx_funding_8h": 1.20647180271e-05,
+      "okx_funding_8h_bps": 0.120647180271,
+      "okx_funding_24h_bps_if_8h_cycle": 0.361941540813,
+      "hl_funding_1h": -7.1579e-06,
+      "hl_funding_1h_bps": -0.071579,
+      "hl_funding_8h_equiv_bps": -0.572632,
+      "hl_funding_24h_bps": -1.717896,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.693279180271,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.693279180271,
+      "okx_book": {
+        "spread_bps": 0.8738585223052387,
+        "best_bid": "0.11445",
+        "best_ask": "0.11446",
+        "bid_top1": 30.9015,
+        "ask_top1": 98.32114,
+        "bid_top10": 5716.47174,
+        "ask_top10": 10665.86792,
+        "bid_cum_25lv": 35144.33038,
+        "ask_cum_25lv": 39569.35988,
+        "bid_within_2bp": {
+          "notional": 1514.04344,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 98.32114,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 5183.78286,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 3396.62949,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.8739730816290858,
+        "best_bid": "0.11444",
+        "best_ask": "0.11445",
+        "bid_top1": 400.002132,
+        "ask_top1": 400.00275,
+        "bid_top10": 13517.587296,
+        "ask_top10": 19191.302591,
+        "bid_cum_25lv": 63418.155715,
+        "ask_cum_25lv": 79248.028744,
+        "bid_within_2bp": {
+          "notional": 6063.084787,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 400.00275,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 11315.103381,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 4245.928092,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 15864811.11774,
+      "hl_vol24h_notional": 2495885.1287350007,
+      "hl_oi_notional_est": 7246425.4027080005,
+      "okx_oi_raw": {
+        "instId": "ARB-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "8995948.3999999998",
+        "oiCcy": "89959483.999999998",
+        "oiUsd": "10294063.75411999977114",
+        "ts": "1795804785513"
+      }
+    },
+    {
+      "coin": "OP",
+      "okx_instId": "OP-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "OP",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.00001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 5
+      },
+      "okx_mid": 0.071045,
+      "okx_mark": 0.07108,
+      "okx_index": 0.07111,
+      "hl_mid": 0.07104,
+      "hl_mark": 0.07105,
+      "hl_oracle": 0.0711,
+      "prem_okx_vs_index_bps": -9.140767824497258,
+      "prem_hl_vs_oracle_bps": -8.438818565400844,
+      "cross_local_premium_okx_minus_hl_bps": -0.7019492590964139,
+      "raw_mid_okx_minus_hl_bps": 0.7038040609494317,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -7.842542493880112,
+      "exec_long_okx_short_hl_bps": -4.2228243656965905,
+      "exec_long_hl_short_okx_bps": 7.038040609494317,
+      "okx_funding_8h": 9.517178314e-05,
+      "okx_funding_8h_bps": 0.9517178314,
+      "okx_funding_24h_bps_if_8h_cycle": 2.8551534942,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.0482821686,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.0482821686,
+      "okx_book": {
+        "spread_bps": 1.4075585896262932,
+        "best_bid": "0.07109",
+        "best_ask": "0.0711",
+        "bid_top1": 2.06161,
+        "ask_top1": 271.1754,
+        "bid_top10": 37960.61669,
+        "ask_top10": 28756.8641,
+        "bid_cum_25lv": 82210.88307,
+        "ask_cum_25lv": 89299.60462,
+        "bid_within_2bp": {
+          "notional": 14548.42731,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 271.1754,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 37960.61669,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 271.1754,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 1.4076576576576576,
+        "best_bid": "0.07108",
+        "best_ask": "0.07109",
+        "bid_top1": 588.108812,
+        "ask_top1": 383.352825,
+        "bid_top10": 47890.901006,
+        "ask_top10": 43469.308739,
+        "bid_cum_25lv": 104918.561204,
+        "ask_cum_25lv": 136618.298393,
+        "bid_within_2bp": {
+          "notional": 17380.834721,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 383.352825,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 24817.998455,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 383.352825,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 8329306.066835,
+      "hl_vol24h_notional": 222463.952869,
+      "hl_oi_notional_est": 1291888.75584,
+      "okx_oi_raw": {
+        "instId": "OP-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "50475739",
+        "oiCcy": "50475739",
+        "oiUsd": "3588320.28551",
+        "ts": "1795804788468"
+      }
+    },
+    {
+      "coin": "WIF",
+      "okx_instId": "WIF-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "WIF",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 5
+      },
+      "okx_mid": 0.13915,
+      "okx_mark": 0.1394,
+      "okx_index": 0.1394,
+      "hl_mid": 0.139215,
+      "hl_mark": 0.13921,
+      "hl_oracle": 0.1393,
+      "prem_okx_vs_index_bps": -17.93400286944046,
+      "prem_hl_vs_oracle_bps": -6.101938262742283,
+      "cross_local_premium_okx_minus_hl_bps": -11.832064606698177,
+      "raw_mid_okx_minus_hl_bps": -4.67012735078045,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -13.216472468921665,
+      "exec_long_okx_short_hl_bps": -21.554433926679,
+      "exec_long_hl_short_okx_bps": 30.8946886282399,
+      "okx_funding_8h": 5e-05,
+      "okx_funding_8h_bps": 0.5,
+      "okx_funding_24h_bps_if_8h_cycle": 1.5,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.5,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.5,
+      "okx_book": {
+        "spread_bps": 7.186489399928135,
+        "best_bid": "0.1394",
+        "best_ask": "0.1395",
+        "bid_top1": 522.3318,
+        "ask_top1": 1584.72,
+        "bid_top10": 129321.3846,
+        "ask_top10": 127569.0796,
+        "bid_cum_25lv": 236245.0729,
+        "ask_cum_25lv": 237806.2656,
+        "bid_within_2bp": {
+          "notional": 50960.5753,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 1584.72,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 65194.4533,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 1584.72,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 2.1549402004094387,
+        "best_bid": "0.1395",
+        "best_ask": "0.13953",
+        "bid_top1": 399.9465,
+        "ask_top1": 400.03251,
+        "bid_top10": 18989.90596,
+        "ask_top10": 12474.42853,
+        "bid_cum_25lv": 64801.51832,
+        "ask_cum_25lv": 66504.09155,
+        "bid_within_2bp": {
+          "notional": 64801.51832,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 400.03251,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 64801.51832,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 400.03251,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 7689352.32835,
+      "hl_vol24h_notional": 585414.0687099999,
+      "hl_oi_notional_est": 2104652.37,
+      "okx_oi_raw": {
+        "instId": "WIF-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "25125222",
+        "oiCcy": "25125222",
+        "oiUsd": "3499943.4246",
+        "ts": "1795804791516"
+      }
+    },
+    {
+      "coin": "ENA",
+      "okx_instId": "ENA-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "10",
+        "ctValCcy": "ENA",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.00001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 10.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.102845,
+      "okx_mark": 0.10299,
+      "okx_index": 0.10302,
+      "hl_mid": 0.102825,
+      "hl_mark": 0.10282,
+      "hl_oracle": 0.102918,
+      "prem_okx_vs_index_bps": -16.98699281692875,
+      "prem_hl_vs_oracle_bps": -9.036320177228474,
+      "cross_local_premium_okx_minus_hl_bps": -7.9506726397002785,
+      "raw_mid_okx_minus_hl_bps": 1.9448631302572081,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -6.601483580956988,
+      "exec_long_okx_short_hl_bps": -14.586473476929061,
+      "exec_long_hl_short_okx_bps": 16.53133660718627,
+      "okx_funding_8h": -3.25199691e-05,
+      "okx_funding_8h_bps": -0.325199691,
+      "okx_funding_24h_bps_if_8h_cycle": -0.975599073,
+      "hl_funding_1h": -2.43633e-05,
+      "hl_funding_1h_bps": -0.243633,
+      "hl_funding_8h_equiv_bps": -1.949064,
+      "hl_funding_24h_bps": -5.847192,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -1.623864309,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 1.623864309,
+      "okx_book": {
+        "spread_bps": 0.9723370120083621,
+        "best_bid": "0.103",
+        "best_ask": "0.10301",
+        "bid_top1": 5006.83,
+        "ask_top1": 1158.8625,
+        "bid_top10": 43352.7172,
+        "ask_top10": 20681.2871,
+        "bid_cum_25lv": 78435.9799,
+        "ask_cum_25lv": 87931.4566,
+        "bid_within_2bp": {
+          "notional": 67109.1481,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 1158.8625,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 70094.4178,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 1158.8625,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.9725261366399222,
+        "best_bid": "0.103",
+        "best_ask": "0.10301",
+        "bid_top1": 399.949,
+        "ask_top1": 237.54106,
+        "bid_top10": 36515.24537,
+        "ask_top10": 101333.76708,
+        "bid_cum_25lv": 169289.76249,
+        "ask_cum_25lv": 244481.02076,
+        "bid_within_2bp": {
+          "notional": 169289.76249,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 237.54106,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 169289.76249,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 237.54106,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 37273972.45235,
+      "hl_vol24h_notional": 11993844.584262002,
+      "hl_oi_notional_est": 29524542.65055,
+      "okx_oi_raw": {
+        "instId": "ENA-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "8483859",
+        "oiCcy": "84838590",
+        "oiUsd": "8733284.4546",
+        "ts": "1795804794317"
+      }
+    },
+    {
+      "coin": "HYPE",
+      "okx_instId": "HYPE-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.1",
+        "ctValCcy": "HYPE",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.1
+      },
+      "hl_specs": {
+        "szDecimals": 2,
+        "maxLeverage": 10
+      },
+      "okx_mid": 63.4355,
+      "okx_mark": 63.478,
+      "okx_index": 63.498,
+      "hl_mid": 63.3755,
+      "hl_mark": 63.376,
+      "hl_oracle": 63.4165,
+      "prem_okx_vs_index_bps": -9.842829695423477,
+      "prem_hl_vs_oracle_bps": -6.465194389472772,
+      "cross_local_premium_okx_minus_hl_bps": -3.3776353059507067,
+      "raw_mid_okx_minus_hl_bps": 9.462901483309807,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": 0.9165552317235467,
+      "exec_long_okx_short_hl_bps": 2.050295321383792,
+      "exec_long_hl_short_okx_bps": -1.7348652719401314,
+      "okx_funding_8h": 2.27131077344e-05,
+      "okx_funding_8h_bps": 0.227131077344,
+      "okx_funding_24h_bps_if_8h_cycle": 0.681393232032,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.772868922656,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.772868922656,
+      "okx_book": {
+        "spread_bps": 0.15764043792513655,
+        "best_bid": "63.487",
+        "best_ask": "63.488",
+        "bid_top1": 1580.8263,
+        "ask_top1": 2583.9616,
+        "bid_top10": 7973.1722,
+        "ask_top10": 8774.8075,
+        "bid_cum_25lv": 24652.0718,
+        "ask_cum_25lv": 40514.7664,
+        "bid_within_2bp": {
+          "notional": 24652.0718,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 2583.9616,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 24652.0718,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 2583.9616,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.15778968213268535,
+        "best_bid": "63.423",
+        "best_ask": "63.424",
+        "bid_top1": 832.74399,
+        "ask_top1": 8575.55904,
+        "bid_top10": 19545.41468,
+        "ask_top10": 39892.28826,
+        "bid_cum_25lv": 63950.19546,
+        "ask_cum_25lv": 102822.0668,
+        "bid_within_2bp": {
+          "notional": 63950.19546,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 8575.55904,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 63950.19546,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 8575.55904,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 248214826.8237,
+      "hl_vol24h_notional": 615328392.2667806,
+      "hl_oi_notional_est": 1212123277.1048303,
+      "okx_oi_raw": {
+        "instId": "HYPE-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "14232155",
+        "oiCcy": "1423215.5",
+        "oiUsd": "90322948.492",
+        "ts": "1795804797188"
+      }
+    },
+    {
+      "coin": "TAO",
+      "okx_instId": "TAO-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.01",
+        "ctValCcy": "TAO",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.01",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.01
+      },
+      "hl_specs": {
+        "szDecimals": 3,
+        "maxLeverage": 5
+      },
+      "okx_mid": 184.955,
+      "okx_mark": 185.07,
+      "okx_index": 185.11,
+      "hl_mid": 184.91,
+      "hl_mark": 184.9,
+      "hl_oracle": 185.05,
+      "prem_okx_vs_index_bps": -8.373399600237697,
+      "prem_hl_vs_oracle_bps": -7.565522831667117,
+      "cross_local_premium_okx_minus_hl_bps": -0.8078767685705796,
+      "raw_mid_okx_minus_hl_bps": 2.4333202655022776,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -6.113026489212165,
+      "exec_long_okx_short_hl_bps": -4.866640531004555,
+      "exec_long_hl_short_okx_bps": 5.948116204561123,
+      "okx_funding_8h": 0.0001,
+      "okx_funding_8h_bps": 1.0,
+      "okx_funding_24h_bps_if_8h_cycle": 3.0,
+      "hl_funding_1h": 1.08242e-05,
+      "hl_funding_1h_bps": 0.108242,
+      "hl_funding_8h_equiv_bps": 0.865936,
+      "hl_funding_24h_bps": 2.597808,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.134064,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.134064,
+      "okx_book": {
+        "spread_bps": 0.5406720553648184,
+        "best_bid": "185.09",
+        "best_ask": "185.1",
+        "bid_top1": 127.7121,
+        "ask_top1": 472.005,
+        "bid_top10": 8317.2361,
+        "ask_top10": 41630.2016,
+        "bid_cum_25lv": 181896.7355,
+        "ask_cum_25lv": 205087.0507,
+        "bid_within_2bp": {
+          "notional": 53877.4435,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 472.005,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 130223.7665,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 472.005,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.5408036342004219,
+        "best_bid": "185.05",
+        "best_ask": "185.06",
+        "bid_top1": 1691.91215,
+        "ask_top1": 30.90502,
+        "bid_top10": 25520.24117,
+        "ask_top10": 29736.0992,
+        "bid_cum_25lv": 90443.3004,
+        "ask_cum_25lv": 129464.12151,
+        "bid_within_2bp": {
+          "notional": 88679.55114,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 30.90502,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 90443.3004,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 30.90502,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 13465796.739,
+      "hl_vol24h_notional": 5002512.833300003,
+      "hl_oi_notional_est": 18368564.80206,
+      "okx_oi_raw": {
+        "instId": "TAO-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "7195369",
+        "oiCcy": "71953.69",
+        "oiUsd": "13313591.2607",
+        "ts": "1795804800407"
+      }
+    },
+    {
+      "coin": "FIL",
+      "okx_instId": "FIL-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.1",
+        "ctValCcy": "FIL",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.1
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 5
+      },
+      "okx_mid": 0.52935,
+      "okx_mark": 0.5296,
+      "okx_index": 0.5299,
+      "hl_mid": 0.52901,
+      "hl_mark": 0.52911,
+      "hl_oracle": 0.5298,
+      "prem_okx_vs_index_bps": -10.37931685223627,
+      "prem_hl_vs_oracle_bps": -14.911287278218195,
+      "cross_local_premium_okx_minus_hl_bps": 4.531970425981925,
+      "raw_mid_okx_minus_hl_bps": 6.425034959749046,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -2.1213117683553007,
+      "exec_long_okx_short_hl_bps": -3.7794323292641447,
+      "exec_long_hl_short_okx_bps": 7.747836274991497,
+      "okx_funding_8h": -0.0001043012258204,
+      "okx_funding_8h_bps": -1.043012258204,
+      "okx_funding_24h_bps_if_8h_cycle": -3.129036774612,
+      "hl_funding_1h": -3.1602e-06,
+      "hl_funding_1h_bps": -0.031602,
+      "hl_funding_8h_equiv_bps": -0.252816,
+      "hl_funding_24h_bps": -0.758448,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.790196258204,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -0.790196258204,
+      "okx_book": {
+        "spread_bps": 1.8891092849721356,
+        "best_bid": "0.5299",
+        "best_ask": "0.53",
+        "bid_top1": 1863.28737,
+        "ask_top1": 412.34,
+        "bid_top10": 113357.05499,
+        "ask_top10": 121749.33085,
+        "bid_cum_25lv": 320094.83927,
+        "ask_cum_25lv": 269263.12291,
+        "bid_within_2bp": {
+          "notional": 78845.77204,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 412.34,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 113357.05499,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 412.34,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 2.079355777773577,
+        "best_bid": "0.5296",
+        "best_ask": "0.52971",
+        "bid_top1": 232.91808,
+        "ask_top1": 399.984021,
+        "bid_top10": 9745.524664,
+        "ask_top10": 4545.647802,
+        "bid_cum_25lv": 67893.699119,
+        "ask_cum_25lv": 39458.746485,
+        "bid_within_2bp": {
+          "notional": 34079.943671,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 399.984021,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 41103.501871,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 399.984021,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 28640864.205375,
+      "hl_vol24h_notional": 323453.406399,
+      "hl_oi_notional_est": 2448018.3210639996,
+      "okx_oi_raw": {
+        "instId": "FIL-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "167137262",
+        "oiCcy": "16713726.2",
+        "oiUsd": "8851589.39552",
+        "ts": "1795804803332"
+      }
+    },
+    {
+      "coin": "ATOM",
+      "okx_instId": "ATOM-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "ATOM",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 2,
+        "maxLeverage": 5
+      },
+      "okx_mid": 1.2225,
+      "okx_mark": 1.224,
+      "okx_index": 1.224,
+      "hl_mid": 1.2229,
+      "hl_mark": 1.2228,
+      "hl_oracle": 1.2245,
+      "prem_okx_vs_index_bps": -12.254901960784315,
+      "prem_hl_vs_oracle_bps": -13.066557778685178,
+      "cross_local_premium_okx_minus_hl_bps": 0.8116558179008639,
+      "raw_mid_okx_minus_hl_bps": -3.2714484337940624,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -11.817794044660047,
+      "exec_long_okx_short_hl_bps": -7.3607589760366405,
+      "exec_long_hl_short_okx_bps": 18.810828494315857,
+      "okx_funding_8h": 0.0001,
+      "okx_funding_8h_bps": 1.0,
+      "okx_funding_24h_bps_if_8h_cycle": 3.0,
+      "hl_funding_1h": 2.2893e-06,
+      "hl_funding_1h_bps": 0.022893,
+      "hl_funding_8h_equiv_bps": 0.183144,
+      "hl_funding_24h_bps": 0.549432,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.816856,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.816856,
+      "okx_book": {
+        "spread_bps": 8.1799591002045,
+        "best_bid": "1.224",
+        "best_ask": "1.225",
+        "bid_top1": 100.368,
+        "ask_top1": 7552.125,
+        "bid_top10": 139579.244,
+        "ask_top10": 152531.556,
+        "bid_cum_25lv": 222299.332,
+        "ask_cum_25lv": 200004.347,
+        "bid_within_2bp": {
+          "notional": 29742.093,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 7552.125,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 49649.277,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 7552.125,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 3.270913402567667,
+        "best_bid": "1.2239",
+        "best_ask": "1.2243",
+        "bid_top1": 399.994998,
+        "ask_top1": 54.897612,
+        "bid_top10": 5331.659862,
+        "ask_top10": 1997.942426,
+        "bid_cum_25lv": 28777.633366,
+        "ask_cum_25lv": 34050.066074,
+        "bid_within_2bp": {
+          "notional": 11013.625569,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 54.897612,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 11013.625569,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 54.897612,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 3818620.56,
+      "hl_vol24h_notional": 764069.0561239998,
+      "hl_oi_notional_est": 3424326.645642,
+      "okx_oi_raw": {
+        "instId": "ATOM-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "2288657",
+        "oiCcy": "2288657",
+        "oiUsd": "2801316.168",
+        "ts": "1795804806589"
+      }
+    },
+    {
+      "coin": "INJ",
+      "okx_instId": "INJ-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "0.1",
+        "ctValCcy": "INJ",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 0.1
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 5
+      },
+      "okx_mid": 6.3295,
+      "okx_mark": 6.338,
+      "okx_index": 6.338,
+      "hl_mid": 6.3272,
+      "hl_mark": 6.3279,
+      "hl_oracle": 6.333,
+      "prem_okx_vs_index_bps": -13.411170716314295,
+      "prem_hl_vs_oracle_bps": -9.158376756671403,
+      "cross_local_premium_okx_minus_hl_bps": -4.252793959642891,
+      "raw_mid_okx_minus_hl_bps": 3.6344386767482835,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -4.911908141574002,
+      "exec_long_okx_short_hl_bps": -5.688686624475574,
+      "exec_long_hl_short_okx_bps": 8.375010863811262,
+      "okx_funding_8h": 0.0001,
+      "okx_funding_8h_bps": 1.0,
+      "okx_funding_24h_bps_if_8h_cycle": 3.0,
+      "hl_funding_1h": -1.66302e-05,
+      "hl_funding_1h_bps": -0.166302,
+      "hl_funding_8h_equiv_bps": -1.330416,
+      "hl_funding_24h_bps": -3.991248,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -2.330416,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 2.330416,
+      "okx_book": {
+        "spread_bps": 1.5799036258788215,
+        "best_bid": "6.336",
+        "best_ask": "6.337",
+        "bid_top1": 1961.6256,
+        "ask_top1": 1334.5722,
+        "bid_top10": 35711.9625,
+        "ask_top10": 21084.6329,
+        "bid_cum_25lv": 219428.6376,
+        "ask_cum_25lv": 209067.6048,
+        "bid_within_2bp": {
+          "notional": 32223.8874,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 1334.5722,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 36734.8767,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 1334.5722,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 1.1063345555696042,
+        "best_bid": "6.3336",
+        "best_ask": "6.3343",
+        "bid_top1": 13.93392,
+        "ask_top1": 399.69433,
+        "bid_top10": 3625.609,
+        "ask_top10": 3726.42471,
+        "bid_cum_25lv": 28760.96858,
+        "ask_cum_25lv": 10103.91987,
+        "bid_within_2bp": {
+          "notional": 28760.96858,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 399.69433,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 28760.96858,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 399.69433,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 16660897.2654,
+      "hl_vol24h_notional": 2762894.45266,
+      "hl_oi_notional_est": 4715977.254559999,
+      "okx_oi_raw": {
+        "instId": "INJ-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "9139038",
+        "oiCcy": "913903.8",
+        "oiUsd": "5790494.4768",
+        "ts": "1795804809410"
+      }
+    },
+    {
+      "coin": "SEI",
+      "okx_instId": "SEI-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "10",
+        "ctValCcy": "SEI",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.00001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 10.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 5
+      },
+      "okx_mid": 0.038405,
+      "okx_mark": 0.03849,
+      "okx_index": 0.03854,
+      "hl_mid": 0.03842,
+      "hl_mark": 0.03843,
+      "hl_oracle": 0.038475,
+      "prem_okx_vs_index_bps": -35.02854177477945,
+      "prem_hl_vs_oracle_bps": -14.294996751137102,
+      "cross_local_premium_okx_minus_hl_bps": -20.733545023642346,
+      "raw_mid_okx_minus_hl_bps": -3.9049788480312397,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -12.451324246074954,
+      "exec_long_okx_short_hl_bps": -23.690205011389523,
+      "exec_long_hl_short_okx_bps": 29.677839245037422,
+      "okx_funding_8h": -1.55534520257e-05,
+      "okx_funding_8h_bps": -0.155534520257,
+      "okx_funding_24h_bps_if_8h_cycle": -0.466603560771,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 1.155534520257,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -1.155534520257,
+      "okx_book": {
+        "spread_bps": 2.6038276266111184,
+        "best_bid": "0.03848",
+        "best_ask": "0.03849",
+        "bid_top1": 558.7296,
+        "ask_top1": 34.641,
+        "bid_top10": 19272.6879,
+        "ask_top10": 19244.058,
+        "bid_cum_25lv": 58976.3722,
+        "ask_cum_25lv": 57128.1005,
+        "bid_within_2bp": {
+          "notional": 19272.6879,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 34.641,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 22708.4655,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 34.641,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 3.38365434669443,
+        "best_bid": "0.038501",
+        "best_ask": "0.038514",
+        "bid_top1": 399.986889,
+        "ask_top1": 400.006404,
+        "bid_top10": 5808.045821,
+        "ask_top10": 6042.93554,
+        "bid_cum_25lv": 16840.391636,
+        "ask_cum_25lv": 16949.452923,
+        "bid_within_2bp": {
+          "notional": 16840.391636,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 400.006404,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 16840.391636,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 400.006404,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 16462575.54145,
+      "hl_vol24h_notional": 1531597.441862001,
+      "hl_oi_notional_est": 1606225.78524,
+      "okx_oi_raw": {
+        "instId": "SEI-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "5914066",
+        "oiCcy": "59140660",
+        "oiUsd": "2275732.5968",
+        "ts": "1795804812590"
+      }
+    },
+    {
+      "coin": "TIA",
+      "okx_instId": "TIA-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "TIA",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 5
+      },
+      "okx_mid": 0.33765,
+      "okx_mark": 0.3379,
+      "okx_index": 0.3383,
+      "hl_mid": 0.33768,
+      "hl_mark": 0.33774,
+      "hl_oracle": 0.33811,
+      "prem_okx_vs_index_bps": -19.213715637008573,
+      "prem_hl_vs_oracle_bps": -12.717754576912839,
+      "cross_local_premium_okx_minus_hl_bps": -6.495961060095733,
+      "raw_mid_okx_minus_hl_bps": -0.8884545333392564,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -9.434800791140427,
+      "exec_long_okx_short_hl_bps": -2.073060577791598,
+      "exec_long_hl_short_okx_bps": 9.77299986673182,
+      "okx_funding_8h": -4.63019598848e-05,
+      "okx_funding_8h_bps": -0.463019598848,
+      "okx_funding_24h_bps_if_8h_cycle": -1.389058796544,
+      "hl_funding_1h": -3.7798e-05,
+      "hl_funding_1h_bps": -0.37798,
+      "hl_funding_8h_equiv_bps": -3.02384,
+      "hl_funding_24h_bps": -9.07152,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -2.560820401152,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 2.560820401152,
+      "okx_book": {
+        "spread_bps": 2.9616466755516067,
+        "best_bid": "0.3378",
+        "best_ask": "0.3379",
+        "bid_top1": 6.0804,
+        "ask_top1": 1524.9427,
+        "bid_top10": 23864.5407,
+        "ask_top10": 40732.3912,
+        "bid_cum_25lv": 114351.6963,
+        "ask_cum_25lv": 78682.1483,
+        "bid_within_2bp": {
+          "notional": 8959.8742,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 1524.9427,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 11082.4576,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 1524.9427,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 4.738213693437574,
+        "best_bid": "0.33777",
+        "best_ask": "0.33793",
+        "bid_top1": 190.975158,
+        "ask_top1": 400.007741,
+        "bid_top10": 4236.573737,
+        "ask_top10": 7415.065874,
+        "bid_cum_25lv": 39066.359097,
+        "ask_cum_25lv": 20797.900742,
+        "bid_within_2bp": {
+          "notional": 1329.535907,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 400.007741,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 2877.973993,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 400.007741,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 6287123.3607,
+      "hl_vol24h_notional": 791186.4650000002,
+      "hl_oi_notional_est": 3705130.046016,
+      "okx_oi_raw": {
+        "instId": "TIA-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "9023660",
+        "oiCcy": "9023660",
+        "oiUsd": "3050899.446",
+        "ts": "1795804815715"
+      }
+    },
+    {
+      "coin": "JUP",
+      "okx_instId": "JUP-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "10",
+        "ctValCcy": "JUP",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 10.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.24555,
+      "okx_mark": 0.2458,
+      "okx_index": 0.2459,
+      "hl_mid": 0.245545,
+      "hl_mark": 0.24555,
+      "hl_oracle": 0.2459,
+      "prem_okx_vs_index_bps": -14.233428222854819,
+      "prem_hl_vs_oracle_bps": -14.436762911752744,
+      "cross_local_premium_okx_minus_hl_bps": 0.203334688897926,
+      "raw_mid_okx_minus_hl_bps": 0.20362658956006474,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -8.342719883634485,
+      "exec_long_okx_short_hl_bps": -4.887038149441554,
+      "exec_long_hl_short_okx_bps": 10.181329478003237,
+      "okx_funding_8h": -4.63974263621e-05,
+      "okx_funding_8h_bps": -0.463974263621,
+      "okx_funding_24h_bps_if_8h_cycle": -1.391922790863,
+      "hl_funding_1h": -5.03878e-05,
+      "hl_funding_1h_bps": -0.503878,
+      "hl_funding_8h_equiv_bps": -4.031024,
+      "hl_funding_24h_bps": -12.093072,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -3.567049736379,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 3.567049736379,
+      "okx_book": {
+        "spread_bps": 4.072490327835472,
+        "best_bid": "0.2458",
+        "best_ask": "0.2459",
+        "bid_top1": 7.374,
+        "ask_top1": 2151.625,
+        "bid_top10": 23352.619,
+        "ask_top10": 34245.543,
+        "bid_cum_25lv": 56296.783,
+        "ask_cum_25lv": 58115.569,
+        "bid_within_2bp": {
+          "notional": 6783.373,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 2151.625,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 9701.179,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 2151.625,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 1.2217719766234296,
+        "best_bid": "0.24572",
+        "best_ask": "0.24575",
+        "bid_top1": 12.286,
+        "ask_top1": 12.2875,
+        "bid_top10": 4632.1314,
+        "ask_top10": 6990.56842,
+        "bid_cum_25lv": 18848.96623,
+        "ask_cum_25lv": 23426.596,
+        "bid_within_2bp": {
+          "notional": 12411.95448,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 12.2875,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 18848.96623,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 12.2875,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 5348921.2365,
+      "hl_vol24h_notional": 2155727.8360000006,
+      "hl_oi_notional_est": 6740393.91766,
+      "okx_oi_raw": {
+        "instId": "JUP-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "1498273",
+        "oiCcy": "14982730",
+        "oiUsd": "3682755.034",
+        "ts": "1795804818444"
+      }
+    },
+    {
+      "coin": "WLD",
+      "okx_instId": "WLD-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "WLD",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.24515,
+      "okx_mark": 0.2451,
+      "okx_index": 0.2456,
+      "hl_mid": 0.24528,
+      "hl_mark": 0.24528,
+      "hl_oracle": 0.24555,
+      "prem_okx_vs_index_bps": -18.322475570032573,
+      "prem_hl_vs_oracle_bps": -10.995723885155773,
+      "cross_local_premium_okx_minus_hl_bps": -7.3267516848768,
+      "raw_mid_okx_minus_hl_bps": -5.301470138449932,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -13.847815006799213,
+      "exec_long_okx_short_hl_bps": -2.8546377668576555,
+      "exec_long_hl_short_okx_bps": 7.340497114776828,
+      "okx_funding_8h": -0.0002662446589779,
+      "okx_funding_8h_bps": -2.662446589779,
+      "okx_funding_24h_bps_if_8h_cycle": -7.987339769337,
+      "hl_funding_1h": -1.07601e-05,
+      "hl_funding_1h_bps": -0.107601,
+      "hl_funding_8h_equiv_bps": -0.860808,
+      "hl_funding_24h_bps": -2.582424,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 1.801638589779,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": -1.801638589779,
+      "okx_book": {
+        "spread_bps": 4.079135223332654,
+        "best_bid": "0.2451",
+        "best_ask": "0.2452",
+        "bid_top1": 15340.5639,
+        "ask_top1": 483.2892,
+        "bid_top10": 389583.2925,
+        "ask_top10": 328971.7128,
+        "bid_cum_25lv": 723404.3548,
+        "ask_cum_25lv": 623900.7788,
+        "bid_within_2bp": {
+          "notional": 15340.5639,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 483.2892,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 63979.6789,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 26921.9685,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 0.40769732550554466,
+        "best_bid": "0.24527",
+        "best_ask": "0.24528",
+        "bid_top1": 1212.663934,
+        "ask_top1": 13.784736,
+        "bid_top10": 43050.640051,
+        "ask_top10": 7485.34658,
+        "bid_cum_25lv": 87379.337708,
+        "ask_cum_25lv": 58031.785424,
+        "bid_within_2bp": {
+          "notional": 16246.216631,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 413.778841,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 57173.386956,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 2157.429974,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 48840431.8789,
+      "hl_vol24h_notional": 3779279.6108230017,
+      "hl_oi_notional_est": 19493138.960736,
+      "okx_oi_raw": {
+        "instId": "WLD-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "83962016",
+        "oiCcy": "83962016",
+        "oiUsd": "20587486.3232",
+        "ts": "1795804821767"
+      }
+    },
+    {
+      "coin": "ONDO",
+      "okx_instId": "ONDO-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "10",
+        "ctValCcy": "ONDO",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 10.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.28785,
+      "okx_mark": 0.2877,
+      "okx_index": 0.2881,
+      "hl_mid": 0.28782,
+      "hl_mark": 0.28785,
+      "hl_oracle": 0.2881,
+      "prem_okx_vs_index_bps": -8.677542519958347,
+      "prem_hl_vs_oracle_bps": -9.71884762235335,
+      "cross_local_premium_okx_minus_hl_bps": 1.0413051023950017,
+      "raw_mid_okx_minus_hl_bps": 1.0422637969670123,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -7.504082807038649,
+      "exec_long_okx_short_hl_bps": 4.169055187868049,
+      "exec_long_hl_short_okx_bps": 2.4319488595896956,
+      "okx_funding_8h": 7.79939897109e-05,
+      "okx_funding_8h_bps": 0.779939897109,
+      "okx_funding_24h_bps_if_8h_cycle": 2.339819691327,
+      "hl_funding_1h": -6.675e-07,
+      "hl_funding_1h_bps": -0.006675,
+      "hl_funding_8h_equiv_bps": -0.0534,
+      "hl_funding_24h_bps": -0.1602,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.833339897109,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.833339897109,
+      "okx_book": {
+        "spread_bps": 3.4740316136876848,
+        "best_bid": "0.2877",
+        "best_ask": "0.2878",
+        "bid_top1": 8351.931,
+        "ask_top1": 4596.166,
+        "bid_top10": 308582.543,
+        "ask_top10": 322426.791,
+        "bid_cum_25lv": 547747.726,
+        "ask_cum_25lv": 518723.507,
+        "bid_within_2bp": {
+          "notional": 8351.931,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 36618.942,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 8351.931,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 36618.942,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 3.1269543464665417,
+        "best_bid": "0.28778",
+        "best_ask": "0.28787",
+        "bid_top1": 11806.46228,
+        "ask_top1": 619.78411,
+        "bid_top10": 35368.47212,
+        "ask_top10": 10732.14582,
+        "bid_cum_25lv": 108440.25724,
+        "ask_cum_25lv": 52277.28893,
+        "bid_within_2bp": {
+          "notional": 12379.96796,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 634.75387,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 33210.4468,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 2558.78356,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 10227771.06,
+      "hl_vol24h_notional": 2627396.052349999,
+      "hl_oi_notional_est": 8243515.9404,
+      "okx_oi_raw": {
+        "instId": "ONDO-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "2072021",
+        "oiCcy": "20720210",
+        "oiUsd": "5963276.438",
+        "ts": "1795804824273"
+      }
+    },
+    {
+      "coin": "PENDLE",
+      "okx_instId": "PENDLE-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "PENDLE",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 0,
+        "maxLeverage": 5
+      },
+      "okx_mid": 1.2025,
+      "okx_mark": 1.203,
+      "okx_index": 1.205,
+      "hl_mid": 1.2025,
+      "hl_mark": 1.2029,
+      "hl_oracle": 1.205,
+      "prem_okx_vs_index_bps": -20.74688796680498,
+      "prem_hl_vs_oracle_bps": -20.74688796680498,
+      "cross_local_premium_okx_minus_hl_bps": 0.0,
+      "raw_mid_okx_minus_hl_bps": 0.0,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -8.546346436898226,
+      "exec_long_okx_short_hl_bps": 0.8316008316008316,
+      "exec_long_hl_short_okx_bps": 14.96881496881497,
+      "okx_funding_8h": -1.77936844589e-05,
+      "okx_funding_8h_bps": -0.177936844589,
+      "okx_funding_24h_bps_if_8h_cycle": -0.533810533767,
+      "hl_funding_1h": -2.12187e-05,
+      "hl_funding_1h_bps": -0.212187,
+      "hl_funding_8h_equiv_bps": -1.697496,
+      "hl_funding_24h_bps": -5.092488,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -1.519559155411,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 1.519559155411,
+      "okx_book": {
+        "spread_bps": 8.316008316008316,
+        "best_bid": "1.203",
+        "best_ask": "1.204",
+        "bid_top1": 567.816,
+        "ask_top1": 3852.8,
+        "bid_top10": 37222.382,
+        "ask_top10": 41282.556,
+        "bid_cum_25lv": 64333.764,
+        "ask_cum_25lv": 65766.245,
+        "bid_within_2bp": {
+          "notional": 5529.672,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 3852.8,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 9167.501,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 3852.8,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 7.484407484407485,
+        "best_bid": "1.2029",
+        "best_ask": "1.2038",
+        "bid_top1": 648.3631,
+        "ask_top1": 624.7722,
+        "bid_top10": 5376.0273,
+        "ask_top10": 8199.2908,
+        "bid_cum_25lv": 39718.8058,
+        "ask_cum_25lv": 26062.8155,
+        "bid_within_2bp": {
+          "notional": 5039.4539,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 624.7722,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 8830.2153,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 624.7722,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 1655686.175,
+      "hl_vol24h_notional": 388087.1538,
+      "hl_oi_notional_est": 5060805.425,
+      "okx_oi_raw": {
+        "instId": "PENDLE-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "2352153",
+        "oiCcy": "2352153",
+        "oiUsd": "2829640.059",
+        "ts": "1795804827001"
+      }
+    },
+    {
+      "coin": "CRV",
+      "okx_instId": "CRV-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "CRV",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 10
+      },
+      "okx_mid": 0.17355,
+      "okx_mark": 0.1737,
+      "okx_index": 0.174,
+      "hl_mid": 0.17356,
+      "hl_mark": 0.17356,
+      "hl_oracle": 0.17375,
+      "prem_okx_vs_index_bps": -25.862068965517242,
+      "prem_hl_vs_oracle_bps": -10.93525179856115,
+      "cross_local_premium_okx_minus_hl_bps": -14.92681716695609,
+      "raw_mid_okx_minus_hl_bps": -0.5761862233873988,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -9.122532547980702,
+      "exec_long_okx_short_hl_bps": -16.133214254847168,
+      "exec_long_hl_short_okx_bps": 23.623635158883353,
+      "okx_funding_8h": -2.00341891163e-05,
+      "okx_funding_8h_bps": -0.200341891163,
+      "okx_funding_24h_bps_if_8h_cycle": -0.601025673489,
+      "hl_funding_1h": -1.05943e-05,
+      "hl_funding_1h_bps": -0.105943,
+      "hl_funding_8h_equiv_bps": -0.847544,
+      "hl_funding_24h_bps": -2.542632,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": -0.647202108837,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.647202108837,
+      "okx_book": {
+        "spread_bps": 5.762028233938346,
+        "best_bid": "0.1737",
+        "best_ask": "0.1738",
+        "bid_top1": 4020.2865,
+        "ask_top1": 293.2006,
+        "bid_top10": 131508.9031,
+        "ask_top10": 106805.3896,
+        "bid_cum_25lv": 293195.4338,
+        "ask_cum_25lv": 222728.3241,
+        "bid_within_2bp": {
+          "notional": 35092.1842,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 293.2006,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 55895.8492,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 293.2006,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 1.728508873012215,
+        "best_bid": "0.17388",
+        "best_ask": "0.17391",
+        "bid_top1": 399.993552,
+        "ask_top1": 12.191091,
+        "bid_top10": 6085.564507,
+        "ask_top10": 9147.915697,
+        "bid_cum_25lv": 38490.157112,
+        "ask_cum_25lv": 35441.650812,
+        "bid_within_2bp": {
+          "notional": 38490.157112,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_2bp": {
+          "notional": 12.191091,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 38490.157112,
+          "bounded": "at_least_all_returned_levels_inside_band"
+        },
+        "ask_within_5bp": {
+          "notional": 12.191091,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 6573439.8483,
+      "hl_vol24h_notional": 1965806.7288909997,
+      "hl_oi_notional_est": 5243235.3119520005,
+      "okx_oi_raw": {
+        "instId": "CRV-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "25695604",
+        "oiCcy": "25695604",
+        "oiUsd": "4465895.9752",
+        "ts": "1795804829688"
+      }
+    },
+    {
+      "coin": "LDO",
+      "okx_instId": "LDO-USDT-SWAP",
+      "okx_specs": {
+        "ctVal": "1",
+        "ctValCcy": "LDO",
+        "lotSz": "1",
+        "minSz_contracts": "1",
+        "tickSz": "0.0001",
+        "maxLever": "50",
+        "settleCcy": "USDT",
+        "ctType": "linear",
+        "min_base": 1.0
+      },
+      "hl_specs": {
+        "szDecimals": 1,
+        "maxLeverage": 5
+      },
+      "okx_mid": 0.23565,
+      "okx_mark": 0.2357,
+      "okx_index": 0.2361,
+      "hl_mid": 0.23579,
+      "hl_mark": 0.2358,
+      "hl_oracle": 0.23595,
+      "prem_okx_vs_index_bps": -19.05972045743329,
+      "prem_hl_vs_oracle_bps": -6.7810976901885995,
+      "cross_local_premium_okx_minus_hl_bps": -12.278622767244691,
+      "raw_mid_okx_minus_hl_bps": -5.939249957576786,
+      "fx_adj_mid_okx_usdt_minus_hl_usdc_times_usdcusdt_bps": -14.485594556293343,
+      "exec_long_okx_short_hl_bps": -11.878499915153572,
+      "exec_long_hl_short_okx_bps": 20.36314271169184,
+      "okx_funding_8h": 0.0001,
+      "okx_funding_8h_bps": 1.0,
+      "okx_funding_24h_bps_if_8h_cycle": 3.0,
+      "hl_funding_1h": 1.25e-05,
+      "hl_funding_1h_bps": 0.125,
+      "hl_funding_8h_equiv_bps": 1.0,
+      "hl_funding_24h_bps": 3.0,
+      "net_funding_8h_bps_long_okx_short_hl_if_hl_rate_holds": 0.0,
+      "net_funding_8h_bps_long_hl_short_okx_if_hl_rate_holds": 0.0,
+      "okx_book": {
+        "spread_bps": 4.2435815828559305,
+        "best_bid": "0.2357",
+        "best_ask": "0.2358",
+        "bid_top1": 567.5656,
+        "ask_top1": 76.1634,
+        "bid_top10": 50785.1952,
+        "ask_top10": 40862.3299,
+        "bid_cum_25lv": 90256.5136,
+        "ask_cum_25lv": 80967.4285,
+        "bid_within_2bp": {
+          "notional": 3129.7156,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 76.1634,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 9334.4341,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 76.1634,
+          "bounded": "measured"
+        }
+      },
+      "hl_book": {
+        "spread_bps": 4.241061961915263,
+        "best_bid": "0.23598",
+        "best_ask": "0.23608",
+        "bid_top1": 400.009698,
+        "ask_top1": 28.3296,
+        "bid_top10": 18042.010581,
+        "ask_top10": 2585.932193,
+        "bid_cum_25lv": 40883.200902,
+        "ask_cum_25lv": 29942.110244,
+        "bid_within_2bp": {
+          "notional": 27424.652309,
+          "bounded": "measured"
+        },
+        "ask_within_2bp": {
+          "notional": 28.3296,
+          "bounded": "measured"
+        },
+        "bid_within_5bp": {
+          "notional": 31801.262212,
+          "bounded": "measured"
+        },
+        "ask_within_5bp": {
+          "notional": 28.3296,
+          "bounded": "measured"
+        }
+      },
+      "okx_vol24h_notional_est": 2444708.0367,
+      "hl_vol24h_notional": 753831.7490939999,
+      "hl_oi_notional_est": 5463979.967304,
+      "okx_oi_raw": {
+        "instId": "LDO-USDT-SWAP",
+        "instType": "SWAP",
+        "oi": "7827573",
+        "oiCcy": "7827573",
+        "oiUsd": "1845741.7134",
+        "ts": "1795804832978"
+      }
+    }
+  ],
+  "funding_7d": [
+    {
+      "coin": "BTC",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 4.796212912997,
+      "hl_sum_bps": 6.389161,
+      "okx_avg_abs_bps": 0.37035905247290474,
+      "net_7d_bps_long_okx_short_hl": 1.592948087003,
+      "net_7d_bps_long_hl_short_okx": -1.592948087003,
+      "net_7d_bps_best_static_side": 1.592948087003,
+      "best_static_side": "long_okx_short_hl",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 0.83060864536585
+    },
+    {
+      "coin": "ETH",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 0.921831711296,
+      "hl_sum_bps": -0.390034,
+      "okx_avg_abs_bps": 0.49368965065238096,
+      "net_7d_bps_long_okx_short_hl": -1.311865711296,
+      "net_7d_bps_long_hl_short_okx": 1.311865711296,
+      "net_7d_bps_best_static_side": 1.311865711296,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 0.6840442637472
+    },
+    {
+      "coin": "SOL",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 0.926616171762,
+      "hl_sum_bps": -2.04345,
+      "okx_avg_abs_bps": 0.6372421196706667,
+      "net_7d_bps_long_okx_short_hl": -2.970066171762,
+      "net_7d_bps_long_hl_short_okx": 2.970066171762,
+      "net_7d_bps_best_static_side": 2.970066171762,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 1.5486773609901858
+    },
+    {
+      "coin": "XRP",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 4.15770202424,
+      "hl_sum_bps": 3.287158,
+      "okx_avg_abs_bps": 0.4071758561825714,
+      "net_7d_bps_long_okx_short_hl": -0.87054402424,
+      "net_7d_bps_long_hl_short_okx": 0.87054402424,
+      "net_7d_bps_best_static_side": 0.87054402424,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 0.45392652692514285
+    },
+    {
+      "coin": "DOGE",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 6.168372773278,
+      "hl_sum_bps": 6.73635,
+      "okx_avg_abs_bps": 0.5104156306683809,
+      "net_7d_bps_long_okx_short_hl": 0.567977226722,
+      "net_7d_bps_long_hl_short_okx": -0.567977226722,
+      "net_7d_bps_best_static_side": 0.567977226722,
+      "best_static_side": "long_okx_short_hl",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 0.29615955393361426
+    },
+    {
+      "coin": "SUI",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": -5.06461388326,
+      "hl_sum_bps": -14.65964,
+      "okx_avg_abs_bps": 0.6252758855855238,
+      "net_7d_bps_long_okx_short_hl": -9.59502611674,
+      "net_7d_bps_long_hl_short_okx": 9.59502611674,
+      "net_7d_bps_best_static_side": 9.59502611674,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 5.003120760871571
+    },
+    {
+      "coin": "LINK",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 7.838108916995,
+      "hl_sum_bps": 9.354434,
+      "okx_avg_abs_bps": 0.6145099607762381,
+      "net_7d_bps_long_okx_short_hl": 1.516325083005,
+      "net_7d_bps_long_hl_short_okx": -1.516325083005,
+      "net_7d_bps_best_static_side": 1.516325083005,
+      "best_static_side": "long_okx_short_hl",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 0.7906552218526072
+    },
+    {
+      "coin": "AVAX",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": -13.077259859737,
+      "hl_sum_bps": -16.719878,
+      "okx_avg_abs_bps": 0.8004054801160476,
+      "net_7d_bps_long_okx_short_hl": -3.642618140263,
+      "net_7d_bps_long_hl_short_okx": 3.642618140263,
+      "net_7d_bps_best_static_side": 3.642618140263,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 1.8993651731371357
+    },
+    {
+      "coin": "BNB",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 8.815543683507,
+      "hl_sum_bps": 2.164044,
+      "okx_avg_abs_bps": 0.5997584485696666,
+      "net_7d_bps_long_okx_short_hl": -6.651499683507,
+      "net_7d_bps_long_hl_short_okx": 6.651499683507,
+      "net_7d_bps_best_static_side": 6.651499683507,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 3.46828197782865
+    },
+    {
+      "coin": "ADA",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 0.127663460406,
+      "hl_sum_bps": -20.206524,
+      "okx_avg_abs_bps": 0.8311288308995238,
+      "net_7d_bps_long_okx_short_hl": -20.334187460406,
+      "net_7d_bps_long_hl_short_okx": 20.334187460406,
+      "net_7d_bps_best_static_side": 20.334187460406,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 10.602826318640272
+    },
+    {
+      "coin": "DOT",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": -12.583871095373,
+      "hl_sum_bps": -28.252587,
+      "okx_avg_abs_bps": 0.8585795059095714,
+      "net_7d_bps_long_okx_short_hl": -15.668715904627,
+      "net_7d_bps_long_hl_short_okx": 15.668715904627,
+      "net_7d_bps_best_static_side": 15.668715904627,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 8.170116150269793
+    },
+    {
+      "coin": "LTC",
+      "okx_n_in_7d": 21,
+      "okx_median_interval_hours": 8.0,
+      "hl_n_in_7d": 168,
+      "okx_sum_bps": 1.586640515532,
+      "hl_sum_bps": -1.867083,
+      "okx_avg_abs_bps": 0.4486931575737143,
+      "net_7d_bps_long_okx_short_hl": -3.453723515532,
+      "net_7d_bps_long_hl_short_okx": 3.453723515532,
+      "net_7d_bps_best_static_side": 3.453723515532,
+      "best_static_side": "long_hl_short_okx",
+      "illustrative_ann_pct_on_notional_best_static_no_cost": 1.8008701188131142
+    }
+  ],
+  "basis_1h_7d": [
+    {
+      "coin": "BTC",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -0.563589216720139,
+      "median_okx_minus_hl_bps": -0.5186973230329894,
+      "stdev_bps": 1.7260002976469015,
+      "min_bps": -5.874699653946016,
+      "max_bps": 4.946649802837127,
+      "p05_bps": -3.3073809718688874,
+      "p95_bps": 2.0543181936817927,
+      "frac_abs_ge_10bps": 0.0,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 5.874699653946016
+    },
+    {
+      "coin": "ETH",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -0.11332413113633394,
+      "median_okx_minus_hl_bps": 0.0,
+      "stdev_bps": 1.7500754529512943,
+      "min_bps": -7.477082741397616,
+      "max_bps": 4.582645694778394,
+      "p05_bps": -2.788006923550527,
+      "p95_bps": 2.306119104983038,
+      "frac_abs_ge_10bps": 0.0,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 7.477082741397616
+    },
+    {
+      "coin": "SOL",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -1.207143481690443,
+      "median_okx_minus_hl_bps": -1.136744162466456,
+      "stdev_bps": 2.166569820148793,
+      "min_bps": -7.0637173466584695,
+      "max_bps": 5.658227751313244,
+      "p05_bps": -5.029326410080401,
+      "p95_bps": 2.6113069591330462,
+      "frac_abs_ge_10bps": 0.0,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 7.0637173466584695
+    },
+    {
+      "coin": "XRP",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -0.8858999475118736,
+      "median_okx_minus_hl_bps": -0.8700409446042644,
+      "stdev_bps": 2.325457205818204,
+      "min_bps": -9.876123674555176,
+      "max_bps": 9.239381504932199,
+      "p05_bps": -4.306700069852575,
+      "p95_bps": 2.537856357330175,
+      "frac_abs_ge_10bps": 0.0,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 9.876123674555176
+    },
+    {
+      "coin": "DOGE",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -1.0798575849336012,
+      "median_okx_minus_hl_bps": -1.0914492612149944,
+      "stdev_bps": 3.697095976622386,
+      "min_bps": -12.47638076467557,
+      "max_bps": 13.835321765993537,
+      "p05_bps": -7.092198581560283,
+      "p95_bps": 5.325286234135085,
+      "frac_abs_ge_10bps": 0.017857142857142856,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 13.835321765993537
+    },
+    {
+      "coin": "SUI",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -0.711152263772453,
+      "median_okx_minus_hl_bps": -0.6878659903327252,
+      "stdev_bps": 4.223873698190214,
+      "min_bps": -11.945647304763327,
+      "max_bps": 15.447423590422597,
+      "p05_bps": -9.00900900900901,
+      "p95_bps": 6.187161639597835,
+      "frac_abs_ge_10bps": 0.03571428571428571,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 15.447423590422597
+    },
+    {
+      "coin": "HYPE",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": 8.054787014599567,
+      "median_okx_minus_hl_bps": 8.703508575028597,
+      "stdev_bps": 4.467908212587817,
+      "min_bps": -2.9723958292593258,
+      "max_bps": 19.708382743473685,
+      "p05_bps": 0.812737217675409,
+      "p95_bps": 15.191043888907236,
+      "frac_abs_ge_10bps": 0.39285714285714285,
+      "frac_abs_ge_19bps": 0.005952380952380952,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 19.708382743473685
+    },
+    {
+      "coin": "FIL",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -0.3224675288840094,
+      "median_okx_minus_hl_bps": -0.5576678657845051,
+      "stdev_bps": 6.02284128884098,
+      "min_bps": -23.80281818099227,
+      "max_bps": 19.705871619895632,
+      "p05_bps": -9.517389062933734,
+      "p95_bps": 9.124434475154926,
+      "frac_abs_ge_10bps": 0.08333333333333333,
+      "frac_abs_ge_19bps": 0.011904761904761904,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 23.80281818099227
+    },
+    {
+      "coin": "LDO",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -3.894817150881269,
+      "median_okx_minus_hl_bps": -4.425090062322531,
+      "stdev_bps": 5.794914764890895,
+      "min_bps": -20.467263265617174,
+      "max_bps": 15.710252000934123,
+      "p05_bps": -13.59041875477788,
+      "p95_bps": 5.4288816503800215,
+      "frac_abs_ge_10bps": 0.125,
+      "frac_abs_ge_19bps": 0.005952380952380952,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 20.467263265617174
+    },
+    {
+      "coin": "WLD",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -2.6743869603501413,
+      "median_okx_minus_hl_bps": -3.0639380336113415,
+      "stdev_bps": 5.458954367883508,
+      "min_bps": -19.52065936449409,
+      "max_bps": 11.937244201909959,
+      "p05_bps": -10.968520346605242,
+      "p95_bps": 6.251953735542357,
+      "frac_abs_ge_10bps": 0.08928571428571429,
+      "frac_abs_ge_19bps": 0.005952380952380952,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 19.52065936449409
+    },
+    {
+      "coin": "LINK",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": -0.9964774549037565,
+      "median_okx_minus_hl_bps": -1.3014387016830429,
+      "stdev_bps": 3.9196302522962405,
+      "min_bps": -13.137121587517429,
+      "max_bps": 10.980564401010213,
+      "p05_bps": -6.791495141697993,
+      "p95_bps": 6.5063488539014855,
+      "frac_abs_ge_10bps": 0.02976190476190476,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 13.137121587517429
+    },
+    {
+      "coin": "BNB",
+      "n_matched": 168,
+      "mean_okx_minus_hl_bps": 0.5651592418545283,
+      "median_okx_minus_hl_bps": 0.370137743445356,
+      "stdev_bps": 2.8436866856782257,
+      "min_bps": -7.1097175254537,
+      "max_bps": 13.492657591468204,
+      "p05_bps": -4.071408973031341,
+      "p95_bps": 5.278341508695613,
+      "frac_abs_ge_10bps": 0.005952380952380952,
+      "frac_abs_ge_19bps": 0.0,
+      "frac_abs_ge_32bps": 0.0,
+      "max_abs_bps": 13.492657591468204
+    }
+  ],
+  "hl_candle_parse_notes": []
+}

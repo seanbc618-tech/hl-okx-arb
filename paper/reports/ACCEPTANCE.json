@@ -1,0 +1,57 @@
+[
+  {
+    "name": "startup_rtt",
+    "ok": true,
+    "detail": "okx_ticker_btc min/med/max=192.2/198.3/272.6ms okx_books_btc min/med/max=203.7/239.7/266.8ms hl_l2Book_btc min/med/max=1560.5/1710.9/1755.8ms hl_allMids min/med/max=1594.3/1790.7/1901.9ms hl_meta min/med/max=1425.5/1592.6/2123.4ms hl_metaAndAssetCtxs min/med/max=1533.4/2139.4/2280.5ms"
+  },
+  {
+    "name": "9.4_heartbeat_120_flat",
+    "ok": true,
+    "detail": "heartbeats=120 positions=0 stay_flat_logged=True"
+  },
+  {
+    "name": "9.4_replay_open_close",
+    "ok": true,
+    "detail": "opened=True closed=True open_ev=True close_ev=True equity_cols=True"
+  },
+  {
+    "name": "9.4_one_leg_flatten",
+    "ok": true,
+    "detail": "flattened_logged=True no_position=True"
+  },
+  {
+    "name": "9.4_funding_formulas_and_timestamps",
+    "ok": true,
+    "detail": "okx_formula=True hl_formula=True logged_okx=True logged_hl=True wallets (5000.0, 5000.0) -> (4996.109216337874, 4997.0831153656245)"
+  },
+  {
+    "name": "9.4_blacklist_reject",
+    "ok": true,
+    "detail": "banned_all=True btc_safe=True"
+  },
+  {
+    "name": "9.4_equity_three_columns",
+    "ok": true,
+    "detail": "rows=3 fees=17.63279333 funding=0.0 spread_pnl=44.32636475 last_equity=10030.96142063"
+  },
+  {
+    "name": "review_additive_buffer_shrink",
+    "ok": true,
+    "detail": "planned_rejected=True shrink_qty=0.1552 hl_req=0.5375 additive=True"
+  },
+  {
+    "name": "review_08pct_mtm_stop",
+    "ok": true,
+    "detail": "closed=True ev_stop=True"
+  },
+  {
+    "name": "review_freshness_vs_one_leg_timeouts",
+    "ok": true,
+    "detail": "quote_freshness_ms=5000 send=2000 fill=3000 (freshness is a network allowance, not a looser entry threshold)"
+  },
+  {
+    "name": "risk_sticky_circuits",
+    "ok": true,
+    "detail": "soft_then_hard ok; can_open=False,hard_circuit; reset_hard_method=False"
+  }
+]

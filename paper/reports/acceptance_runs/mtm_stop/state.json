@@ -1,0 +1,20 @@
+{
+  "prev_ms": 1795804836393,
+  "portfolio": {
+    "okx_usdt": 4951.738965212874,
+    "hl_usdc": 4952.035489353124,
+    "fees": 5.682182184,
+    "funding": 0.0,
+    "spread_pnl": -90.58205322906363,
+    "positions": {}
+  },
+  "risk": {
+    "peak_equity": 10000.0,
+    "day_start_equity": 9914.236525000002,
+    "day_key": "2026-11-28",
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": "",
+    "soft_reason": ""
+  }
+}

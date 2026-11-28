@@ -1,1 +1,199 @@
-# hl-okx-arb
+# HL × OKX 纸面系统操作说明
+
+本目录是一套可复用的「同标的 OKX USDT 永续 vs Hyperliquid USDC 永续」纸面 / 回测程序，只用两所公共行情 API，不需要 API 密钥。策略口径见 [STRATEGY.md](STRATEGY.md)。规格原文见 [PLAN.md](PLAN.md)。
+
+克隆本仓库 <https://github.com/seanbc618-tech/hl-okx-arb> 之后，所有命令默认在仓库根目录执行（原稿里的 `/workspace/hl-okx-arb/` 即该根目录）。`paper/run.sh` 会 `cd` 到根目录、设置 `PYTHONPATH`，并使用项目内 `venv/bin/python`。
+
+---
+
+## 0. 当前若有 24 小时纸面正在跑：先读这一节
+
+**正在跑的这一轮不要去打扰。** 下面的 PID 与时刻是作者机器上那一轮纸面的记录。克隆本仓库不会带有该进程，也不会带有 `paper/state/` 或 `paper/logs/`（见 `.gitignore`）。截止本说明撰写时：
+
+| 项 | 值 |
+| --- | --- |
+| PID | **1431372**（`paper/state/paper_24h.pid`） |
+| 命令 | `python -m paper.cli paper --duration-seconds 86400 --interval-seconds 15` |
+| 拉起 | 2026-11-28 03:28:14 北京时间 UTC+8（`paper_start` 事件 03:28:53） |
+| 计划结束 | **2026-11-29 03:28 北京时间 UTC+8** |
+
+对这一轮：
+
+- **不要杀、不要重启** 该进程。
+- **不要** 再跑 `paper/run.sh accept` 或 `paper/run.sh rtt`：二者会覆盖 `paper/reports/api_rtt.*`，并与活进程抢同一条到 OKX / HL 的公共连接。
+- **不要** 再启动第二个 `paper`（会争用 `paper/state/state.json` 和 `paper/logs/*`）。
+- **不要** 在跑途中更新电脑、升级系统、改动 `venv` 或修改活进程会读的代码 / 配置（尤其 `paper/config.yaml`、`paper/cli.py`、`paper/run.sh`、`paper/engine/`、`paper/acceptance.py`、`paper/config.py`、`paper/data/`）。
+- **不要** 跑 `paper/run.sh backtest-btc`：它会访问公共 API，并覆盖 `paper/reports/BTC_BACKTEST_30D.*`。
+- 离线单测（`paper/run.sh test`）不拉行情、不另起纸面，一般不覆盖 `paper/logs` 与 `paper/reports`；若你不确定，等 24 小时结束再跑。
+- 宿主机 balloon / VM fork 会造成心跳空档。本轮 **已不是干净连续盯市**；重启进程也解不了宿主机卡住。不要为此去重启活进程。
+
+只读查看：
+
+```bash
+pid=$(cat paper/state/paper_24h.pid)
+ps -p "$pid" -o pid=,lstart=,etime=,args=
+tail -n 20 paper/logs/events.jsonl
+tail -n 10 paper/logs/equity.csv
+tail -n 10 paper/logs/signals.csv
+```
+
+后台 `paper/logs/paper_24h.stdout` 可能因缓冲是空的，以结构化日志为准。空仓权益约 10,004–10,005 是 5,000 USDT + 5,000 USDC × USDC-USDT 中间价，不是交易盈亏。
+
+下面「从零复现」适用于 **当前这轮已经结束之后**，或在一台没有活纸面进程的机器上。
+
+---
+
+## 1. 环境
+
+需要 Python 3（本机实现与验收在 3.13 上跑过）和可访问的公共网络（OKX REST、`https://api.hyperliquid.xyz/info`）。不要配置交易 API 密钥，不要把本目录与作者本机上的另一目录 `/workspace/okx-paper`（TREND-2，不在本仓库内）混用。
+
+克隆后没有 `venv`（`.gitignore` 排除了它）。在仓库根目录创建：
+
+```bash
+python3 -m venv venv
+venv/bin/python -m pip install PyYAML pytest
+```
+
+不要在活纸面运行途中重建或升级这个 `venv`。
+
+---
+
+## 2. 配置
+
+主配置：`paper/config.yaml`（CLI 没有 `--config` 开关，活进程也读这份文件）。
+
+锁定默认值（不要为了多成交而改松）：
+
+- 资本 10,000 USD，每边钱包 5,000，杠杆 2x，硬顶 3x，逐仓；
+- 观察 BTC / ETH / SOL；`secondaries` 默认空（规格中的次级 XRP / DOGE / SUI 未启用）；
+- 主力进场 32 bps，次级 40 bps；四腿按 taker 19 bps，不用 maker 假设；
+- 软熔断 5%、硬熔断 8%、单日亏损 4%；单笔盯市止损 0.8%；
+- 一腿发送 2000 ms / 成交 3000 ms；行情新鲜度 5000 ms；
+- 清算缓冲为相加公式 `1/L + 3×当时 MMR`，由 `size_for_hedge` 缩名义。
+
+相对路径按项目根目录解析。输出默认：
+
+| 用途 | 路径 |
+| --- | --- |
+| 状态 | `paper/state/state.json` |
+| 事件 | `paper/logs/events.jsonl` |
+| 权益 | `paper/logs/equity.csv` |
+| 信号 | `paper/logs/signals.csv` |
+| 报告 | `paper/reports/` |
+| 回测缓存 | `backtest/data/` |
+| 研究快照 | `research/` |
+
+再次启动纸面若发现已有 `state.json`，引擎会加载后继续追加日志。读某一轮记录时，按该轮 `paper_start` / `paper_stop` 的时间切分。
+
+---
+
+## 3. 命令一览（无活进程时）
+
+```bash
+# 在仓库根目录
+paper/run.sh test                 # 离线单测
+paper/run.sh backtest-btc --days 30
+paper/run.sh accept               # 第 9.4 节验收；会写 RTT 报告并打公共 API
+paper/run.sh rtt                  # 只测公共 API RTT，覆盖 api_rtt.*
+paper/run.sh paper --duration-seconds N --interval-seconds S
+paper/run.sh help
+```
+
+等价：在仓库根目录 `export PYTHONPATH=.` 后 `venv/bin/python -m paper.cli {test 以外的子命令}`。`test` 走 pytest。
+
+### 3.1 单测
+
+`paper/run.sh test` 使用 `research/` 快照和临时目录，不读密钥、不启纸面。复审后记录为 **19 passed**（黑名单、资金费单位、信号与 SOL 深度、相加缓冲缩仓、熔断粘性、一腿平残、未实现权益、0.8% 止损、5s 新鲜度等）。
+
+### 3.2 BTC 30 日回测
+
+`paper/run.sh backtest-btc --days 30` 下载公共 1 小时 K 线与资金费到 `backtest/data/btc_30d.json`，写出：
+
+- `paper/reports/BTC_BACKTEST_30D.md`
+- `paper/reports/BTC_BACKTEST_30D.json`
+
+已跑过的样本：交易次数 **0**，最大 |小时收盘 raw mid| 约 **7.94 bps**，现有公开数据 **支撑不了 30% 年化**。读报告时一并看假设与缺口（小时收盘 ≠ 可成交价）。不要改门槛去「做出交易」。
+
+### 3.3 验收（9.4）
+
+`paper/run.sh accept` 写 `paper/reports/ACCEPTANCE.md`、`ACCEPTANCE.json` 和 `paper/reports/acceptance_runs/`，并测量、覆盖 `paper/reports/api_rtt.*`。看总评是否「通过」。空仓心跳是 120 个加速分钟节拍，不是墙上 2 小时，也不是 24 小时纸面。
+
+### 3.4 RTT
+
+`paper/run.sh rtt` 对下列端点各测 5 次，写 `paper/reports/api_rtt.md` 与 `.json`：OKX ticker、OKX books、HL `l2Book`、HL `allMids`、HL `meta`、HL `metaAndAssetCtxs`。看 min / 中位 / max 与错误列。这条网络到 HL REST 本身常约 1.6–2 秒。启动纸面时也会先测一轮并覆盖同一文件。
+
+---
+
+## 4. 纸面启停（仅在确认没有现存纸面进程之后）
+
+先确认：
+
+```bash
+# 不要在已有 24h 进程时执行启动命令
+pgrep -af "paper.cli paper" || true
+```
+
+短时前台（例如 2 分钟）：
+
+```bash
+paper/run.sh paper --duration-seconds 120 --interval-seconds 15
+```
+
+24 小时墙上时钟后台示例：
+
+```bash
+mkdir -p paper/logs paper/state
+nohup paper/run.sh paper --duration-seconds 86400 --interval-seconds 15 \
+  >> paper/logs/paper_24h.stdout 2>&1 &
+echo "$!" > paper/state/paper_24h.pid
+```
+
+启动时会先测 RTT，再写 `paper_start` 并按墙钟循环到 `duration-seconds`。`interval-seconds` 是 **每轮 poll 返回之后** 的睡眠，不是心跳的全部间隔（还需加上拉行情与落盘）。到期后写 `paper_stop` 退出；一轮进行中的拉取或最后一次睡眠可能让退出稍晚。
+
+查看：
+
+```bash
+pid=$(cat paper/state/paper_24h.pid)
+ps -p "$pid" -o pid=,lstart=,etime=,args=
+tail -n 20 paper/logs/events.jsonl
+tail -n 10 paper/logs/equity.csv
+```
+
+前台提前结束用 Ctrl-C。后台若必须提前停：先核对 PID、启动时刻和命令行确实是目标进程，再 `kill -TERM "$pid"`，并用 `ps -p "$pid"` 确认退出。PID 文件可能残留。手动终止不一定有 `paper_stop`。当前实现在正常结束或手动终止时 **不会自动清仓**，结束后检查 `state.json` 与最后一条权益/事件。
+
+**不要** 为了「心跳空了」就重启：先看宿主机是否卡住或 VM fork。应用层超时解释不了这类空档。
+
+---
+
+## 5. 怎么读日志和报告
+
+### 纸面日志
+
+- `events.jsonl`：`paper_start`、`heartbeat`、`paper_stop`、`open`、`close`、熔断、一腿平残、`hl_meta_refreshed`、`snapshot_failed`、`poll_empty`、`poll_failed`。用相邻 `heartbeat` 的时间差判断空档。
+- `signals.csv`：方向、可执行价差、计入资金费后的边际、门槛、拒绝原因。`flat / below_threshold_stay_flat` 表示未达 32/40 bps。真正开仓看事件里的 `open`，不是单条 `enter_*`（还要过确认与风控）。
+- `equity.csv`：总权益，以及 `fees`、`funding`、`spread_pnl`、`unrealized`、两所钱包、`usdc_usdt`、持仓数、熔断标志。空仓时权益随 FX 微调。总权益把 HL 钱包按 `usdc_usdt` 折算；但 `funding` 列是 OKX 的 USDT 与 HL 的 USDC **直接相加、没有先做 FX**。持仓级 `pos["funding"]` 才把 HL 乘了汇率。不要把这一列当成已折算的交易盈亏。这是已锁定的非阻塞遗留。
+- `state.json`：最近一次落盘的钱包、持仓、风控标志。
+
+### 已有报告（只读即可，不必重跑）
+
+| 文件 | 内容 |
+| --- | --- |
+| `paper/reports/ACCEPTANCE.md` | 第 9.4 节验收（后轮还含相加缓冲、0.8% 止损、新鲜度回归） |
+| `paper/reports/BTC_BACKTEST_30D.md` | BTC ≥30 日回测指标、假设与缺口 |
+| `paper/reports/api_rtt.md` | 公共 API RTT（活纸面启动时写过一轮）；`api_rtt_accept_round.*` 是验收阶段备份 |
+| `IMPLEMENTATION_REPORT.md` | 首轮实现与验收/回测汇报 |
+| `REVIEW_FIX_REPORT.md` | 复审修改（相加缓冲、缓存并行、新鲜度、0.8% 止损）与 24h 启动证据 |
+| `pending/AFTER_24H.md` | 必须等本轮 24h 结束后才能改活代码的缺口与计划 |
+
+---
+
+## 6. 不要做什么
+
+- 不要读取、打印或写入任何 API 密钥；不要申请提币权限；不要下真钱单。
+- 不要查询或改动 OKX 上的 `SKHYNIX-USDT-SWAP` 实盘仓，不要对其设策略报警。
+- 不要改动作者本机上的 `/workspace/okx-paper`（不在本仓库内），不要重启 TREND-2 或其看门 routine。
+- 不要在活纸面还在跑时把改动推到远程，也不要用 CloudAgent 在跑途中改活代码。
+- 不要放宽 32/40 bps，不要把 maker 费当作可执行成本，不要把杠杆加到 3x 以上或用加杠杆追 30% 年化。
+- 硬熔断不要写自动复位（实现里故意没有 `reset_hard()`）。软熔断不要在未经主BOT 复盘确认时清掉。软熔断复位 **没有 CLI**，只有 `RiskState.reset_soft_after_review(confirm=True)`；`confirm=False` 或硬熔断已举起时会拒绝。活着的 24h 期间 **不能改** `paper/state/state.json` 来清标志（活进程会覆盖，也违反不改活状态的约束）。24h 结束后若主BOT 复盘同意，再调用该方法。
+
+24 小时结束后若要补轮询耗时记录、给 `as_completed` 加硬截止等，按 `pending/AFTER_24H.md` 做，不要在活进程还在跑时改这些模块。

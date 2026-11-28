@@ -1,0 +1,167 @@
+{
+  "fetched": {
+    "unix_ms": 1795804859654,
+    "utc": "2026-11-27 18:40:59 UTC",
+    "bjt": "2026-11-28 02:40:59 北京时间 UTC+8",
+    "pt": "2026-11-27 10:40:59 太平洋时间 PST"
+  },
+  "note": "Compare history spacing and magnitude vs live ctx.funding to infer whether API funding is hourly or 8h-equivalent.",
+  "per_coin": {
+    "BTC": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 9.9432e-06,
+      "latest_rate": "0.0000037383",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "ETH": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 6.5572e-06,
+      "latest_rate": "0.0000025106",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "SOL": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 1.03188e-05,
+      "latest_rate": "0.0000034876",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "XRP": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 9.2499e-06,
+      "latest_rate": "0.0000099196",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "DOGE": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 7.8287e-06,
+      "latest_rate": "-0.0000115183",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "SUI": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 1.20696e-05,
+      "latest_rate": "0.0000101465",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "LINK": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 1.07309e-05,
+      "latest_rate": "7.321E-7",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "AVAX": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 8.9621e-06,
+      "latest_rate": "-0.000016063",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "BNB": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 7.1404e-06,
+      "latest_rate": "0.0000018677",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "ADA": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 1.25e-05,
+      "latest_rate": "-0.0000014367",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "DOT": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 1.25e-05,
+      "latest_rate": "-0.0000010041",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    },
+    "LTC": {
+      "n": 168,
+      "median_interval_min": 60.0,
+      "p50_abs_rate": 9.8817e-06,
+      "latest_rate": "-0.0000052301",
+      "latest_time": 1795802400039,
+      "sample_keys": [
+        "coin",
+        "fundingRate",
+        "premium",
+        "time"
+      ]
+    }
+  }
+}

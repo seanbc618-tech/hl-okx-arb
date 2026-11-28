@@ -1,0 +1,33 @@
+{
+  "fetched": {
+    "unix_ms": 1795804727002,
+    "utc": "2026-11-27 18:38:47 UTC",
+    "bjt": "2026-11-28 02:38:47 北京时间 UTC+8",
+    "pt": "2026-11-27 10:38:47 太平洋时间 PST"
+  },
+  "source": "https://www.okx.com/api/v5/market/ticker?instId=USDC-USDT",
+  "payload": {
+    "code": "0",
+    "data": [
+      {
+        "instType": "SPOT",
+        "instId": "USDC-USDT",
+        "last": "1.00086",
+        "lastSz": "1171.880422",
+        "askPx": "1.00086",
+        "askSz": "156313.800878",
+        "bidPx": "1.00085",
+        "bidSz": "151778.90513",
+        "open24h": "1.00111",
+        "high24h": "1.00132",
+        "low24h": "1.0008",
+        "volCcy24h": "189556930.85704541984",
+        "vol24h": "189353178.098811",
+        "ts": "1795804726077",
+        "sodUtc0": "1.00116",
+        "sodUtc8": "1.00094"
+      }
+    ],
+    "msg": ""
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "measured": {
+    "unix_ms": 1795807695665,
+    "utc": "2026-11-27 19:28:15 UTC",
+    "bjt": "2026-11-28 03:28:15 北京时间 UTC+8",
+    "pt": "2026-11-27 11:28:15 太平洋时间 PST"
+  },
+  "note": "RTT to public APIs. One-leg timeouts remain 2s send / 3s fill and were not changed. Quote freshness is a separate ~5s network allowance, not a looser entry threshold. This host's path to HL REST itself is typically ~1.6–2s, including light endpoints.",
+  "results": [
+    {
+      "name": "okx_ticker_btc",
+      "url": "https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT-SWAP",
+      "n": 5,
+      "errors": [],
+      "min_ms": 203.26428599946667,
+      "median_ms": 272.50487099809106,
+      "max_ms": 320.89915800315794,
+      "samples_ms": [
+        203.26428599946667,
+        270.6925360034802,
+        272.50487099809106,
+        299.8483839983237,
+        320.89915800315794
+      ],
+      "ok": true
+    },
+    {
+      "name": "okx_books_btc",
+      "url": "https://www.okx.com/api/v5/market/books?instId=BTC-USDT-SWAP&sz=25",
+      "n": 5,
+      "errors": [],
+      "min_ms": 226.24157199606998,
+      "median_ms": 247.4553990032291,
+      "max_ms": 251.04704800469335,
+      "samples_ms": [
+        226.24157199606998,
+        226.6961320055998,
+        247.4553990032291,
+        249.07059600081993,
+        251.04704800469335
+      ],
+      "ok": true
+    },
+    {
+      "name": "hl_l2Book_btc",
+      "url": "https://api.hyperliquid.xyz/info",
+      "n": 5,
+      "errors": [],
+      "min_ms": 1386.975118999544,
+      "median_ms": 1767.977103998419,
+      "max_ms": 1949.1327249997994,
+      "samples_ms": [
+        1386.975118999544,
+        1519.474745997286,
+        1767.977103998419,
+        1786.0779270049534,
+        1949.1327249997994
+      ],
+      "ok": true
+    },
+    {
+      "name": "hl_allMids",
+      "url": "https://api.hyperliquid.xyz/info",
+      "n": 5,
+      "errors": [],
+      "min_ms": 1378.0556279962184,
+      "median_ms": 1714.9264060062706,
+      "max_ms": 1986.1732220015256,
+      "samples_ms": [
+        1378.0556279962184,
+        1509.479766995355,
+        1714.9264060062706,
+        1800.927326999954,
+        1986.1732220015256
+      ],
+      "ok": true
+    },
+    {
+      "name": "hl_meta",
+      "url": "https://api.hyperliquid.xyz/info",
+      "n": 5,
+      "errors": [],
+      "min_ms": 1280.1105510006892,
+      "median_ms": 1864.7997709995252,
+      "max_ms": 2417.905561000225,
+      "samples_ms": [
+        1280.1105510006892,
+        1380.267840999295,
+        1864.7997709995252,
+        2033.6570919971564,
+        2417.905561000225
+      ],
+      "ok": true
+    },
+    {
+      "name": "hl_metaAndAssetCtxs",
+      "url": "https://api.hyperliquid.xyz/info",
+      "n": 5,
+      "errors": [],
+      "min_ms": 1610.5673199999728,
+      "median_ms": 1761.4104109961772,
+      "max_ms": 2220.718324002519,
+      "samples_ms": [
+        1610.5673199999728,
+        1635.3866339995875,
+        1761.4104109961772,
+        2027.643943001749,
+        2220.718324002519
+      ],
+      "ok": true
+    }
+  ],
+  "zhubot_appendix": {
+    "attribution": "主BOT 于 2026-11-28 03:17 北京时间 UTC+8（2026-11-27 11:17 太平洋时间 PST）从同一台电脑测到，各 5 次。不是本轮执行器的实测。",
+    "results": [
+      {
+        "name": "okx_ticker",
+        "min_ms": 196.5,
+        "median_ms": 202.0,
+        "max_ms": 209.1
+      },
+      {
+        "name": "okx_books",
+        "min_ms": 215.1,
+        "median_ms": 251.3,
+        "max_ms": 252.5
+      },
+      {
+        "name": "hl_l2Book_btc",
+        "min_ms": 1210.9,
+        "median_ms": 1797.9,
+        "max_ms": 3528.9
+      },
+      {
+        "name": "hl_allMids",
+        "min_ms": 1811.0,
+        "median_ms": 1941.8,
+        "max_ms": 2135.2
+      },
+      {
+        "name": "hl_meta",
+        "min_ms": 1586.6,
+        "median_ms": 1812.5,
+        "max_ms": 2209.5
+      },
+      {
+        "name": "hl_metaAndAssetCtxs",
+        "min_ms": 1581.8,
+        "median_ms": 1849.7,
+        "max_ms": 2138.2
+      }
+    ]
+  }
+}

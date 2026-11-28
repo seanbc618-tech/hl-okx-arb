@@ -1,0 +1,12 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+paper/logs/
+paper/state/
+*.pid
+.env
+.env.*
+codex-exec*.log

@@ -1,0 +1,104 @@
+# Paper MVP defaults. Do not loosen thresholds or raise leverage to chase 30% APY.
+capital_usd: 10000
+leverage: 2
+leverage_cap: 3
+margin_mode: isolated
+
+majors:
+  - BTC
+  - ETH
+  - SOL
+# Secondary watch list is off by default (stricter 40 bps + depth rules).
+secondaries: []
+
+fees:
+  okx_taker_bps: 5.0
+  hl_taker_bps: 4.5
+  min_slip_bps_per_leg: 0.5
+  major_slip_buffer_bps: 8.0
+  alt_slip_buffer_bps: 16.0
+  extra_buffer_bps: 5.0
+  # 19 + 8 + 5
+  major_entry_threshold_bps: 32.0
+  # 19 + 16 + 5
+  alt_entry_threshold_bps: 40.0
+
+risk:
+  stop_adverse_major_bps: 15.0
+  stop_adverse_alt_bps: 20.0
+  take_profit_converge_major_bps: 4.0
+  take_profit_converge_alt_bps: 6.0
+  soft_drawdown_pct: 5.0
+  hard_drawdown_pct: 8.0
+  daily_loss_pct: 4.0
+  max_hold_hours: 24
+  hard_hold_hours: 48
+  single_trade_loss_pct_of_capital: 0.8
+  max_concurrent_symbols: 2
+  # One-leg timing (do not change without review)
+  second_leg_send_deadline_ms: 2000
+  second_leg_fill_deadline_ms: 3000
+  # Quote freshness is SEPARATE from one-leg send/fill timeouts.
+  # ~5s is a network allowance because this host's HL REST RTT is often 1.6–2s+
+  # (sometimes >3s on l2Book). This does NOT loosen the 32/40 bps entry threshold.
+  quote_freshness_ms: 5000
+  book_stale_ms: 5000
+  # Cache HL metaAndAssetCtxs / OKX position-tiers; do not refetch on every coin/cycle.
+  hl_meta_refresh_ms: 60000
+  okx_tiers_refresh_ms: 300000
+  usdc_usdt_halt_bps: 30.0
+  okx_funding_blackout_seconds: 30
+  hl_funding_blackout_seconds: 5
+  confirm_snapshots: 2
+  confirm_min_gap_ms: 3000
+  confirm_max_gap_ms: 15000
+  depth_multiple_general: 2.0
+  # SOL (and any symbol using this rule): opposite depth within 2 bps must be >= 3x notional
+  sol_depth_2bps_multiple: 3.0
+  mmr_buffer_multiple: 3.0
+  mark_mid_diverge_halt_bps: 15.0
+  local_exec_conflict_abort_bps: 5.0
+  funding_reversal_8h_bps: 3.0
+
+blacklist:
+  exact_tokens:
+    - SKHY
+    - SKHX
+    - SKHYNIX
+  # Token or compact id starting with these is banned (SKHYNIX*)
+  prefixes:
+    - SKHYNIX
+
+specs:
+  BTC:
+    okx_inst_id: BTC-USDT-SWAP
+    hl_coin: BTC
+    okx_ct_val: 0.01
+    okx_min_sz_contracts: 0.01
+    min_base: 0.0001
+    hl_sz_decimals: 5
+    bucket: major
+  ETH:
+    okx_inst_id: ETH-USDT-SWAP
+    hl_coin: ETH
+    okx_ct_val: 0.1
+    okx_min_sz_contracts: 0.01
+    min_base: 0.001
+    hl_sz_decimals: 4
+    bucket: major
+  SOL:
+    okx_inst_id: SOL-USDT-SWAP
+    hl_coin: SOL
+    okx_ct_val: 1.0
+    okx_min_sz_contracts: 0.01
+    min_base: 0.01
+    hl_sz_decimals: 2
+    bucket: major
+    enforce_2bps_depth_multiple: 3.0
+
+paths:
+  state: paper/state/state.json
+  events: paper/logs/events.jsonl
+  equity: paper/logs/equity.csv
+  signals: paper/logs/signals.csv
+  reports: paper/reports

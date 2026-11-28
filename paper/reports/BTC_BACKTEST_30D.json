@@ -1,0 +1,90 @@
+{
+  "title": "BTC 30-day paper backtest (conservative public candles + funding)",
+  "window": {
+    "start": {
+      "unix_ms": 1793214743446,
+      "utc": "2026-10-28 19:12:23 UTC",
+      "bjt": "2026-10-29 03:12:23 北京时间 UTC+8",
+      "pt": "2026-10-28 12:12:23 太平洋时间 PDT"
+    },
+    "end": {
+      "unix_ms": 1795806743446,
+      "utc": "2026-11-27 19:12:23 UTC",
+      "bjt": "2026-11-28 03:12:23 北京时间 UTC+8",
+      "pt": "2026-11-27 11:12:23 太平洋时间 PST"
+    },
+    "days": 30
+  },
+  "data": {
+    "okx_candles": 720,
+    "hl_candles": 721,
+    "matched_hourly_bars": 720,
+    "okx_funding_events": 90,
+    "hl_funding_events": 720,
+    "sources": {
+      "okx_candles": "https://www.okx.com/api/v5/market/history-candles",
+      "okx_funding": "https://www.okx.com/api/v5/public/funding-rate-history",
+      "hl_candles": "POST https://api.hyperliquid.xyz/info {type:candleSnapshot}",
+      "hl_funding": "POST https://api.hyperliquid.xyz/info {type:fundingHistory}"
+    }
+  },
+  "assumptions": {
+    "entry_threshold_bps": 32.0,
+    "round_trip_fee_and_slip_bps_charged_at_open": 27.0,
+    "take_profit_abs_mid_bps": 4.0,
+    "stop_adverse_bps": 15.0,
+    "max_hold_hours": 24,
+    "capital": 10000.0,
+    "leverage": 2.0,
+    "notional_each_side": 10000.0,
+    "maker_not_used": true,
+    "second_leg_delay": "无法在小时K线上模拟 300–1000 ms 延迟；假设同根K线成交，并把 27 bps 费用+滑点在开仓时一次性扣除（偏保守的成本，偏乐观的可成交性）。",
+    "gap": "小时收盘价 ≠ 可执行价，也没有 30 日逐档订单簿。用收盘 mid 差达到 32 bps 才开仓，对可成交价偏乐观；若样本里仍几乎/完全没有交易，说明在该门槛下机会更少而不是更多。USDT vs USDC 未在小时序列上做 FX 调整（与 PLAN 主信号口径相比是缺口）。"
+  },
+  "spread_stats_bps": {
+    "n": 720,
+    "mean": -1.137670639247888,
+    "median": -1.0702380327009926,
+    "min": -7.943920217277399,
+    "max": 4.946649802837368,
+    "max_abs": 7.943920217277399,
+    "frac_abs_ge_10": 0.0,
+    "frac_abs_ge_19": 0.0,
+    "frac_abs_ge_32": 0.0
+  },
+  "performance": {
+    "end_equity": 10000.0,
+    "pnl": 0.0,
+    "pnl_pct_on_capital": 0.0,
+    "pnl_pct_on_notional": 0.0,
+    "fees": 0.0,
+    "funding": 0.0,
+    "spread_pnl": 0.0,
+    "max_drawdown_pct": 0.0,
+    "max_drawdown_from": null,
+    "max_drawdown_to": {
+      "unix_ms": 1795806000000,
+      "utc": "2026-11-27 19:00:00 UTC",
+      "bjt": "2026-11-28 03:00:00 北京时间 UTC+8",
+      "pt": "2026-11-27 11:00:00 太平洋时间 PST"
+    },
+    "trades": 0,
+    "win_rate": null,
+    "avg_hold_hours": null,
+    "avg_net_bps_per_trade": null,
+    "worst_trade": null,
+    "longest_losing_streak": 0,
+    "worst_day_bjt": "无（全程空仓）",
+    "worst_day_pnl": 0.0,
+    "time_spent_flat_frac": 1.0
+  },
+  "capacity_note": "无 30 日深度历史。研究快照（2026-11-28 02:38 北京时间）中 BTC 顶档即可支持约 10 万美元量级，建议纸面名义 1 万美元远小于当时 2 bps 深度的 1/3。这只是单日快照，不是回测期容量保证。",
+  "vs_30pct_target": {
+    "needed_net_bps_per_day_on_notional_at_2x": 8.219178082191782,
+    "sample_implied_net_bps_per_day_on_notional": 0.0,
+    "supports_30pct_annual_on_capital": false,
+    "comment": "PLAN 第 13 节维持：不得把当前核到的数据写成可达 30% 年化。本回测在 32 bps 门槛与 27 bps 往返成本假设下给出样本数字，仅供对照。小时收盘高估可成交性。"
+  },
+  "trades": [],
+  "stress_note": "未做逐笔一腿失败模拟（小时K线不足以表达 3 秒平残）。若 5–10% 的交易在开仓后变成单边再市价平残，预期会额外增加滑点与费用，使结果更差而不是更好。"
+}

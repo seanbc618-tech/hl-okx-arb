@@ -1,0 +1,3 @@
+ts_ms,bjt,coin,action,reason,exec_losh_bps,exec_lhso_bps,edge_losh_bps,edge_lhso_bps,threshold_bps,details_json
+1795809601000,2026-11-28 04:00:01 北京时间 UTC+8,BTC,exit,converged,,,,,,"{""direction"": ""losh"", ""entry_exec_bps"": 0.0, ""current_exec_bps"": -0.3008206135659084, ""local_spread_bps"": 38.07327472556389, ""adverse_bps"": -0.3008206135659084, ""stop_bps"": 15.0}"
+1795809601000,2026-11-28 04:00:01 北京时间 UTC+8,BTC,reject,okx_mark_mid_diverge,-0.3008206135659084,0.48465543296675645,,,32.0,"{""exec_losh_bps"": -0.3008206135659084, ""exec_lhso_bps"": 0.48465543296675645, ""local_spread_bps"": 38.07327472556389, ""threshold_bps"": 32.0, ""okx_funding_rate"": 0.0001, ""hl_funding_hourly"": 1.25e-05, ""usdc_usdt_bps"": 8.550000000000502}"
