@@ -61,6 +61,11 @@ class _Book:
         return f"t{self._seq}"
 
 
+def refresh_pack_path(cfg: dict | None = None) -> Path:
+    root = Path(cfg["_repo_root"]) if cfg and cfg.get("_repo_root") else Path(__file__).resolve().parents[2]
+    return root / "backtest" / "data" / "btc_30d_refresh.json"
+
+
 def load_btc_pack(days: int = 30, refresh: bool = False) -> dict:
     from backtest.download import DATA, download_btc
 
@@ -807,6 +812,7 @@ def render_markdown(report: dict) -> str:
         f"- Last 7 days hindsight static best {_fmt(ex['last_7d']['best_static_bps'])} bps, {_fmt(ex['last_7d']['best_static_bps_per_day'])} bps/day.",
         f"- Best rolling 24h hindsight static {_fmt(ex['max_rolling_24h_best_static_bps'])} bps.",
         "",
+        *_comparison_lines(report.get("comparison")),
         "## What this sample cannot support",
         "",
         report["conclusion"],
@@ -815,6 +821,56 @@ def render_markdown(report: dict) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _comparison_lines(comp: dict | None) -> list[str]:
+    if not comp:
+        return []
+    s = comp["spread_stats_bps"]
+    return [
+        "## Later public pull (does not replace the locked cache)",
+        "",
+        comp["note"],
+        "",
+        f"- cache `{comp['cache']}` start_ms {comp.get('start_ms')} end_ms {comp.get('end_ms')} bars {comp.get('bars')}",
+        f"- mean {_fmt(s['mean'])}, median {_fmt(s['median'])}, min {_fmt(s['min'])}, max {_fmt(s['max'])}",
+        f"- trades {comp['trades']}, PnL {_fmt(comp['pnl'], 4)}, max drawdown {_fmt(comp['max_drawdown_pct'], 4)}%",
+        f"- fees {_fmt(comp['fees'], 4)}, funding {_fmt(comp['funding'], 4)}",
+        f"- max next-settlement edge {_fmt(comp['max_known_edge_bps'])} bps",
+        "",
+    ]
+
+
+def attach_refresh_comparison(cfg: dict, strategy_name: str, report: dict) -> None:
+    """Score a shifted public window beside the locked cache. Never overwrites that cache."""
+    path = refresh_pack_path(cfg)
+    if not path.exists():
+        return
+    pack = json.loads(path.read_text(encoding="utf-8"))
+    okx, hl = _funding_events(pack)
+    interval_h, interval_source = infer_okx_interval_hours([t for t, _ in okx])
+    bars = build_bars(pack)
+    host = BacktestHost(cfg, strategy_name)
+    host.run(bars, okx, hl, interval_h, interval_source)
+    end_eq = host.equity_curve[-1][1] if host.equity_curve else float(cfg["capital_usd"])
+    capital = float(cfg["capital_usd"])
+    report["comparison"] = {
+        "cache": "backtest/data/btc_30d_refresh.json",
+        "start_ms": pack.get("start_ms"),
+        "end_ms": pack.get("end_ms"),
+        "bars": len(bars),
+        "spread_stats_bps": spread_stats(bars),
+        "trades": len(host.book.trades),
+        "pnl": end_eq - capital,
+        "max_drawdown_pct": host.max_dd * 100.0,
+        "fees": sum(t["fees"] for t in host.book.trades),
+        "funding": sum(t["funding"] for t in host.book.trades),
+        "max_known_edge_bps": host.max_known_edge_bps,
+        "note": (
+            "This is a later public pull of a shifted 30-day window, not the locked cache. "
+            "Keep the locked mean, median, min, and max above. Do not rewrite them from this pull."
+        ),
+    }
 
 
 def run_backtest(cfg: dict, strategy_name: str | None = None, days: int = 30, refresh: bool = False, reports_dir: Path | None = None, write: bool = True) -> dict:
@@ -826,6 +882,7 @@ def run_backtest(cfg: dict, strategy_name: str | None = None, days: int = 30, re
     host = BacktestHost(cfg, name)
     host.run(bars, okx, hl, interval_h, interval_source)
     report = build_report(cfg, name, pack, host, bars, okx, hl, interval_h, interval_source)
+    attach_refresh_comparison(cfg, name, report)
     if write:
         out_dir = Path(reports_dir) if reports_dir else Path(cfg["_repo_root"]) / "paper" / "reports"
         out_dir.mkdir(parents=True, exist_ok=True)

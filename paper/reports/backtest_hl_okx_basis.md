@@ -38,6 +38,16 @@ Paper and backtest only. Public candles and funding. No API keys, no live orders
 - Last 7 days hindsight static best 1.61825 bps, 0.23118 bps/day.
 - Best rolling 24h hindsight static 3.31509 bps.
 
+## Later public pull (does not replace the locked cache)
+
+This is a later public pull of a shifted 30-day window, not the locked cache. Keep the locked mean, median, min, and max above. Do not rewrite them from this pull.
+
+- cache `backtest/data/btc_30d_refresh.json` start_ms 1793262278269 end_ms 1795854278269 bars 720
+- mean -1.11665, median -1.03893, min -7.94392, max 4.94665
+- trades 0, PnL 0.0000, max drawdown 0.0000%
+- fees 0, funding 0
+- max next-settlement edge 0.00000 bps
+
 ## What this sample cannot support
 
 BTC hourly mid spread mean -1.13767, median -1.07024, min -7.94392 (OKX below HL), max 4.94665 (OKX above HL). Both sides are far from the 32 bps entry. The minimum is the negative extreme; it is not a two-sided max of about 7.94 bps. Trades 0. This sample does not support a 30% annualized claim.

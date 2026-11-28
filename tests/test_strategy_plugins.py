@@ -1,6 +1,7 @@
 """Plugin registry, one-click switch, settlement funding, and shared risk caps."""
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from pathlib import Path
 
@@ -341,3 +342,28 @@ def test_cached_btc_backtests_are_honest():
         assert "trades" in report["performance"]
         assert "max_drawdown_pct" in report["performance"]
         assert report["supports_30pct_annualized"] is False
+
+
+def test_later_public_pull_does_not_replace_locked_spread():
+    from paper.config import REPO_ROOT
+    from paper.strategies.sim import build_bars, spread_stats
+
+    locked = json.loads((REPO_ROOT / "backtest" / "data" / "btc_30d.json").read_text(encoding="utf-8"))
+    other = json.loads((REPO_ROOT / "backtest" / "data" / "btc_30d_refresh.json").read_text(encoding="utf-8"))
+    a = spread_stats(build_bars(locked))
+    b = spread_stats(build_bars(other))
+    assert f"{a['mean']:.5f}" == "-1.13767"
+    assert f"{a['median']:.5f}" == "-1.07024"
+    assert f"{a['min']:.5f}" == "-7.94392"
+    assert f"{a['max']:.5f}" == "4.94665"
+    assert f"{b['mean']:.5f}" != "-1.13767"
+    assert f"{b['median']:.5f}" != "-1.07024"
+    assert f"{b['min']:.5f}" == "-7.94392"
+    assert f"{b['max']:.5f}" == "4.94665"
+    basis = run_backtest(_cfg(), "hl_okx_basis", write=False)
+    comp = basis["comparison"]["spread_stats_bps"]
+    assert basis["performance"]["trades"] == 0
+    assert basis["comparison"]["trades"] == 0
+    assert f"{comp['mean']:.5f}" == f"{b['mean']:.5f}"
+    assert "not the locked cache" in basis["comparison"]["note"]
+    assert "Do not rewrite" in basis["comparison"]["note"]

@@ -113,6 +113,8 @@ paper/run.sh backtest --strategy patient_funding_carry
 
 报告在 `paper/reports/backtest_<策略名>.md` 和同名 `.json`。先看窗口、成本假设、交易笔数、PnL、最大回撤，再看结论里写明样本**不能**支持什么。0 笔是结果，不是没跑完。这不是实盘，也不支持 30% 年化。
 
+锁定缓存 `backtest/data/btc_30d.json` 的小时 mid 仍是均值 -1.13767、中位 -1.07024、最小 -7.94392、最大 +4.94665 bps、0 笔。另一次公共拉取写在 `backtest/data/btc_30d_refresh.json`，报告里单列，不覆盖锁定缓存。那次窗口的均值和中位不同，最小和最大仍是 -7.94392 与 +4.94665，basis 与两条 funding 策略仍是 0 笔。
+
 ---
 
 ## 3. 命令一览（无活进程时）

@@ -38,6 +38,16 @@ Paper and backtest only. Public candles and funding. No API keys, no live orders
 - Last 7 days hindsight static best 1.61825 bps, 0.23118 bps/day.
 - Best rolling 24h hindsight static 3.31509 bps.
 
+## Later public pull (does not replace the locked cache)
+
+This is a later public pull of a shifted 30-day window, not the locked cache. Keep the locked mean, median, min, and max above. Do not rewrite them from this pull.
+
+- cache `backtest/data/btc_30d_refresh.json` start_ms 1793262278269 end_ms 1795854278269 bars 720
+- mean -1.11665, median -1.03893, min -7.94392, max 4.94665
+- trades 0, PnL 0.0000, max drawdown 0.0000%
+- fees 0, funding 0
+- max next-settlement edge 1.17902 bps
+
 ## What this sample cannot support
 
 No locked HL hourly x 8 income. Max next-settlement edge in sample 1.17902 bps versus hurdle 27.00 bps (taker 19.00 plus slip buffer). Best hindsight 24h static funding 3.31509 bps. Last 7 days best static net 1.61825 bps (0.23118 bps/day); 30 days at that pace does not repay 19 bps of taker. Full-window hindsight static 21.61717 bps before costs in direction losh does not clear the 27.00 bps all-in hurdle. Trades 0, strategy PnL 0.0000. The 30-day review clock does not lower the entry hurdle and did not open a trade. Not a 30% annualized result.
