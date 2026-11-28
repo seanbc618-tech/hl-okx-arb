@@ -20,6 +20,7 @@ cargo run --quiet -- backtest-universe --days 30
 cargo run --quiet -- backtest --strategy cross_venue_basis --left okx --right bitget --coin BTC
 cargo run --quiet -- backtest --strategy cross_venue_funding --left okx --right bitget --coin ETH
 cargo run --quiet -- backtest-venues
+cargo run --quiet -- edge-search
 cargo run --quiet -- stress-alt-basis
 cargo run --quiet -- stress-alt-intrabar
 cargo run --quiet -- scan
@@ -36,6 +37,8 @@ cargo run --quiet -- scan
 跨所进场门槛是 `2*(taker_a+taker_b)+4*1+2` bps。成交上扣的成本是这个门槛减去只用于进场门的 2 bp。Maker 费率可以记在场所说明里，不当成成交。资金费只计未来 24 小时内下一笔已经印出来的结算。缺费率是未知，不是 0。正费率表示多头付给空头。回测成交是下一小时的 USD 收盘，不是订单簿。
 
 `scan` 只做分析：已经登记的场所 × BTC、ETH、SOL。同一标的的跨所价差，加上已经印出的下一笔资金费。插件意向丢弃。价格用公开 mark、last，或 dYdX indexer oracle，不用 bid/ask/L2。没有交易所时间戳时，可以因为这一次响应到达而标成新鲜，报告里会写明这个限制。混合报价用 Kraken 公开 last 的 USDT/USD 和 USDC/USD。缺 FX 就跳过该桶，不用 1.0 代替。Bybit 和 Binance 按实跳过：不编一套 Binance taker 表，也不把记得的 5 bp VIP0 当成已读到的费率。缺数据不是 0。
+
+`edge-search` 读 `backtest/data/xvenue/` 里 SOL 和其他已下载的流动币小时收盘（新文件，不覆盖 BTC/ETH 和 `fx_*.json`），按各交易对自己的门槛做下一小时收盘成交，并另读一轮公开 bid/ask。收盘不是订单簿。场所公布的 24 小时成交额低于共享名义时，不把那一行记成成交；缺成交额不是 0。报告写到 `paper/reports/rust/edge_search_*.md`。下载新缓存用 `PYTHONPATH=. python3 -m paper.venues.fetch_extension`，已有文件会拒绝覆盖。
 
 HTTP 客户端不加鉴权头，不读交易密钥，不下实盘单。
 

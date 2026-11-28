@@ -160,14 +160,21 @@ def fetch_bitget(coin: str, symbol: str) -> dict:
         seen_oldest = oldest
         end_cursor = oldest
         time.sleep(0.05)
-    fund_doc = _get(
-        "https://api.bitget.com/api/v2/mix/market/history-fund-rate"
-        f"?symbol={symbol}&productType=usdt-futures&pageSize=100&pageNo=1"
-    )
-    funding = [
-        {"ts": int(item["fundingTime"]), "rate": float(item["fundingRate"])}
-        for item in (fund_doc.get("data") or [])
-    ]
+    funding = []
+    for page in range(1, 21):
+        fund_doc = _get(
+            "https://api.bitget.com/api/v2/mix/market/history-fund-rate"
+            f"?symbol={symbol}&productType=usdt-futures&pageSize=100&pageNo={page}"
+        )
+        batch = fund_doc.get("data") or []
+        if not batch:
+            break
+        for item in batch:
+            funding.append({"ts": int(item["fundingTime"]), "rate": float(item["fundingRate"])})
+        oldest = min(int(item["fundingTime"]) for item in batch)
+        if oldest <= START_MS - 24 * _HOUR or len(batch) < 100:
+            break
+        time.sleep(0.05)
     return {
         "venue": "bitget",
         "coin": coin,
