@@ -1,0 +1,86 @@
+{
+  "strategy": "cross_venue_funding",
+  "coin": "ETH",
+  "left": "bybit",
+  "right": "bitget",
+  "directional": false,
+  "not_live_trading": true,
+  "supports_30pct_annualized": false,
+  "coverage": {
+    "left_candles": 720,
+    "right_candles": 720,
+    "matched_bars": 709,
+    "dropped_missing_fx": 11,
+    "start_ms": 1793271600000,
+    "end_ms": 1795820400000,
+    "start_bjt": "2026-10-29 19:00",
+    "end_bjt": "2026-11-28 07:00",
+    "left_funding_events": 0,
+    "right_funding_events": 94
+  },
+  "funding_notes": [
+    "Bybit v5 market API returned CloudFront HTTP 403 from this host, and no official funding-rate archive was found under public.bybit.com. Funding is not scored for this venue."
+  ],
+  "costs": {
+    "left": "bybit",
+    "right": "bitget",
+    "taker_left_bps": 5.5,
+    "taker_right_bps": 6.0,
+    "maker_left_bps": 2.0,
+    "maker_right_bps": 2.0,
+    "taker_round_trip_bps": 23.0,
+    "slip_bps_per_leg": 1.0,
+    "slip_buffer_bps": 4.0,
+    "extra_buffer_bps": 2.0,
+    "all_in_cost_bps": 27.0,
+    "entry_hurdle_bps": 29.0,
+    "formula": "2*(5.5+6)+4*1+2=29",
+    "maker_not_used": true,
+    "fee_as_of": "2026-11-28",
+    "fee_source_left": "Bybit help center Trading Fee Structure https://www.bybit.com/en/help-center/article/Trading-Fee-Structure read 2026-11-28: VIP 0 Perpetual & Expiry Contracts taker 0.0550%, maker 0.0200%. Spot VIP 0 taker 0.1000% is a different column and is not used. Maker is not used.",
+    "fee_source_right": "Bitget public mix contract takerFeeRate 0.0006 and makerFeeRate 0.0002 on GET /api/v2/mix/market/contracts?productType=USDT-FUTURES, fetched 2026-11-28. Maker is not used.",
+    "copied_hl_okx_gates": false
+  },
+  "spread": {
+    "max_abs_bps": 3.016163485063282,
+    "hours_ge_hurdle": 0
+  },
+  "funding": {
+    "max_known_edge_bps": 0.0,
+    "max_rolling_24h_hindsight_bps": null,
+    "hindsight_is_not_a_fill": true,
+    "left_interval_hours": null,
+    "right_interval_hours": 8.0,
+    "left_interval_source": "missing",
+    "right_interval_source": "published_8_matches_history",
+    "scored": "next already-printed settlement on each venue inside the hold; later slots are not summed"
+  },
+  "performance": {
+    "end_equity": 10000.0,
+    "pnl": 0.0,
+    "fees": 0,
+    "funding": 0,
+    "price_pnl": 0,
+    "max_drawdown_pct": 0.0,
+    "trades": 0,
+    "signals": 0,
+    "fills_clearing_all_in_cost": 0,
+    "any_fill_clears_all_in_cost": false,
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": "",
+    "skipped": []
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "isolated": true
+  },
+  "trades": [],
+  "conclusion": "bybit/bitget ETH cross_venue_funding. Hurdle 29 bps = 2*(5.5+6)+4*1+2=29. All-in cost charged on a fill is 27 bps (taker round trip plus 4 x 1 bp slip). Maker was not used. Matched hourly bars 709 from 2026-10-29 19:00 to 2026-11-28 07:00 Beijing. Max absolute USD close spread 3.016 bps. Hours at or beyond the hurdle: 0. Funding history is missing for at least one venue (Bybit v5 market API returned CloudFront HTTP 403 from this host, and no official funding-rate archive was found under public.bybit.com. Funding is not scored for this venue.). No funding fill is claimed. No fill. These public hourly closes do not clear this pair's own all-in cost. This sample does not show a tradeable edge."
+}

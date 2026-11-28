@@ -45,6 +45,17 @@ class BookView:
     asks: tuple = ()
 
 
+@dataclass(frozen=True)
+class VenueSettlement:
+    """One venue's next already-printed settlement. Not a stack of future periods."""
+
+    venue: str
+    rate: float | None
+    next_ms: int | None
+    interval_hours: float | None
+    interval_source: str = ""
+
+
 @dataclass
 class FundingView:
     """Rates the host is willing to treat as already known at ``now_ms``.
@@ -53,6 +64,10 @@ class FundingView:
     (the next OKX settlement, not a stack of future periods).
     ``hl_funding_time_ms`` is the next HL hourly settlement.
     ``okx_interval_hours`` is 1, 2, 4, or 8 when the public schedule says so.
+
+    ``settlements`` is the same idea for any venue: at most the next
+    already-printed settlement on that venue. Locked HL+OKX plugins keep
+    using the okx/hl fields and ignore ``settlements``.
     """
 
     coin: str
@@ -62,6 +77,7 @@ class FundingView:
     okx_interval_source: str = ""
     hl_hourly: float | None = None
     hl_funding_time_ms: int | None = None
+    settlements: tuple = ()
 
 
 @dataclass

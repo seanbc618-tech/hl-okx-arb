@@ -1,0 +1,304 @@
+{
+  "strategy": "cross_venue_basis",
+  "coin": "BTC",
+  "left": "dydx",
+  "right": "hl",
+  "directional": false,
+  "not_live_trading": true,
+  "supports_30pct_annualized": false,
+  "coverage": {
+    "left_candles": 720,
+    "right_candles": 720,
+    "matched_bars": 709,
+    "dropped_missing_fx": 11,
+    "start_ms": 1793271600000,
+    "end_ms": 1795820400000,
+    "start_bjt": "2026-10-29 19:00",
+    "end_bjt": "2026-11-28 07:00",
+    "left_funding_events": 744,
+    "right_funding_events": 744
+  },
+  "funding_notes": [],
+  "costs": {
+    "left": "dydx",
+    "right": "hl",
+    "taker_left_bps": 5.0,
+    "taker_right_bps": 4.5,
+    "maker_left_bps": 1.0,
+    "maker_right_bps": 1.5,
+    "taker_round_trip_bps": 19.0,
+    "slip_bps_per_leg": 1.0,
+    "slip_buffer_bps": 4.0,
+    "extra_buffer_bps": 2.0,
+    "all_in_cost_bps": 23.0,
+    "entry_hurdle_bps": 25.0,
+    "formula": "2*(5+4.5)+4*1+2=25",
+    "maker_not_used": true,
+    "fee_as_of": "2026-11-28",
+    "fee_source_left": "dYdX docs https://docs.dydx.xyz/concepts/trading/rewards read 2026-11-28: Tier 1 (<$1M 30d volume) taker 5.0 bps, maker 1.0 bps. Staking discounts are not applied. The same page mentions a 50% trading-reward rebate; that rebate is not used to lower the hurdle.",
+    "fee_source_right": "Hyperliquid docs Fees, tier 0 taker 0.045% and maker 0.015%, https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees read 2026-11-28. Same 4.5 bps taker as the locked HL+OKX note. Maker is not used. Growth-mode and staking discounts are not used.",
+    "copied_hl_okx_gates": false
+  },
+  "spread": {
+    "max_abs_bps": 62.25451396570582,
+    "hours_ge_hurdle": 21
+  },
+  "funding": {
+    "max_known_edge_bps": 0.996927,
+    "max_rolling_24h_hindsight_bps": 10.607047000000001,
+    "hindsight_is_not_a_fill": true,
+    "left_interval_hours": 1.0,
+    "right_interval_hours": 1.0,
+    "left_interval_source": "published_1_matches_history",
+    "right_interval_source": "published_1_matches_history",
+    "scored": "next already-printed settlement on each venue inside the hold; later slots are not summed"
+  },
+  "performance": {
+    "end_equity": 9619.50243485148,
+    "pnl": -380.49756514852015,
+    "fees": -299.02842569461757,
+    "funding": -4.539779907552764,
+    "price_pnl": -76.92935954635702,
+    "max_drawdown_pct": 4.068083208981134,
+    "trades": 13,
+    "signals": 15,
+    "fills_clearing_all_in_cost": 0,
+    "any_fill_clears_all_in_cost": false,
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": "",
+    "skipped": [
+      {
+        "ts": 1795147200000,
+        "reason": "hour_volume_below_notional",
+        "left": 559.7331,
+        "right": 78235510.71820992
+      },
+      {
+        "ts": 1795338000000,
+        "reason": "leverage_cap"
+      }
+    ]
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "isolated": true
+  },
+  "trades": [
+    {
+      "trade_id": "x1",
+      "coin": "BTC",
+      "opened_ms": 1793358000000,
+      "closed_ms": 1793379600000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.851969989149936,
+      "funding": -0.31828478294782414,
+      "price_pnl": 0.9867024107190758,
+      "pnl": -22.183552361378684,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x2",
+      "coin": "BTC",
+      "opened_ms": 1793977200000,
+      "closed_ms": 1794034800000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.086252072564072,
+      "funding": -0.3747446336012681,
+      "price_pnl": 4.245974358688667,
+      "pnl": -19.215022347476673,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x3",
+      "coin": "BTC",
+      "opened_ms": 1794182400000,
+      "closed_ms": 1794196800000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.11289420044365,
+      "funding": 0.5006631037451661,
+      "price_pnl": -5.4973237868049125,
+      "pnl": -28.1095548835034,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x4",
+      "coin": "BTC",
+      "opened_ms": 1794225600000,
+      "closed_ms": 1794247200000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.05406911557883,
+      "funding": -0.7091145878259821,
+      "price_pnl": -1.136956026735156,
+      "pnl": -24.90013973013997,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x5",
+      "coin": "BTC",
+      "opened_ms": 1794589200000,
+      "closed_ms": 1794625200000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.01542065649964,
+      "funding": 0.281964065450398,
+      "price_pnl": 4.3082643427721905,
+      "pnl": -18.42519224827705,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x6",
+      "coin": "BTC",
+      "opened_ms": 1794733200000,
+      "closed_ms": 1794747600000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.032624758054492,
+      "funding": -0.6298827789212436,
+      "price_pnl": 11.8089627460549,
+      "pnl": -11.853544790920834,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x7",
+      "coin": "BTC",
+      "opened_ms": 1794754800000,
+      "closed_ms": 1794783600000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.911106962239742,
+      "funding": 1.6085037287102408,
+      "price_pnl": -5.336762350621626,
+      "pnl": -26.63936558415113,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x8",
+      "coin": "BTC",
+      "opened_ms": 1794837600000,
+      "closed_ms": 1794848400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.30624462645509,
+      "funding": -0.03034778394697174,
+      "price_pnl": 18.427987504468007,
+      "pnl": -4.908604905934055,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x9",
+      "coin": "BTC",
+      "opened_ms": 1795042800000,
+      "closed_ms": 1795053600000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.308529331116027,
+      "funding": 0.02656552040017804,
+      "price_pnl": -8.053462359708945,
+      "pnl": -31.335426170424793,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x10",
+      "coin": "BTC",
+      "opened_ms": 1795136400000,
+      "closed_ms": 1795143600000,
+      "reason": "single_trade_loss",
+      "fees": -22.7893708354009,
+      "funding": 0.34125230012728675,
+      "price_pnl": -62.135132931666895,
+      "pnl": -84.58325146694051,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x11",
+      "coin": "BTC",
+      "opened_ms": 1795197600000,
+      "closed_ms": 1795244400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.73256490222063,
+      "funding": -1.7776544240031997,
+      "price_pnl": -38.76680722814935,
+      "pnl": -63.27702655437318,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x12",
+      "coin": "BTC",
+      "opened_ms": 1795276800000,
+      "closed_ms": 1795320000000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.898610627770672,
+      "funding": -3.5143869150230986,
+      "price_pnl": -9.43887496056702,
+      "pnl": -35.851872503360795,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x13",
+      "coin": "BTC",
+      "opened_ms": 1795658400000,
+      "closed_ms": 1795680000000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.92876761712389,
+      "funding": 0.05568728028355474,
+      "price_pnl": 13.658068735194036,
+      "pnl": -9.2150116016463,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    }
+  ],
+  "conclusion": "dydx/hl BTC cross_venue_basis. Hurdle 25 bps = 2*(5+4.5)+4*1+2=25. All-in cost charged on a fill is 23 bps (taker round trip plus 4 x 1 bp slip). Maker was not used. Matched hourly bars 709 from 2026-10-29 19:00 to 2026-11-28 07:00 Beijing. Max absolute USD close spread 62.25 bps. Hours at or beyond the hurdle: 21. 13 next-hour close fills were simulated. None had positive PnL after the all-in cost. End equity 9619.5024, max drawdown 4.0681%. The public data does not support a tradeable edge after costs."
+}

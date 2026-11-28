@@ -1,0 +1,79 @@
+{
+  "window_start_ms": 1793232000000,
+  "window_end_ms": 1795824000000,
+  "window_utc": [
+    "2026-10-29",
+    "2026-11-28"
+  ],
+  "skipped_venues": [
+    {
+      "venue": "binance",
+      "reason": "USD-M klines and the 2026-10 funding dump are on data.binance.vision, but fapi.binance.com returned HTTP 451 and https://www.binance.com/en/fee/futureFee was an AWS WAF challenge, so the taker schedule was not read. Binance was not backtested."
+    }
+  ],
+  "bybit": "Basis candles, when present, come from the public trade archive aggregated separately. Funding is intentionally empty.",
+  "underlyings": "BTC and ETH only. Other coins were not pulled in this pass.",
+  "wrote": [
+    {
+      "path": "backtest/data/xvenue/btc_okx.json",
+      "candles": 720,
+      "funding": 94
+    },
+    {
+      "path": "backtest/data/xvenue/btc_bitget.json",
+      "candles": 720,
+      "funding": 94
+    },
+    {
+      "path": "backtest/data/xvenue/btc_gate.json",
+      "candles": 720,
+      "funding": 89
+    },
+    {
+      "path": "backtest/data/xvenue/btc_hl.json",
+      "candles": 720,
+      "funding": 744
+    },
+    {
+      "path": "backtest/data/xvenue/btc_kraken.json",
+      "candles": 720,
+      "funding": 744
+    },
+    {
+      "path": "backtest/data/xvenue/btc_dydx.json",
+      "candles": 720,
+      "funding": 744
+    },
+    {
+      "path": "backtest/data/xvenue/eth_okx.json",
+      "candles": 720,
+      "funding": 94
+    },
+    {
+      "path": "backtest/data/xvenue/eth_bitget.json",
+      "candles": 720,
+      "funding": 94
+    },
+    {
+      "path": "backtest/data/xvenue/eth_gate.json",
+      "candles": 720,
+      "funding": 89
+    },
+    {
+      "path": "backtest/data/xvenue/eth_hl.json",
+      "candles": 720,
+      "funding": 744
+    },
+    {
+      "path": "backtest/data/xvenue/eth_kraken.json",
+      "candles": 720,
+      "funding": 744
+    },
+    {
+      "path": "backtest/data/xvenue/eth_dydx.json",
+      "candles": 720,
+      "funding": 744
+    }
+  ],
+  "errors": []
+}

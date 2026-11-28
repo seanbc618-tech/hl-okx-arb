@@ -1,0 +1,370 @@
+{
+  "strategy": "cross_venue_basis",
+  "coin": "ETH",
+  "left": "dydx",
+  "right": "hl",
+  "directional": false,
+  "not_live_trading": true,
+  "supports_30pct_annualized": false,
+  "coverage": {
+    "left_candles": 720,
+    "right_candles": 720,
+    "matched_bars": 709,
+    "dropped_missing_fx": 11,
+    "start_ms": 1793271600000,
+    "end_ms": 1795820400000,
+    "start_bjt": "2026-10-29 19:00",
+    "end_bjt": "2026-11-28 07:00",
+    "left_funding_events": 744,
+    "right_funding_events": 744
+  },
+  "funding_notes": [],
+  "costs": {
+    "left": "dydx",
+    "right": "hl",
+    "taker_left_bps": 5.0,
+    "taker_right_bps": 4.5,
+    "maker_left_bps": 1.0,
+    "maker_right_bps": 1.5,
+    "taker_round_trip_bps": 19.0,
+    "slip_bps_per_leg": 1.0,
+    "slip_buffer_bps": 4.0,
+    "extra_buffer_bps": 2.0,
+    "all_in_cost_bps": 23.0,
+    "entry_hurdle_bps": 25.0,
+    "formula": "2*(5+4.5)+4*1+2=25",
+    "maker_not_used": true,
+    "fee_as_of": "2026-11-28",
+    "fee_source_left": "dYdX docs https://docs.dydx.xyz/concepts/trading/rewards read 2026-11-28: Tier 1 (<$1M 30d volume) taker 5.0 bps, maker 1.0 bps. Staking discounts are not applied. The same page mentions a 50% trading-reward rebate; that rebate is not used to lower the hurdle.",
+    "fee_source_right": "Hyperliquid docs Fees, tier 0 taker 0.045% and maker 0.015%, https://hyperliquid.gitbook.io/hyperliquid-docs/trading/fees read 2026-11-28. Same 4.5 bps taker as the locked HL+OKX note. Maker is not used. Growth-mode and staking discounts are not used.",
+    "copied_hl_okx_gates": false
+  },
+  "spread": {
+    "max_abs_bps": 64.55086498156724,
+    "hours_ge_hurdle": 25
+  },
+  "funding": {
+    "max_known_edge_bps": 1.8712499999999999,
+    "max_rolling_24h_hindsight_bps": 11.627500000000001,
+    "hindsight_is_not_a_fill": true,
+    "left_interval_hours": 1.0,
+    "right_interval_hours": 1.0,
+    "left_interval_source": "published_1_matches_history",
+    "right_interval_source": "published_1_matches_history",
+    "scored": "next already-printed settlement on each venue inside the hold; later slots are not summed"
+  },
+  "performance": {
+    "end_equity": 9588.076579070337,
+    "pnl": -411.9234209296628,
+    "fees": -390.04642799912966,
+    "funding": 6.064083179735471,
+    "price_pnl": -27.941076110252556,
+    "max_drawdown_pct": 4.2913003900707185,
+    "trades": 17,
+    "signals": 19,
+    "fills_clearing_all_in_cost": 1,
+    "any_fill_clears_all_in_cost": true,
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": "",
+    "skipped": [
+      {
+        "ts": 1793678400000,
+        "reason": "hour_volume_below_notional",
+        "left": 90.1948,
+        "right": 8771017.059379121
+      },
+      {
+        "ts": 1795388400000,
+        "reason": "hour_volume_below_notional",
+        "left": 30.9636,
+        "right": 27365852.00929509
+      }
+    ]
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "isolated": true
+  },
+  "trades": [
+    {
+      "trade_id": "x1",
+      "coin": "ETH",
+      "opened_ms": 1793631600000,
+      "closed_ms": 1793642400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.81597896366313,
+      "funding": 0.35874141936810583,
+      "price_pnl": 3.0399512503708763,
+      "pnl": -19.41728629392415,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x2",
+      "coin": "ETH",
+      "opened_ms": 1793743200000,
+      "closed_ms": 1793750400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.928341287615236,
+      "funding": 2.388637271155853,
+      "price_pnl": -5.329579057229367,
+      "pnl": -25.86928307368875,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x3",
+      "coin": "ETH",
+      "opened_ms": 1793764800000,
+      "closed_ms": 1793804400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.32945333253062,
+      "funding": -4.554282550776618,
+      "price_pnl": -30.757225744486846,
+      "pnl": -58.640961627794084,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x4",
+      "coin": "ETH",
+      "opened_ms": 1794175200000,
+      "closed_ms": 1794196800000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.022926345993906,
+      "funding": -0.7565829400121826,
+      "price_pnl": -25.858625292050736,
+      "pnl": -49.63813457805682,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x5",
+      "coin": "ETH",
+      "opened_ms": 1794322800000,
+      "closed_ms": 1794333600000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.287317556630434,
+      "funding": 0.6309738629943873,
+      "price_pnl": 18.15760739428221,
+      "pnl": -3.498736299353837,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x6",
+      "coin": "ETH",
+      "opened_ms": 1794362400000,
+      "closed_ms": 1794380400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.988206789374,
+      "funding": 0.0828130996706668,
+      "price_pnl": 11.611529308921497,
+      "pnl": -11.293864380781837,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x7",
+      "coin": "ETH",
+      "opened_ms": 1794628800000,
+      "closed_ms": 1794668400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.184820035983176,
+      "funding": 0.26491636450008715,
+      "price_pnl": -16.531940674192526,
+      "pnl": -39.45184434567561,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x8",
+      "coin": "ETH",
+      "opened_ms": 1794672000000,
+      "closed_ms": 1794686400000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.8091550810162,
+      "funding": 0.042926500685267543,
+      "price_pnl": 28.10100063490998,
+      "pnl": 5.334772054579048,
+      "clears_all_in_cost": true,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x9",
+      "coin": "ETH",
+      "opened_ms": 1794729600000,
+      "closed_ms": 1794762000000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.39744558129613,
+      "funding": -0.2469822515667845,
+      "price_pnl": -15.824306724028705,
+      "pnl": -39.46873455689162,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x10",
+      "coin": "ETH",
+      "opened_ms": 1794780000000,
+      "closed_ms": 1794787200000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.03376058362131,
+      "funding": 0.39568308524438595,
+      "price_pnl": 1.6667763699191624,
+      "pnl": -20.97130112845776,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x11",
+      "coin": "ETH",
+      "opened_ms": 1794938400000,
+      "closed_ms": 1794945600000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.022251383684683,
+      "funding": -0.4878393372437106,
+      "price_pnl": -0.6602887449355634,
+      "pnl": -24.170379465863956,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x12",
+      "coin": "ETH",
+      "opened_ms": 1794967200000,
+      "closed_ms": 1794978000000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.934700110680687,
+      "funding": 2.902953887562723,
+      "price_pnl": -9.97078029883874,
+      "pnl": -30.002526521956703,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x13",
+      "coin": "ETH",
+      "opened_ms": 1795089600000,
+      "closed_ms": 1795096800000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.9118820038642,
+      "funding": -0.04709157636463704,
+      "price_pnl": -6.508860060723784,
+      "pnl": -29.46783364095262,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x14",
+      "coin": "ETH",
+      "opened_ms": 1795118400000,
+      "closed_ms": 1795194000000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.774296935846934,
+      "funding": -0.8307586025267476,
+      "price_pnl": 9.848227349466242,
+      "pnl": -13.756828188907438,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x15",
+      "coin": "ETH",
+      "opened_ms": 1795201200000,
+      "closed_ms": 1795240800000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.738147001660618,
+      "funding": 6.041400218279648,
+      "price_pnl": 11.645734670028645,
+      "pnl": -5.051012113352325,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x16",
+      "coin": "ETH",
+      "opened_ms": 1795395600000,
+      "closed_ms": 1795413600000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -22.844074524272145,
+      "funding": 0.10557555225059292,
+      "price_pnl": 3.174384624327516,
+      "pnl": -19.564114347694037,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    },
+    {
+      "trade_id": "x17",
+      "coin": "ETH",
+      "opened_ms": 1795428000000,
+      "closed_ms": 1795464000000,
+      "reason": "cross_venue_basis:converged",
+      "fees": -23.02367048139624,
+      "funding": -0.22700082348556586,
+      "price_pnl": -3.7446811159924183,
+      "pnl": -26.995352420874223,
+      "clears_all_in_cost": false,
+      "venues": [
+        "dydx",
+        "hl"
+      ]
+    }
+  ],
+  "conclusion": "dydx/hl ETH cross_venue_basis. Hurdle 25 bps = 2*(5+4.5)+4*1+2=25. All-in cost charged on a fill is 23 bps (taker round trip plus 4 x 1 bp slip). Maker was not used. Matched hourly bars 709 from 2026-10-29 19:00 to 2026-11-28 07:00 Beijing. Max absolute USD close spread 64.55 bps. Hours at or beyond the hurdle: 25. 1 of 17 simulated next-hour fills had positive PnL after the all-in cost. End equity 9588.0766, PnL -411.9234, max drawdown 4.2913%. Those fills are hourly closes, not books, and this is not a 30% annualized claim."
+}

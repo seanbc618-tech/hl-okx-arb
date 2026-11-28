@@ -117,6 +117,23 @@ strategy_params:
     symbol: BTC
     channel_bars: 24
     ma_bars: 24
+  # Other venues. Hurdle is that pair's taker fees + 1 bp slip per leg + 2 bp extra.
+  # These knobs cannot loosen the shared 2x/3x leverage or the 5/8/4 circuits.
+  # They are not the HL+OKX 32/40 basis gates or the 27 bp funding hurdle.
+  cross_venue_basis:
+    left: okx
+    right: bitget
+    coin: BTC
+    planned_hold_hours: 24
+    slip_bps_per_leg: 1.0
+    extra_buffer_bps: 2.0
+  cross_venue_funding:
+    left: okx
+    right: bitget
+    coin: BTC
+    planned_hold_hours: 24
+    slip_bps_per_leg: 1.0
+    extra_buffer_bps: 2.0
 
 paths:
   state: paper/state/state.json

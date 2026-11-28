@@ -11,6 +11,8 @@ Contract (do not fork a second API):
 An intent is not an order.
 
 ``StrategyContext`` provides now_ms, equity, positions, books, funding, and fx.
+New venues plug in through ``paper.venues`` and still return ``Intent``.
+They do not add a second strategy protocol.
 """
 from paper.strategies.registry import (
     DEFAULT_STRATEGY,
