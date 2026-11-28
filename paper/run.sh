@@ -28,11 +28,14 @@ case "$cmd" in
   list-strategies)
     exec "$PY" -m paper.cli list-strategies "$@"
     ;;
+  stress-alt-basis)
+    exec "$PY" -m paper.cli stress-alt-basis "$@"
+    ;;
   rtt)
     exec "$PY" -m paper.cli rtt "$@"
     ;;
   help|--help|-h)
-    echo "Usage: paper/run.sh {test|accept|paper|backtest|backtest-universe|backtest-btc|list-strategies|rtt}"
+    echo "Usage: paper/run.sh {test|accept|paper|backtest|backtest-universe|backtest-btc|list-strategies|stress-alt-basis|rtt}"
     echo "  list-strategies"
     echo "  backtest --strategy hl_okx_basis --coin ETH"
     echo "  backtest-universe --days 90"

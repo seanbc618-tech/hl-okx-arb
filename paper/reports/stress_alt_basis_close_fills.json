@@ -1,0 +1,1997 @@
+{
+  "title": "Stress test of 90d/180d alt hl_okx_basis close fills",
+  "strategy": "hl_okx_basis",
+  "not_live_trading": true,
+  "maker_not_used": true,
+  "default_strategy_unchanged": "hl_okx_basis",
+  "costs": {
+    "taker_four_leg_bps": 19.0,
+    "published_slip_buffer_bps": 8.0,
+    "published_hurdle_bps": 27.0,
+    "alt_slip_buffer_bps_in_config": 16.0,
+    "alt_entry_threshold_bps": 40.0,
+    "note": "The published hedge fill reserves major_slip_buffer_bps (8) plus 19 bps of taker on the OKX entry notional, including for alts. The config also stores alt_slip_buffer_bps 16, which is the extra width inside the 40 bps entry gate (19 + 16 + 5) and is not what the simulator deducts. Wider-slip rows charge 16, 24, and 32 instead of 8. None of those rows uses a maker fee, and none lowers the 8 bps floor."
+  },
+  "overlap": {
+    "NEAR": {
+      "90": {
+        "matched_hourly_bars": 2160,
+        "gaps": 0,
+        "span_hours_last_minus_first": 2159.0,
+        "coverage_overlap_hours_field": 2159.0,
+        "okx_candles": 2160,
+        "hl_candles": 2161
+      },
+      "180": {
+        "matched_hourly_bars": 4320,
+        "gaps": 0,
+        "span_hours_last_minus_first": 4319.0,
+        "coverage_overlap_hours_field": 4319.0,
+        "okx_candles": 4320,
+        "hl_candles": 4321
+      }
+    },
+    "OP": {
+      "90": {
+        "matched_hourly_bars": 2160,
+        "gaps": 0,
+        "span_hours_last_minus_first": 2159.0,
+        "coverage_overlap_hours_field": 2159.0,
+        "okx_candles": 2160,
+        "hl_candles": 2161
+      },
+      "180": {
+        "matched_hourly_bars": 4320,
+        "gaps": 0,
+        "span_hours_last_minus_first": 4319.0,
+        "coverage_overlap_hours_field": 4319.0,
+        "okx_candles": 4320,
+        "hl_candles": 4321
+      }
+    },
+    "AAVE": {
+      "90": {
+        "matched_hourly_bars": 2160,
+        "gaps": 0,
+        "span_hours_last_minus_first": 2159.0,
+        "coverage_overlap_hours_field": 2159.0,
+        "okx_candles": 2160,
+        "hl_candles": 2161
+      },
+      "180": {
+        "matched_hourly_bars": 4320,
+        "gaps": 0,
+        "span_hours_last_minus_first": 4319.0,
+        "coverage_overlap_hours_field": 4319.0,
+        "okx_candles": 4320,
+        "hl_candles": 4321
+      }
+    },
+    "DOGE": {
+      "90": {
+        "matched_hourly_bars": 2160,
+        "gaps": 0,
+        "span_hours_last_minus_first": 2159.0,
+        "coverage_overlap_hours_field": 2159.0,
+        "okx_candles": 2160,
+        "hl_candles": 2161
+      },
+      "180": {
+        "matched_hourly_bars": 4320,
+        "gaps": 0,
+        "span_hours_last_minus_first": 4319.0,
+        "coverage_overlap_hours_field": 4319.0,
+        "okx_candles": 4320,
+        "hl_candles": 4321
+      }
+    }
+  },
+  "data_gap": {
+    "cache_checked": "backtest/data/near_180d.json",
+    "pack_keys": [
+      "coin",
+      "coverage",
+      "days",
+      "end_ms",
+      "fetched",
+      "hl_candles",
+      "hl_funding",
+      "okx_candles",
+      "okx_funding",
+      "okx_inst_id",
+      "requested_days",
+      "sources",
+      "start_ms",
+      "window_bjt"
+    ],
+    "okx_row_width": 9,
+    "okx_fields_in_order": [
+      "ts",
+      "open",
+      "high",
+      "low",
+      "close",
+      "vol",
+      "volCcy",
+      "volCcyQuote",
+      "confirm"
+    ],
+    "hl_fields": [
+      "T",
+      "c",
+      "h",
+      "i",
+      "l",
+      "n",
+      "o",
+      "s",
+      "t",
+      "v"
+    ],
+    "bid_ask_or_l2_present": false,
+    "sources": {
+      "okx_candles": "https://www.okx.com/api/v5/market/history-candles",
+      "okx_funding": "https://www.okx.com/api/v5/public/funding-rate-history",
+      "hl_candles": "POST https://api.hyperliquid.xyz/info {type:candleSnapshot}",
+      "hl_funding": "POST https://api.hyperliquid.xyz/info {type:fundingHistory}"
+    },
+    "gap": "The cached public files are hourly OHLC candles plus funding history. OKX rows are ts, open, high, low, close, volume fields, and confirm. HL rows are t, T, s, i, o, c, h, l, v, n. There is no bid, ask, trade print, or L2 book. High and low are each venue's own hour range. They are not a simultaneous cross-venue spread, so they are not used as a fill. A flat extra charge of N bps on the OKX entry notional is the same dollar amount as raising the reserved slip buffer by N bps. That charge is the cost stress in the slip table. It is not a reconstructed book."
+  },
+  "trades": [
+    {
+      "coin": "NEAR",
+      "direction": "losh",
+      "reason": "stop_adverse",
+      "windows": [
+        "180d"
+      ],
+      "in_90d": false,
+      "entry_ms": 1787346000000,
+      "exit_ms": 1787353200000,
+      "entry_bjt": "2026-08-22 05:00",
+      "exit_bjt": "2026-08-22 07:00",
+      "hold_hours": 2.0,
+      "entry_close_spread_bps": -48.30304,
+      "exit_close_spread_bps": -17.79586,
+      "entry_open_spread_bps": -14.57271,
+      "exit_open_spread_bps": -27.18075,
+      "entry_open_past_threshold": false,
+      "exit_open_spread_bps_exact": -27.180752000805718,
+      "published_report_net": 7.0849303118354,
+      "published_funding_minus_replay": 0.0,
+      "slip": {
+        "8": {
+          "size": 5084.53031651,
+          "price_pnl": 30.5072,
+          "funding": 3.5125,
+          "fee": 26.9348,
+          "net": 7.0849,
+          "positive": true
+        },
+        "16": {
+          "size": 5084.53031651,
+          "price_pnl": 30.5072,
+          "funding": 3.5125,
+          "fee": 34.9155,
+          "net": -0.8957,
+          "positive": false
+        },
+        "24": {
+          "size": 5084.53031651,
+          "price_pnl": 30.5072,
+          "funding": 3.5125,
+          "fee": 42.8961,
+          "net": -8.8764,
+          "positive": false
+        },
+        "32": {
+          "size": 5084.53031651,
+          "price_pnl": 30.5072,
+          "funding": 3.5125,
+          "fee": 50.8768,
+          "net": -16.8571,
+          "positive": false
+        }
+      },
+      "entry_bar_range_bps": {
+        "okx": 275.23,
+        "hl": 300.28
+      },
+      "exit_bar_range_bps": {
+        "okx": 178.12,
+        "hl": 178.82
+      },
+      "entry_open_to_close_bps": {
+        "okx": 218.75,
+        "hl": 253.28
+      },
+      "exit_open_to_close_bps": {
+        "okx": -95.77,
+        "hl": -105.06
+      },
+      "next_open_spread_bps": -50.8647,
+      "next_open_past_threshold": true,
+      "boundary_gap_bps": {
+        "okx": -5.097,
+        "hl": -2.536
+      },
+      "signal_open_entry_slip8": {
+        "size": 5204.53835745,
+        "price_pnl": -3.6432,
+        "funding": 3.5954,
+        "fee": 26.9803,
+        "net": -27.0281,
+        "positive": false
+      },
+      "next_open_entry_exit_stop_close": {
+        "8": {
+          "size": 5086.46998983,
+          "price_pnl": 33.0621,
+          "funding": 5.502,
+          "fee": 26.9313,
+          "net": 11.6327,
+          "positive": true
+        },
+        "16": {
+          "size": 5086.46998983,
+          "price_pnl": 33.0621,
+          "funding": 5.502,
+          "fee": 34.911,
+          "net": 3.6531,
+          "positive": true
+        }
+      },
+      "next_open_entry_exit_following_open": {
+        "8": {
+          "size": 5086.46998983,
+          "price_pnl": 33.0621,
+          "funding": 5.502,
+          "fee": 26.9313,
+          "net": 11.6327,
+          "positive": true
+        },
+        "16": {
+          "size": 5086.46998983,
+          "price_pnl": 33.0621,
+          "funding": 5.502,
+          "fee": 34.911,
+          "net": 3.6531,
+          "positive": true
+        }
+      },
+      "same_bar_open_to_close_round_trip": false,
+      "path": [
+        {
+          "bjt": "2026-08-22 04:00",
+          "open_spread_bps": -14.95407,
+          "close_spread_bps": -12.49219
+        },
+        {
+          "bjt": "2026-08-22 05:00",
+          "open_spread_bps": -14.57271,
+          "close_spread_bps": -48.30304
+        },
+        {
+          "bjt": "2026-08-22 06:00",
+          "open_spread_bps": -50.8647,
+          "close_spread_bps": -28.68863
+        },
+        {
+          "bjt": "2026-08-22 07:00",
+          "open_spread_bps": -27.18075,
+          "close_spread_bps": -17.79586
+        },
+        {
+          "bjt": "2026-08-22 08:00",
+          "open_spread_bps": -17.79586,
+          "close_spread_bps": -25.59534
+        },
+        {
+          "bjt": "2026-08-22 09:00",
+          "open_spread_bps": -25.59534,
+          "close_spread_bps": -23.85212
+        }
+      ]
+    },
+    {
+      "coin": "NEAR",
+      "direction": "losh",
+      "reason": "stop_adverse",
+      "windows": [
+        "90d",
+        "180d"
+      ],
+      "in_90d": true,
+      "entry_ms": 1791169200000,
+      "exit_ms": 1791172800000,
+      "entry_bjt": "2026-10-05 11:00",
+      "exit_bjt": "2026-10-05 12:00",
+      "hold_hours": 1.0,
+      "entry_close_spread_bps": -53.99724,
+      "exit_close_spread_bps": -4.31739,
+      "entry_open_spread_bps": -10.74038,
+      "exit_open_spread_bps": -51.73604,
+      "entry_open_past_threshold": false,
+      "exit_open_spread_bps_exact": -51.73604312023835,
+      "published_report_net": 23.006932288348935,
+      "published_funding_minus_replay": 0.0,
+      "slip": {
+        "8": {
+          "size": 2060.96329424,
+          "price_pnl": 49.6692,
+          "funding": 0.2648,
+          "fee": 26.9271,
+          "net": 23.0069,
+          "positive": true
+        },
+        "16": {
+          "size": 2060.96329424,
+          "price_pnl": 49.6692,
+          "funding": 0.2648,
+          "fee": 34.9055,
+          "net": 15.0285,
+          "positive": true
+        },
+        "24": {
+          "size": 2060.96329424,
+          "price_pnl": 49.6692,
+          "funding": 0.2648,
+          "fee": 42.8839,
+          "net": 7.0501,
+          "positive": true
+        },
+        "32": {
+          "size": 2060.96329424,
+          "price_pnl": 49.6692,
+          "funding": 0.2648,
+          "fee": 50.8623,
+          "net": -0.9283,
+          "positive": false
+        }
+      },
+      "entry_bar_range_bps": {
+        "okx": 305.85,
+        "hl": 230.82
+      },
+      "exit_bar_range_bps": {
+        "okx": 152.17,
+        "hl": 151.49
+      },
+      "entry_open_to_close_bps": {
+        "okx": -188.56,
+        "hl": -146.03
+      },
+      "exit_open_to_close_bps": {
+        "okx": 49.6,
+        "hl": 2.06
+      },
+      "next_open_spread_bps": -51.73604,
+      "next_open_past_threshold": true,
+      "boundary_gap_bps": {
+        "okx": 0.0,
+        "hl": -2.261
+      },
+      "signal_open_entry_slip8": {
+        "size": 2026.4861743,
+        "price_pnl": 6.4848,
+        "funding": 0.2604,
+        "fee": 26.9855,
+        "net": -20.2404,
+        "positive": false
+      },
+      "next_open_entry_exit_stop_close": {
+        "8": {
+          "size": 2061.19693706,
+          "price_pnl": 47.4075,
+          "funding": 0.1253,
+          "fee": 26.9302,
+          "net": 20.6027,
+          "positive": true
+        },
+        "16": {
+          "size": 2061.19693706,
+          "price_pnl": 47.4075,
+          "funding": 0.1253,
+          "fee": 34.9095,
+          "net": 12.6234,
+          "positive": true
+        }
+      },
+      "next_open_entry_exit_following_open": {
+        "8": {
+          "size": 2061.19693706,
+          "price_pnl": 47.4075,
+          "funding": 0.1253,
+          "fee": 26.9302,
+          "net": 20.6027,
+          "positive": true
+        },
+        "16": {
+          "size": 2061.19693706,
+          "price_pnl": 47.4075,
+          "funding": 0.1253,
+          "fee": 34.9095,
+          "net": 12.6234,
+          "positive": true
+        }
+      },
+      "same_bar_open_to_close_round_trip": true,
+      "path": [
+        {
+          "bjt": "2026-10-05 10:00",
+          "open_spread_bps": -12.32286,
+          "close_spread_bps": -14.78736
+        },
+        {
+          "bjt": "2026-10-05 11:00",
+          "open_spread_bps": -10.74038,
+          "close_spread_bps": -53.99724
+        },
+        {
+          "bjt": "2026-10-05 12:00",
+          "open_spread_bps": -51.73604,
+          "close_spread_bps": -4.31739
+        },
+        {
+          "bjt": "2026-10-05 13:00",
+          "open_spread_bps": -4.31739,
+          "close_spread_bps": -16.75242
+        },
+        {
+          "bjt": "2026-10-05 14:00",
+          "open_spread_bps": -14.56316,
+          "close_spread_bps": -15.41228
+        }
+      ]
+    },
+    {
+      "coin": "OP",
+      "direction": "losh",
+      "reason": "stop_adverse",
+      "windows": [
+        "90d",
+        "180d"
+      ],
+      "in_90d": true,
+      "entry_ms": 1790172000000,
+      "exit_ms": 1790175600000,
+      "entry_bjt": "2026-09-23 22:00",
+      "exit_bjt": "2026-09-23 23:00",
+      "hold_hours": 1.0,
+      "entry_close_spread_bps": -44.33186,
+      "exit_close_spread_bps": -8.13736,
+      "entry_open_spread_bps": -16.49918,
+      "exit_open_spread_bps": 7.14201,
+      "entry_open_past_threshold": false,
+      "exit_open_spread_bps_exact": 7.142006903940543,
+      "published_report_net": 9.596956143127628,
+      "published_funding_minus_replay": 0.0,
+      "slip": {
+        "8": {
+          "size": 79164.02786574,
+          "price_pnl": 36.4155,
+          "funding": 0.1217,
+          "fee": 26.9402,
+          "net": 9.597,
+          "positive": true
+        },
+        "16": {
+          "size": 79164.02786574,
+          "price_pnl": 36.4155,
+          "funding": 0.1217,
+          "fee": 34.9224,
+          "net": 1.6147,
+          "positive": true
+        },
+        "24": {
+          "size": 79164.02786574,
+          "price_pnl": 36.4155,
+          "funding": 0.1217,
+          "fee": 42.9047,
+          "net": -6.3676,
+          "positive": false
+        },
+        "32": {
+          "size": 79164.02786574,
+          "price_pnl": 36.4155,
+          "funding": 0.1217,
+          "fee": 50.887,
+          "net": -14.3498,
+          "positive": false
+        }
+      },
+      "entry_bar_range_bps": {
+        "okx": 825.93,
+        "hl": 736.18
+      },
+      "exit_bar_range_bps": {
+        "okx": 367.14,
+        "hl": 349.76
+      },
+      "entry_open_to_close_bps": {
+        "okx": -539.67,
+        "hl": -513.3
+      },
+      "exit_open_to_close_bps": {
+        "okx": -255.43,
+        "hl": -240.53
+      },
+      "next_open_spread_bps": 7.14201,
+      "next_open_past_threshold": false,
+      "boundary_gap_bps": {
+        "okx": 1.587,
+        "hl": -49.763
+      },
+      "signal_open_entry_slip8": {
+        "size": 74996.25018749,
+        "price_pnl": 8.9996,
+        "funding": 0.1153,
+        "fee": 26.9777,
+        "net": -17.8629,
+        "positive": false
+      },
+      "next_open_entry_exit_stop_close": {
+        "8": {
+          "size": 79355.632266,
+          "price_pnl": -15.0776,
+          "funding": -0.8693,
+          "fee": 27.0096,
+          "net": -42.9565,
+          "positive": false
+        },
+        "16": {
+          "size": 79355.632266,
+          "price_pnl": -15.0776,
+          "funding": -0.8693,
+          "fee": 35.0125,
+          "net": -50.9594,
+          "positive": false
+        }
+      },
+      "next_open_entry_exit_following_open": {
+        "8": {
+          "size": 79355.632266,
+          "price_pnl": -23.0131,
+          "funding": -0.8693,
+          "fee": 27.0096,
+          "net": -50.8921,
+          "positive": false
+        },
+        "16": {
+          "size": 79355.632266,
+          "price_pnl": -23.0131,
+          "funding": -0.8693,
+          "fee": 35.0125,
+          "net": -58.8949,
+          "positive": false
+        }
+      },
+      "same_bar_open_to_close_round_trip": true,
+      "path": [
+        {
+          "bjt": "2026-09-23 21:00",
+          "open_spread_bps": -2.9656,
+          "close_spread_bps": -5.25269
+        },
+        {
+          "bjt": "2026-09-23 22:00",
+          "open_spread_bps": -16.49918,
+          "close_spread_bps": -44.33186
+        },
+        {
+          "bjt": "2026-09-23 23:00",
+          "open_spread_bps": 7.14201,
+          "close_spread_bps": -8.13736
+        },
+        {
+          "bjt": "2026-09-24 00:00",
+          "open_spread_bps": -16.26942,
+          "close_spread_bps": -15.99872
+        },
+        {
+          "bjt": "2026-09-24 01:00",
+          "open_spread_bps": -8.0032,
+          "close_spread_bps": -16.7551
+        }
+      ]
+    },
+    {
+      "coin": "AAVE",
+      "direction": "losh",
+      "reason": "stop_adverse",
+      "windows": [
+        "180d"
+      ],
+      "in_90d": false,
+      "entry_ms": 1787342400000,
+      "exit_ms": 1787349600000,
+      "entry_bjt": "2026-08-22 04:00",
+      "exit_bjt": "2026-08-22 06:00",
+      "hold_hours": 2.0,
+      "entry_close_spread_bps": -49.65753,
+      "exit_close_spread_bps": -23.17497,
+      "entry_open_spread_bps": -15.44402,
+      "exit_open_spread_bps": -38.54197,
+      "entry_open_past_threshold": false,
+      "exit_open_spread_bps_exact": -38.541965640248726,
+      "published_report_net": 0.062428930994158804,
+      "published_funding_minus_replay": 0.0,
+      "slip": {
+        "8": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 1.3105,
+          "fee": 26.933,
+          "net": 0.0624,
+          "positive": true
+        },
+        "16": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 1.3105,
+          "fee": 34.9131,
+          "net": -7.9177,
+          "positive": false
+        },
+        "24": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 1.3105,
+          "fee": 42.8932,
+          "net": -15.8978,
+          "positive": false
+        },
+        "32": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 1.3105,
+          "fee": 50.8734,
+          "net": -23.878,
+          "positive": false
+        }
+      },
+      "entry_bar_range_bps": {
+        "okx": 608.53,
+        "hl": 636.26
+      },
+      "exit_bar_range_bps": {
+        "okx": 226.22,
+        "hl": 254.63
+      },
+      "entry_open_to_close_bps": {
+        "okx": 592.78,
+        "hl": 629.08
+      },
+      "exit_open_to_close_bps": {
+        "okx": -84.63,
+        "hl": -99.85
+      },
+      "next_open_spread_bps": -49.65753,
+      "next_open_past_threshold": true,
+      "boundary_gap_bps": {
+        "okx": 0.0,
+        "hl": 0.0
+      },
+      "signal_open_entry_slip8": {
+        "size": 90.84714967,
+        "price_pnl": -9.9932,
+        "funding": 1.3905,
+        "fee": 26.9792,
+        "net": -35.5818,
+        "positive": false
+      },
+      "next_open_entry_exit_stop_close": {
+        "8": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 5.6249,
+          "fee": 26.933,
+          "net": 4.3769,
+          "positive": true
+        },
+        "16": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 5.6249,
+          "fee": 34.9131,
+          "net": -3.6033,
+          "positive": false
+        }
+      },
+      "next_open_entry_exit_following_open": {
+        "8": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 5.6249,
+          "fee": 26.933,
+          "net": 4.3769,
+          "positive": true
+        },
+        "16": {
+          "size": 85.61643836,
+          "price_pnl": 25.6849,
+          "funding": 5.6249,
+          "fee": 34.9131,
+          "net": -3.6033,
+          "positive": false
+        }
+      },
+      "same_bar_open_to_close_round_trip": false,
+      "path": [
+        {
+          "bjt": "2026-08-22 03:00",
+          "open_spread_bps": -13.6668,
+          "close_spread_bps": -14.5362
+        },
+        {
+          "bjt": "2026-08-22 04:00",
+          "open_spread_bps": -15.44402,
+          "close_spread_bps": -49.65753
+        },
+        {
+          "bjt": "2026-08-22 05:00",
+          "open_spread_bps": -49.65753,
+          "close_spread_bps": -41.81527
+        },
+        {
+          "bjt": "2026-08-22 06:00",
+          "open_spread_bps": -38.54197,
+          "close_spread_bps": -23.17497
+        },
+        {
+          "bjt": "2026-08-22 07:00",
+          "open_spread_bps": -23.17497,
+          "close_spread_bps": -19.53125
+        },
+        {
+          "bjt": "2026-08-22 08:00",
+          "open_spread_bps": -21.15541,
+          "close_spread_bps": -17.70624
+        }
+      ]
+    },
+    {
+      "coin": "DOGE",
+      "direction": "losh",
+      "reason": "stop_adverse",
+      "windows": [
+        "180d"
+      ],
+      "in_90d": false,
+      "entry_ms": 1787346000000,
+      "exit_ms": 1787349600000,
+      "entry_bjt": "2026-08-22 05:00",
+      "exit_bjt": "2026-08-22 06:00",
+      "hold_hours": 1.0,
+      "entry_close_spread_bps": -66.0769,
+      "exit_close_spread_bps": -21.32841,
+      "entry_open_spread_bps": -23.32975,
+      "exit_open_spread_bps": -65.31863,
+      "entry_open_past_threshold": false,
+      "exit_open_spread_bps_exact": -65.31863211263979,
+      "published_report_net": 18.481855839264124,
+      "published_funding_minus_replay": 0.0,
+      "slip": {
+        "8": {
+          "size": 108679.11404786,
+          "price_pnl": 44.2324,
+          "funding": 1.1603,
+          "fee": 26.9108,
+          "net": 18.4819,
+          "positive": true
+        },
+        "16": {
+          "size": 108679.11404786,
+          "price_pnl": 44.2324,
+          "funding": 1.1603,
+          "fee": 34.8844,
+          "net": 10.5083,
+          "positive": true
+        },
+        "24": {
+          "size": 108679.11404786,
+          "price_pnl": 44.2324,
+          "funding": 1.1603,
+          "fee": 42.8579,
+          "net": 2.5347,
+          "positive": true
+        },
+        "32": {
+          "size": 108679.11404786,
+          "price_pnl": 44.2324,
+          "funding": 1.1603,
+          "fee": 50.8315,
+          "net": -5.4389,
+          "positive": false
+        }
+      },
+      "entry_bar_range_bps": {
+        "okx": 527.75,
+        "hl": 573.02
+      },
+      "exit_bar_range_bps": {
+        "okx": 362.23,
+        "hl": 329.02
+      },
+      "entry_open_to_close_bps": {
+        "okx": 500.34,
+        "hl": 545.33
+      },
+      "exit_open_to_close_bps": {
+        "okx": 264.97,
+        "hl": 219.91
+      },
+      "next_open_spread_bps": -65.31863,
+      "next_open_past_threshold": true,
+      "boundary_gap_bps": {
+        "okx": 0.0,
+        "hl": -0.758
+      },
+      "signal_open_entry_slip8": {
+        "size": 114361.51963587,
+        "price_pnl": 0.3431,
+        "funding": 1.2209,
+        "fee": 26.9685,
+        "net": -25.4045,
+        "positive": false
+      },
+      "next_open_entry_exit_stop_close": {
+        "8": {
+          "size": 108683.24810755,
+          "price_pnl": 43.4733,
+          "funding": 3.8912,
+          "fee": 26.9118,
+          "net": 20.4527,
+          "positive": true
+        },
+        "16": {
+          "size": 108683.24810755,
+          "price_pnl": 43.4733,
+          "funding": 3.8912,
+          "fee": 34.8857,
+          "net": 12.4788,
+          "positive": true
+        }
+      },
+      "next_open_entry_exit_following_open": {
+        "8": {
+          "size": 108683.24810755,
+          "price_pnl": 44.5601,
+          "funding": 3.8912,
+          "fee": 26.9118,
+          "net": 21.5395,
+          "positive": true
+        },
+        "16": {
+          "size": 108683.24810755,
+          "price_pnl": 44.5601,
+          "funding": 3.8912,
+          "fee": 34.8857,
+          "net": 13.5656,
+          "positive": true
+        }
+      },
+      "same_bar_open_to_close_round_trip": true,
+      "path": [
+        {
+          "bjt": "2026-08-22 04:00",
+          "open_spread_bps": -16.4764,
+          "close_spread_bps": -26.41343
+        },
+        {
+          "bjt": "2026-08-22 05:00",
+          "open_spread_bps": -23.32975,
+          "close_spread_bps": -66.0769
+        },
+        {
+          "bjt": "2026-08-22 06:00",
+          "open_spread_bps": -65.31863,
+          "close_spread_bps": -21.32841
+        },
+        {
+          "bjt": "2026-08-22 07:00",
+          "open_spread_bps": -20.26837,
+          "close_spread_bps": -10.69881
+        },
+        {
+          "bjt": "2026-08-22 08:00",
+          "open_spread_bps": -9.60657,
+          "close_spread_bps": -19.37963
+        }
+      ]
+    }
+  ],
+  "replay_audit": {
+    "NEAR": {
+      "report_180_trades": 2,
+      "report_90_trades": 1,
+      "replay_180": 2,
+      "replay_90": 1,
+      "report_180_nets": [
+        7.0849,
+        23.0069
+      ],
+      "report_90_nets": [
+        23.0069
+      ]
+    },
+    "OP": {
+      "report_180_trades": 1,
+      "report_90_trades": 1,
+      "replay_180": 1,
+      "replay_90": 1,
+      "report_180_nets": [
+        9.597
+      ],
+      "report_90_nets": [
+        9.597
+      ]
+    },
+    "AAVE": {
+      "report_180_trades": 1,
+      "report_90_trades": 0,
+      "replay_180": 1,
+      "replay_90": 0,
+      "report_180_nets": [
+        0.0624
+      ],
+      "report_90_nets": []
+    },
+    "DOGE": {
+      "report_180_trades": 1,
+      "report_90_trades": 0,
+      "replay_180": 1,
+      "replay_90": 0,
+      "report_180_nets": [
+        18.4819
+      ],
+      "report_90_nets": []
+    }
+  },
+  "major_spreads_on_trade_hours": [
+    {
+      "coin": "BTC",
+      "bjt": "2026-08-22 04:00",
+      "close_spread_bps": -2.59355,
+      "open_spread_bps": -2.5971
+    },
+    {
+      "coin": "BTC",
+      "bjt": "2026-08-22 05:00",
+      "close_spread_bps": -7.15669,
+      "open_spread_bps": -2.46453
+    },
+    {
+      "coin": "BTC",
+      "bjt": "2026-08-22 06:00",
+      "close_spread_bps": -4.47319,
+      "open_spread_bps": -7.28399
+    },
+    {
+      "coin": "BTC",
+      "bjt": "2026-08-22 07:00",
+      "close_spread_bps": -8.3599,
+      "open_spread_bps": -5.4797
+    },
+    {
+      "coin": "BTC",
+      "bjt": "2026-09-23 22:00",
+      "close_spread_bps": -4.18785,
+      "open_spread_bps": -9.53334
+    },
+    {
+      "coin": "BTC",
+      "bjt": "2026-09-23 23:00",
+      "close_spread_bps": -4.65646,
+      "open_spread_bps": -4.18785
+    },
+    {
+      "coin": "BTC",
+      "bjt": "2026-10-05 11:00",
+      "close_spread_bps": -2.12672,
+      "open_spread_bps": -2.89046
+    },
+    {
+      "coin": "BTC",
+      "bjt": "2026-10-05 12:00",
+      "close_spread_bps": -2.678,
+      "open_spread_bps": -2.12672
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-08-22 04:00",
+      "close_spread_bps": -7.41501,
+      "open_spread_bps": -5.47028
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-08-22 05:00",
+      "close_spread_bps": -10.93559,
+      "open_spread_bps": -6.9645
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-08-22 06:00",
+      "close_spread_bps": -3.60761,
+      "open_spread_bps": -10.93559
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-08-22 07:00",
+      "close_spread_bps": -9.53478,
+      "open_spread_bps": -7.53087
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-09-23 22:00",
+      "close_spread_bps": -8.6692,
+      "open_spread_bps": -9.31471
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-09-23 23:00",
+      "close_spread_bps": -6.73995,
+      "open_spread_bps": -9.08009
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-10-05 11:00",
+      "close_spread_bps": -3.68256,
+      "open_spread_bps": -2.34408
+    },
+    {
+      "coin": "ETH",
+      "bjt": "2026-10-05 12:00",
+      "close_spread_bps": -4.36728,
+      "open_spread_bps": -3.27754
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-08-22 04:00",
+      "close_spread_bps": -6.63978,
+      "open_spread_bps": -9.78189
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-08-22 05:00",
+      "close_spread_bps": -10.98532,
+      "open_spread_bps": -5.87742
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-08-22 06:00",
+      "close_spread_bps": -9.11664,
+      "open_spread_bps": -10.23803
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-08-22 07:00",
+      "close_spread_bps": -11.9459,
+      "open_spread_bps": -9.22162
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-09-23 22:00",
+      "close_spread_bps": -10.42481,
+      "open_spread_bps": -7.70713
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-09-23 23:00",
+      "close_spread_bps": -8.78426,
+      "open_spread_bps": -10.42481
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-10-05 11:00",
+      "close_spread_bps": -0.83081,
+      "open_spread_bps": 0.0
+    },
+    {
+      "coin": "SOL",
+      "bjt": "2026-10-05 12:00",
+      "close_spread_bps": -0.83019,
+      "open_spread_bps": -0.83081
+    }
+  ],
+  "close_extreme_census_180d": [
+    {
+      "coin": "AAVE",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 2,
+      "close_abs_ge_40": 2,
+      "close_le_neg_40": 2,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 1,
+      "same_bar_open_and_close_past_40_same_sign": 1,
+      "close_min": -49.65753,
+      "close_max": 15.87874
+    },
+    {
+      "coin": "ADA",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -29.84047,
+      "close_max": 18.32454
+    },
+    {
+      "coin": "ARB",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 4,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 1,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -37.14362,
+      "close_max": 18.92983
+    },
+    {
+      "coin": "AVAX",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -25.72233,
+      "close_max": 16.02914
+    },
+    {
+      "coin": "BCH",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 5,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 2,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -36.29764,
+      "close_max": 29.08245
+    },
+    {
+      "coin": "BNB",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -20.30796,
+      "close_max": 13.49266
+    },
+    {
+      "coin": "BTC",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -15.63554,
+      "close_max": 10.73854
+    },
+    {
+      "coin": "DOGE",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 1,
+      "close_abs_ge_40": 1,
+      "close_le_neg_40": 1,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 1,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -66.0769,
+      "close_max": 17.00875
+    },
+    {
+      "coin": "DOT",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 4,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 1,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -38.00311,
+      "close_max": 33.69442
+    },
+    {
+      "coin": "ETH",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -23.21371,
+      "close_max": 15.15843
+    },
+    {
+      "coin": "HYPE",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -18.77698,
+      "close_max": 20.58506
+    },
+    {
+      "coin": "LINK",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -31.87251,
+      "close_max": 14.82486
+    },
+    {
+      "coin": "LTC",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -25.94248,
+      "close_max": 14.30232
+    },
+    {
+      "coin": "NEAR",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 3,
+      "close_abs_ge_40": 2,
+      "close_le_neg_40": 2,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 2,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -53.99724,
+      "close_max": 24.49038
+    },
+    {
+      "coin": "OP",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 6,
+      "close_abs_ge_40": 1,
+      "close_le_neg_40": 1,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 6,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -44.33186,
+      "close_max": 38.8093
+    },
+    {
+      "coin": "SOL",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -18.24071,
+      "close_max": 13.61892
+    },
+    {
+      "coin": "SUI",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 1,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -32.63203,
+      "close_max": 17.71382
+    },
+    {
+      "coin": "XRP",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "close_abs_ge_32": 0,
+      "close_abs_ge_40": 0,
+      "close_le_neg_40": 0,
+      "close_ge_pos_40": 0,
+      "open_abs_ge_40": 0,
+      "same_bar_open_and_close_past_40_same_sign": 0,
+      "close_min": -22.83928,
+      "close_max": 13.23517
+    }
+  ],
+  "confirmation": [
+    {
+      "coin": "BTC",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "AAVE",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "ADA",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "ARB",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "AVAX",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "BCH",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "BNB",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "DOGE",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "DOT",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "ETH",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "HYPE",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "LINK",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "LTC",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "NEAR",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "OP",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "SOL",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "SUI",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "XRP",
+      "days": 90,
+      "matched_hourly_bars": 2160,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "BTC",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "AAVE",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 1,
+      "entered": true,
+      "end_equity": 10000.6444,
+      "pnl": 0.6444,
+      "max_drawdown_pct": 0.2694,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": -26.9435,
+      "funding": 5.4504,
+      "price_pnl": 22.1375,
+      "signed_trades": [
+        {
+          "opened_ms": 1787346000000,
+          "closed_ms": 1787353200000,
+          "reason": "confirmed_hl_okx_basis:stop_adverse",
+          "pnl": 0.6444,
+          "price_pnl": 22.1375,
+          "fees": -26.9435,
+          "funding": 5.4504,
+          "net_if_slip_16": -7.3389,
+          "price_clears_fee": false
+        }
+      ],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "ADA",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "ARB",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "AVAX",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "BCH",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "BNB",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "DOGE",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "DOT",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "ETH",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "HYPE",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "LINK",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "LTC",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "NEAR",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "OP",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "SOL",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "SUI",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    },
+    {
+      "coin": "XRP",
+      "days": 180,
+      "matched_hourly_bars": 4320,
+      "trades": 0,
+      "entered": false,
+      "end_equity": 10000.0,
+      "pnl": 0.0,
+      "max_drawdown_pct": 0.0,
+      "soft_circuit": false,
+      "hard_circuit": false,
+      "fees": 0.0,
+      "funding": 0.0,
+      "price_pnl": 0.0,
+      "signed_trades": [],
+      "hurdle_bps": 27.0,
+      "supports_30pct_annualized": false
+    }
+  ],
+  "locked_btc_blob": "3d5039d2f1756be144566344aa6a266811b3f6fa",
+  "verdict": "Every recorded alt basis trade entered on a negative close past 40 bps and exited stop_adverse one or two hourly closes later. Confirmation plugin: AAVE 180d trades 1 pnl 0.6444 dd 0.2694%. NEAR 2026-08-22 05:00 close -48.30304 bps, open -14.57271 bps, hold 2.0h, published net 7.0849, slip16 -0.8957, next-open net 11.6327 (slip16 3.6531), signal-open entry net -27.0281. NEAR 2026-10-05 11:00 close -53.99724 bps, open -10.74038 bps, hold 1.0h, published net 23.0069, slip16 15.0285, next-open net 20.6027 (slip16 12.6234), signal-open entry net -20.2404. OP 2026-09-23 22:00 close -44.33186 bps, open -16.49918 bps, hold 1.0h, published net 9.597, slip16 1.6147, next-open net -42.9565 (slip16 -50.9594), signal-open entry net -17.8629. AAVE 2026-08-22 04:00 close -49.65753 bps, open -15.44402 bps, hold 2.0h, published net 0.0624, slip16 -7.9177, next-open net 4.3769 (slip16 -3.6033), signal-open entry net -35.5818. DOGE 2026-08-22 05:00 close -66.0769 bps, open -23.32975 bps, hold 1.0h, published net 18.4819, slip16 10.5083, next-open net 20.4527 (slip16 12.4788), signal-open entry net -25.4045."
+}

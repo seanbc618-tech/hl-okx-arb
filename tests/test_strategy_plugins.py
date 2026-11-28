@@ -59,6 +59,7 @@ def test_registry_names_and_default_switch():
     assert cfg["strategy"] == "hl_okx_basis"
     names = [row["name"] for row in list_strategies()]
     assert names == [
+        "confirmed_hl_okx_basis",
         "cross_venue_basis",
         "cross_venue_funding",
         "funding_carry",

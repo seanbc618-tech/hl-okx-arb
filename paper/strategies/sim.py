@@ -628,7 +628,7 @@ def build_report(cfg: dict, strategy_name: str, pack: dict, host: BacktestHost, 
         start = end = 0
     full = ex_post_static(okx, hl, start, end)
     last7 = ex_post_static(okx, hl, end - 7 * 86_400_000, end)
-    roll24 = _rolling_best(okx, hl, 86_400_000) if strategy_name in ("funding_carry", "patient_funding_carry", "hl_okx_basis") else None
+    roll24 = _rolling_best(okx, hl, 86_400_000) if strategy_name in ("funding_carry", "patient_funding_carry", "hl_okx_basis", "confirmed_hl_okx_basis") else None
     directional = bool(getattr(host.strategy, "directional", False))
     entered = len(host.book.trades) > 0 or any(ev.get("type") == "open" for ev in host.book.events)
     fees = sum(t["fees"] for t in host.book.trades)
@@ -744,6 +744,14 @@ def _conclusion(name, stats, thr, hurdle, taker, max_known, full, last7, roll24,
             f"min {_fmt(stats['min'])} (OKX below HL), max {_fmt(stats['max'])} (OKX above HL). "
             f"{reach}{locked_note} "
             f"Trades {n_trades}. This sample does not support a 30% annualized claim."
+        )
+    if name == "confirmed_hl_okx_basis":
+        return (
+            f"{coin} confirmed_hl_okx_basis requires two consecutive hourly closes past the "
+            f"{thr:.0f} bps gate, same sign, before a candle entry. "
+            f"Stop, 24h/48h hold, and the 27 bps taker-plus-slip reserve are unchanged. "
+            f"Hourly closes are not books. Trades {n_trades}, PnL {_fmt(pnl, 4)}. "
+            "This is not a 30% annualized claim."
         )
     if name in ("funding_carry", "patient_funding_carry"):
         pace = float(last7.get("best_static_bps_per_day") or 0.0)

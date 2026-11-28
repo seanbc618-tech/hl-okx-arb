@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     ub = sub.add_parser("backtest-universe")
     sub.add_parser("backtest-venues")
     ub.add_argument("--days", type=int, default=30)
+    sub.add_parser("stress-alt-basis")
     args = p.parse_args(argv)
     if args.cmd == "list-strategies":
         return cmd_list_strategies()
@@ -148,6 +149,10 @@ def main(argv: list[str] | None = None) -> int:
         from paper.strategies.universe_run import run_universe
 
         return run_universe(cfg, days=getattr(args, "days", 30) or 30)
+    if args.cmd == "stress-alt-basis":
+        from paper.strategies.alt_basis_stress import main as stress_main
+
+        return stress_main()
     if args.cmd == "backtest-btc":
         if chosen:
             return cmd_backtest(cfg, days=args.days, refresh=False)
