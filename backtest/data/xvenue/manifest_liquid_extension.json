@@ -1,0 +1,672 @@
+{
+  "kind": "liquid_extension_hourly_close",
+  "executable_book": false,
+  "price_kind": "hourly_close",
+  "window_start_ms": 1793232000000,
+  "window_end_ms": 1795824000000,
+  "window_utc": [
+    "2026-10-29",
+    "2026-11-28"
+  ],
+  "fx": "reused backtest/data/xvenue/fx_usdtusd.json and fx_usdcusd.json; not rewritten",
+  "btc_eth_caches": "not rewritten",
+  "bybit": "Not downloaded. v5 market API is not called here. The public trade tape was not aggregated for these coins. No Bybit close and no Bybit funding was written. Missing funding is not zero.",
+  "binance": [
+    {
+      "venue": "binance",
+      "reason": "USD-M klines and the 2026-10 funding dump are on data.binance.vision, but fapi.binance.com returned HTTP 451 and https://www.binance.com/en/fee/futureFee was an AWS WAF challenge, so the taker schedule was not read. Binance was not backtested."
+    }
+  ],
+  "coins": [
+    "SOL",
+    "XRP",
+    "DOGE",
+    "LINK",
+    "LTC",
+    "ADA",
+    "DOT",
+    "AVAX",
+    "SUI",
+    "NEAR",
+    "BNB",
+    "ARB",
+    "OP",
+    "AAVE",
+    "HYPE"
+  ],
+  "wrote": [
+    {
+      "path": "backtest/data/xvenue/sol_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sol_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sol_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sol_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sol_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/xrp_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/xrp_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/xrp_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/xrp_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/xrp_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/doge_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/doge_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/doge_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/doge_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/doge_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sol_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/link_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/link_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/link_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/link_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/link_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/xrp_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ltc_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ltc_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ltc_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ltc_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ltc_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/doge_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ada_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ada_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ada_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ada_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/link_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ada_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/dot_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/dot_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/dot_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/dot_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/dot_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ltc_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/avax_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/avax_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/avax_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/avax_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/avax_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/ada_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sui_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sui_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sui_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sui_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sui_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/dot_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/near_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/near_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/near_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/near_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/near_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/avax_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/bnb_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/bnb_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/bnb_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/bnb_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/bnb_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/sui_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/arb_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/arb_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/arb_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/arb_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/arb_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/near_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/op_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/op_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/op_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/op_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/op_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/bnb_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/aave_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/aave_bitget.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/aave_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/aave_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/aave_gate.json",
+      "candles": 720,
+      "funding": 89,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/arb_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/hype_bitget.json",
+      "candles": 720,
+      "funding": 187,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/hype_okx.json",
+      "candles": 720,
+      "funding": 94,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/hype_hl.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/hype_kraken.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/hype_gate.json",
+      "candles": 720,
+      "funding": 177,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/op_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/aave_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    },
+    {
+      "path": "backtest/data/xvenue/hype_dydx.json",
+      "candles": 720,
+      "funding": 744,
+      "first_ts": 1793232000000,
+      "last_ts": 1795820400000
+    }
+  ],
+  "skipped_existing": [],
+  "errors": [],
+  "fetched_at": "2026-11-28T14:13:56Z"
+}

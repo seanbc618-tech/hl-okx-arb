@@ -14,6 +14,7 @@ use hl_okx_core::strategy::{list_strategies, resolve_strategy_name};
 use hl_okx_core::stress;
 use hl_okx_core::universe_run::run_universe;
 use hl_okx_core::venues::cross_sim::run_venue_shortlist;
+use hl_okx_core::venues::edge_report::run_edge_search;
 use hl_okx_core::venues::scan::run_scan;
 use std::path::PathBuf;
 
@@ -63,6 +64,12 @@ enum Cmd {
     },
     /// Cross-venue shortlist. Reads xvenue caches. Does not rewrite them.
     BacktestVenues {
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
+    /// SOL and other liquid coins: hourly-close shortlist plus one public book snapshot.
+    /// Does not rewrite locked caches or landed reports. Does not place orders.
+    EdgeSearch {
         #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
@@ -170,6 +177,16 @@ fn main() -> Result<()> {
         Cmd::BacktestVenues { reports_dir } => {
             let cfg = load_config(None)?;
             run_venue_shortlist(&cfg, true, reports_dir.as_deref())?
+        }
+        Cmd::EdgeSearch { reports_dir } => {
+            let cfg = load_config(None)?;
+            let doc = run_edge_search(&cfg, true, reports_dir.as_deref())?;
+            println!("{}", doc["verdict"].as_str().unwrap_or(""));
+            if let Some(wrote) = doc.get("wrote") {
+                println!("wrote {}", wrote["markdown"].as_str().unwrap_or(""));
+                println!("wrote {}", wrote["json"].as_str().unwrap_or(""));
+            }
+            0
         }
         Cmd::StressAltBasis { reports_dir } => {
             let cfg = load_config(None)?;
