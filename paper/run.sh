@@ -35,7 +35,7 @@ case "$cmd" in
     echo "Usage: paper/run.sh {test|accept|paper|backtest|backtest-universe|backtest-btc|list-strategies|rtt}"
     echo "  list-strategies"
     echo "  backtest --strategy hl_okx_basis --coin ETH"
-    echo "  backtest-universe"
+    echo "  backtest-universe --days 90"
     echo "  backtest --strategy funding_carry"
     echo "  backtest --strategy patient_funding_carry"
     echo "  paper --strategy NAME --duration-seconds N --interval-seconds S"

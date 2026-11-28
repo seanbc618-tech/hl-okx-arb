@@ -1,0 +1,116 @@
+{
+  "strategy": "overlap_carry_screen",
+  "coin": "HYPE",
+  "directional": false,
+  "not_live_trading": true,
+  "window": {
+    "start_ms": 1788083711385,
+    "end_ms": 1795859711385,
+    "days": 90,
+    "cache": "backtest/data/hype_90d.json",
+    "refreshed": false,
+    "window_bjt": {
+      "requested_start": "2026-08-30 17:55:11 北京时间 UTC+8",
+      "requested_end": "2026-11-28 17:55:11 北京时间 UTC+8",
+      "okx_first": "2026-08-30 18:00:00 北京时间 UTC+8",
+      "okx_last": "2026-11-28 17:00:00 北京时间 UTC+8",
+      "hl_first": "2026-08-30 17:00:00 北京时间 UTC+8",
+      "hl_last": "2026-11-28 17:00:00 北京时间 UTC+8"
+    }
+  },
+  "sample": {
+    "matched_hourly_bars": 2160,
+    "okx_funding_events": 270,
+    "hl_funding_events": 2160,
+    "okx_interval_hours": 8.0,
+    "okx_interval_source": "history_gap"
+  },
+  "costs": {
+    "taker_four_leg_bps": 19.0,
+    "slip_buffer_bps": 8.0,
+    "entry_hurdle_bps": 27.0,
+    "maker_not_used": true,
+    "basis_entry_threshold_bps": 40.0,
+    "note": "Hedge plugins reserve taker+slip at entry and do not assume maker. Directional plugins pay taker plus min slip on each candle fill. Hourly closes are not executable books."
+  },
+  "spread_stats_bps": {
+    "n": 2160,
+    "mean": 2.939130062048386,
+    "median": 3.0255268253395613,
+    "min": -18.776978794602098,
+    "max": 19.708382743474036,
+    "max_abs": 19.708382743474036,
+    "frac_abs_ge_10": 0.15555555555555556,
+    "frac_abs_ge_19": 0.000462962962962963,
+    "frac_abs_ge_32": 0.0,
+    "frac_abs_ge_40": 0.0
+  },
+  "known_next_settlement": {
+    "max_best_edge_bps": 1.5645707364739998,
+    "samples": 0,
+    "hl_hourly_times_8_used": false,
+    "scored": "next OKX settlement and next HL hour only"
+  },
+  "ex_post_funding": {
+    "full_sample": {
+      "okx_settlements": 270,
+      "hl_hours": 2160,
+      "okx_signed_bps": 129.276187815011,
+      "hl_signed_bps": 247.24687300000002,
+      "okx_abs_bps": 168.593501784845,
+      "hl_abs_bps": 286.467719,
+      "static_losh_bps": 117.97068518498901,
+      "static_lhso_bps": -117.97068518498901,
+      "best_static_bps": 117.97068518498901,
+      "best_static_direction": "losh",
+      "span_days": 89.95833320601852,
+      "best_static_bps_per_day": 1.3113925189656177,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "last_7d": {
+      "okx_settlements": 21,
+      "hl_hours": 168,
+      "okx_signed_bps": 7.376702814255,
+      "hl_signed_bps": 17.177616,
+      "okx_abs_bps": 9.727417986957,
+      "hl_abs_bps": 20.829192,
+      "static_losh_bps": 9.800913185745,
+      "static_lhso_bps": -9.800913185745,
+      "best_static_bps": 9.800913185745,
+      "best_static_direction": "losh",
+      "span_days": 7.0,
+      "best_static_bps_per_day": 1.4001304551064284,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "max_rolling_24h_best_static_bps": null
+  },
+  "performance": {
+    "end_equity": 10000.0,
+    "pnl": 0.0,
+    "pnl_pct_on_capital": 0.0,
+    "fees": 0,
+    "funding": 0,
+    "price_pnl": 0,
+    "max_drawdown_pct": 0.0,
+    "trades": 0,
+    "entered": false,
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": ""
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "patient_exempt_from_24h_48h": false
+  },
+  "conclusion": "HYPE screen only; no orders were emitted. Hourly mid mean 2.93913, median 3.02553, min -18.77698 (negative extreme only), max 19.70838 (positive extreme). Overlap spread gate stays 40 bps. Known next-settlement edge max 1.56457 bps versus the 27 bps hurdle. Trades 0. This is not a 30% annualized claim.",
+  "trades": [],
+  "supports_30pct_annualized": false
+}

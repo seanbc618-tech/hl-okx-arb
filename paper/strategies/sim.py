@@ -956,12 +956,17 @@ def run_backtest(cfg: dict, strategy_name: str | None = None, days: int = 30, re
     host = BacktestHost(cfg, name, coin)
     host.run(bars, okx, hl, interval_h, interval_source)
     report = build_report(cfg, name, pack, host, bars, okx, hl, interval_h, interval_source, coin)
-    if coin == "BTC":
+    if coin == "BTC" and days == 30:
         attach_refresh_comparison(cfg, name, report)
     if write:
         out_dir = Path(reports_dir) if reports_dir else Path(cfg["_repo_root"]) / "paper" / "reports"
         out_dir.mkdir(parents=True, exist_ok=True)
-        stem = f"backtest_{name}" if coin == "BTC" else f"backtest_{name}_{coin}"
+        if days == 30 and coin == "BTC":
+            stem = f"backtest_{name}"
+        elif days == 30:
+            stem = f"backtest_{name}_{coin}"
+        else:
+            stem = f"backtest_{name}_{coin}_{days}d"
         (out_dir / f"{stem}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
         (out_dir / f"{stem}.md").write_text(render_markdown(report), encoding="utf-8")
         report["_wrote"] = str(out_dir / f"{stem}.md")

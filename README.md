@@ -122,7 +122,9 @@ python -m paper.cli backtest --strategy hl_okx_basis --coin ETH
 python -m paper.cli backtest-universe
 ```
 
-`backtest-universe` 跑 BTC、ETH、SOL、XRP、DOGE、SUI 以及其它两边都有公共数据的线性永续（AAVE、ADA、ARB、AVAX、BCH、BNB、DOT、HYPE、LINK、LTC、NEAR、OP）。门槛没有放宽：主力 32 bps，其余 40 bps，资金费仍是下一笔结算对 27 bps。这批样本里跨所策略全部 0 笔。总表在 `paper/reports/MULTI_PAIR.md`。
+`backtest-universe` 跑 BTC、ETH、SOL、XRP、DOGE、SUI 以及其它两边都有公共数据的线性永续（AAVE、ADA、ARB、AVAX、BCH、BNB、DOT、HYPE、LINK、LTC、NEAR、OP）。门槛没有放宽：主力 32 bps，其余 40 bps，资金费仍是下一笔结算对 27 bps。30 日样本里跨所策略全部 0 笔。总表在 `paper/reports/MULTI_PAIR.md`。
+
+更长窗口是新文件 `backtest/data/<coin>_90d.json` 和 `<coin>_180d.json`，不覆盖任何 30 日缓存。90 日约 2026-08-30 18:00 至 2026-11-28 17:00 北京时间；180 日约 2026-06-01 18:00 至 2026-11-28 17:00。命令 `python -m paper.cli backtest-universe --days 90` 和 `--days 180`。总表是 `paper/reports/MULTI_PAIR_90D.md` 与 `MULTI_PAIR_180D.md`。资金费策略在这两段里仍是 0 笔。少数山寨的负向价差穿过了 40 bps，所以 basis 有个别平仓；正向极值仍低于 40 bps。这不是 30% 年化。
 
 `overlap_carry_screen` 只做筛选，不下单，价差旗标保持 40 bps。`okx_perp_vs_expiry` 用 `BTC-USDT-SWAP` 对 `BTC-USD_UM-261225` 的小时收盘，不是 HL 对冲，也不是反向 `BTC-USD` 交割。它在 32 bps 和 24h/48h 下有成交，结果是亏损并触发熔断，不能当成可成交优势。`grid` / `ma_trend` 仍是方向策略，不是套利。
 

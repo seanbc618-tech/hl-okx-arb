@@ -111,7 +111,8 @@ def main(argv: list[str] | None = None) -> int:
     nb.add_argument("--days", type=int, default=30)
     nb.add_argument("--coin", default="BTC", help="linear perp cache, e.g. ETH. Does not rewrite btc_30d.json")
     nb.add_argument("--refresh", action="store_true", help="re-download public BTC candles; default reuses the cache")
-    sub.add_parser("backtest-universe")
+    ub = sub.add_parser("backtest-universe")
+    ub.add_argument("--days", type=int, default=30)
     args = p.parse_args(argv)
     if args.cmd == "list-strategies":
         return cmd_list_strategies()
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "backtest-universe":
         from paper.strategies.universe_run import run_universe
 
-        return run_universe(cfg)
+        return run_universe(cfg, days=getattr(args, "days", 30) or 30)
     if args.cmd == "backtest-btc":
         if chosen:
             return cmd_backtest(cfg, days=args.days, refresh=False)

@@ -19,13 +19,13 @@ def cached_coins(cfg: dict) -> list[str]:
     return coins
 
 
-def run_universe(cfg: dict) -> int:
+def run_universe(cfg: dict, days: int = 30) -> int:
     from paper.strategies.sim import run_backtest
 
     rows = []
     for coin in cached_coins(cfg):
         for name in ARB:
-            report = run_backtest(cfg, name, coin=coin, write=True, refresh=False)
+            report = run_backtest(cfg, name, coin=coin, days=days, write=True, refresh=False)
             perf = report["performance"]
             stats = report.get("spread_stats_bps") or {}
             rows.append(
@@ -46,9 +46,12 @@ def run_universe(cfg: dict) -> int:
                     "known_edge_bps": (report.get("known_next_settlement") or {}).get("max_best_edge_bps"),
                     "window_bjt": (report.get("window") or {}).get("window_bjt"),
                     "cache": (report.get("window") or {}).get("cache"),
+                    "days": days,
+                    "bars": (report.get("sample") or {}).get("matched_hourly_bars"),
+                    "hindsight_24h_bps": (report.get("ex_post_funding") or {}).get("max_rolling_24h_best_static_bps"),
                 }
             )
-            print(name, coin, "trades", perf["trades"], "pnl", round(perf["pnl"], 4), "dd", round(perf["max_drawdown_pct"], 4))
+            print(name, coin, days, "trades", perf["trades"], "pnl", round(perf["pnl"], 4), "dd", round(perf["max_drawdown_pct"], 4), "min", stats.get("min"), "max", stats.get("max"))
     expiry = run_backtest(cfg, "okx_perp_vs_expiry", write=True)
     ep = expiry["performance"]
     es = expiry.get("spread_stats_bps") or {}
@@ -72,11 +75,12 @@ def run_universe(cfg: dict) -> int:
             "cache": (expiry.get("window") or {}).get("cache"),
         }
     )
-    out = Path(cfg["_repo_root"]) / "paper" / "reports" / "MULTI_PAIR.md"
+    suffix = "" if days == 30 else f"_{days}D"
+    out = Path(cfg["_repo_root"]) / "paper" / "reports" / f"MULTI_PAIR{suffix}.md"
     lines = [
-        "# Multi-pair public backtests",
+        f"# Multi-pair public backtests ({days} day caches)",
         "",
-        "Locked BTC cache `backtest/data/btc_30d.json` is not overwritten. Its hl_okx_basis hourly mid stays mean -1.13767, median -1.07024, min -7.94392, max +4.94665 bps, 0 trades. Min is the negative extreme only.",
+        "Locked BTC cache `backtest/data/btc_30d.json` is not overwritten. Its 30-day hl_okx_basis hourly mid stays mean -1.13767, median -1.07024, min -7.94392, max +4.94665 bps, 0 trades. Min is the negative extreme only. Existing `<coin>_30d.json` files are not overwritten.",
         "",
         "Thresholds were not loosened. Majors enter basis at 32 bps. Every other pair enters basis at 40 bps. Funding entry is the next OKX settlement plus the next HL hour versus 27 bps. `overlap_carry_screen` sends no orders; its spread flag is 40 bps.",
         "",
