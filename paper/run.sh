@@ -19,14 +19,28 @@ case "$cmd" in
   backtest-btc)
     exec "$PY" -m paper.cli backtest-btc "$@"
     ;;
+  backtest)
+    exec "$PY" -m paper.cli backtest "$@"
+    ;;
+  backtest-universe)
+    exec "$PY" -m paper.cli backtest-universe "$@"
+    ;;
+  list-strategies)
+    exec "$PY" -m paper.cli list-strategies "$@"
+    ;;
   rtt)
     exec "$PY" -m paper.cli rtt "$@"
     ;;
   help|--help|-h)
-    echo "Usage: paper/run.sh {test|accept|paper|backtest-btc|rtt}"
-    echo "  paper --duration-seconds N --interval-seconds S"
+    echo "Usage: paper/run.sh {test|accept|paper|backtest|backtest-universe|backtest-btc|list-strategies|rtt}"
+    echo "  list-strategies"
+    echo "  backtest --strategy hl_okx_basis --coin ETH"
+    echo "  backtest-universe --days 90"
+    echo "  backtest --strategy funding_carry"
+    echo "  backtest --strategy patient_funding_carry"
+    echo "  paper --strategy NAME --duration-seconds N --interval-seconds S"
     echo "  backtest-btc --days 30"
-    echo "Does not start a 24-hour run. Public APIs only. No keys."
+    echo "Paper/backtest only. Public data. No keys. Does not start a 24-hour run."
     exit 0
     ;;
   *)

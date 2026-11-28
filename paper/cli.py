@@ -11,6 +11,7 @@ from paper.config import REPO_ROOT, active_coins, load_config, repo_path
 from paper.engine.clock import Clock
 from paper.engine.runner import PaperEngine, measure_and_write_rtt
 from paper.engine.signals import quote_freshness_ms
+from paper.strategies.registry import list_strategies, resolve_strategy_name
 
 
 def cmd_rtt(cfg) -> int:
@@ -19,6 +20,44 @@ def cmd_rtt(cfg) -> int:
     print(json.dumps({r["name"]: {"min": r["min_ms"], "med": r["median_ms"], "max": r["max_ms"], "ok": r["ok"]} for r in doc["results"]}, indent=2))
     print("wrote", out)
     return 0 if all(r["ok"] for r in doc["results"]) else 2
+
+
+def _select_strategy(cfg, name: str | None) -> dict:
+    cfg["strategy"] = resolve_strategy_name(cfg, name)
+    return cfg
+
+
+def cmd_list_strategies() -> int:
+    for row in list_strategies():
+        flag = " default" if row["default"] else ""
+        kind = " directional" if row["directional"] else ""
+        print(f"{row['name']}{flag}{kind}")
+        if row["summary"]:
+            print(f"  {row['summary']}")
+    return 0
+
+
+def cmd_backtest(cfg, days: int, refresh: bool, coin: str = "BTC") -> int:
+    from paper.strategies.sim import run_backtest
+
+    report = run_backtest(cfg, strategy_name=cfg.get("strategy"), days=days, refresh=refresh, write=True, coin=coin or "BTC")
+    perf = report["performance"]
+    print(
+        "strategy",
+        report["strategy"],
+        "trades",
+        perf["trades"],
+        "pnl",
+        perf["pnl"],
+        "max_dd_pct",
+        perf["max_drawdown_pct"],
+        "entered",
+        perf["entered"],
+    )
+    print(report["conclusion"])
+    if report.get("_wrote"):
+        print("wrote", report["_wrote"])
+    return 0
 
 
 def cmd_paper(cfg, duration_seconds: int, interval_seconds: float) -> int:
@@ -32,10 +71,12 @@ def cmd_paper(cfg, duration_seconds: int, interval_seconds: float) -> int:
         quote_freshness_ms=quote_freshness_ms(cfg),
         second_leg_send_deadline_ms=cfg["risk"]["second_leg_send_deadline_ms"],
         second_leg_fill_deadline_ms=cfg["risk"]["second_leg_fill_deadline_ms"],
+        strategy=cfg.get("strategy") or "hl_okx_basis",
         note=(
             "quote freshness ~5s is a network allowance for HL REST RTT "
             "(often 1.6-2s+), not a looser 32/40 bps entry threshold; "
-            "one-leg timeouts remain 2s send / 3s fill"
+            "one-leg timeouts remain 2s send / 3s fill; "
+            "paper/backtest only, no live orders"
         ),
         wall_clock=True,
     )
@@ -56,14 +97,29 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="HL-OKX paper/backtest CLI (public data only)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("rtt")
+    sub.add_parser("list-strategies")
     pp = sub.add_parser("paper")
     pp.add_argument("--duration-seconds", type=int, default=120)
     pp.add_argument("--interval-seconds", type=float, default=15.0)
+    pp.add_argument("--strategy", default=None, help="override config strategy")
     sub.add_parser("accept")
     bt = sub.add_parser("backtest-btc")
     bt.add_argument("--days", type=int, default=30)
+    bt.add_argument("--strategy", default=None, help="if set, run that plugin instead of the legacy writer")
+    nb = sub.add_parser("backtest")
+    nb.add_argument("--strategy", default=None, help="plugin name; overrides paper/config.yaml strategy")
+    nb.add_argument("--days", type=int, default=30)
+    nb.add_argument("--coin", default="BTC", help="linear perp cache, e.g. ETH. Does not rewrite btc_30d.json")
+    nb.add_argument("--refresh", action="store_true", help="re-download public BTC candles; default reuses the cache")
+    ub = sub.add_parser("backtest-universe")
+    ub.add_argument("--days", type=int, default=30)
     args = p.parse_args(argv)
+    if args.cmd == "list-strategies":
+        return cmd_list_strategies()
     cfg = load_config()
+    chosen = getattr(args, "strategy", None)
+    if chosen or args.cmd in ("paper", "backtest"):
+        cfg = _select_strategy(cfg, chosen)
     if args.cmd == "rtt":
         return cmd_rtt(cfg)
     if args.cmd == "paper":
@@ -71,7 +127,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "accept":
         from paper.acceptance import run_acceptance
         return run_acceptance(cfg)
+    if args.cmd == "backtest":
+        return cmd_backtest(cfg, days=args.days, refresh=args.refresh, coin=getattr(args, "coin", "BTC") or "BTC")
+    if args.cmd == "backtest-universe":
+        from paper.strategies.universe_run import run_universe
+
+        return run_universe(cfg, days=getattr(args, "days", 30) or 30)
     if args.cmd == "backtest-btc":
+        if chosen:
+            return cmd_backtest(cfg, days=args.days, refresh=False)
         from backtest.run import run_btc_backtest
         return run_btc_backtest(cfg, days=args.days)
     return 2

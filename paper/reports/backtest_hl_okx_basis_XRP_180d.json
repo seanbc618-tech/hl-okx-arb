@@ -1,0 +1,116 @@
+{
+  "strategy": "hl_okx_basis",
+  "coin": "XRP",
+  "directional": false,
+  "not_live_trading": true,
+  "window": {
+    "start_ms": 1780307857950,
+    "end_ms": 1795859857950,
+    "days": 180,
+    "cache": "backtest/data/xrp_180d.json",
+    "refreshed": false,
+    "window_bjt": {
+      "requested_start": "2026-06-01 17:57:37 北京时间 UTC+8",
+      "requested_end": "2026-11-28 17:57:37 北京时间 UTC+8",
+      "okx_first": "2026-06-01 18:00:00 北京时间 UTC+8",
+      "okx_last": "2026-11-28 17:00:00 北京时间 UTC+8",
+      "hl_first": "2026-06-01 17:00:00 北京时间 UTC+8",
+      "hl_last": "2026-11-28 17:00:00 北京时间 UTC+8"
+    }
+  },
+  "sample": {
+    "matched_hourly_bars": 4320,
+    "okx_funding_events": 282,
+    "hl_funding_events": 4320,
+    "okx_interval_hours": 8.0,
+    "okx_interval_source": "history_gap"
+  },
+  "costs": {
+    "taker_four_leg_bps": 19.0,
+    "slip_buffer_bps": 8.0,
+    "entry_hurdle_bps": 27.0,
+    "maker_not_used": true,
+    "basis_entry_threshold_bps": 40.0,
+    "note": "Hedge plugins reserve taker+slip at entry and do not assume maker. Directional plugins pay taker plus min slip on each candle fill. Hourly closes are not executable books."
+  },
+  "spread_stats_bps": {
+    "n": 4320,
+    "mean": -2.3196216752215726,
+    "median": -1.8427046833471281,
+    "min": -22.839283567736665,
+    "max": 13.235172470841642,
+    "max_abs": 22.839283567736665,
+    "frac_abs_ge_10": 0.03935185185185185,
+    "frac_abs_ge_19": 0.000925925925925926,
+    "frac_abs_ge_32": 0.0,
+    "frac_abs_ge_40": 0.0
+  },
+  "known_next_settlement": {
+    "max_best_edge_bps": 0.0,
+    "samples": 0,
+    "hl_hourly_times_8_used": false,
+    "scored": "next OKX settlement and next HL hour only"
+  },
+  "ex_post_funding": {
+    "full_sample": {
+      "okx_settlements": 282,
+      "hl_hours": 4320,
+      "okx_signed_bps": 117.76042224486501,
+      "hl_signed_bps": 299.461707,
+      "okx_abs_bps": 161.217311636077,
+      "hl_abs_bps": 476.43622500000004,
+      "static_losh_bps": 181.70128475513496,
+      "static_lhso_bps": -181.70128475513496,
+      "best_static_bps": 181.70128475513496,
+      "best_static_direction": "losh",
+      "span_days": 179.95833322916667,
+      "best_static_bps_per_day": 1.0096853060077453,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "last_7d": {
+      "okx_settlements": 21,
+      "hl_hours": 168,
+      "okx_signed_bps": 6.337128952571001,
+      "hl_signed_bps": 5.748741,
+      "okx_abs_bps": 10.024237428659,
+      "hl_abs_bps": 15.705967000000001,
+      "static_losh_bps": -0.5883879525710007,
+      "static_lhso_bps": 0.5883879525710007,
+      "best_static_bps": 0.5883879525710007,
+      "best_static_direction": "lhso",
+      "span_days": 7.0,
+      "best_static_bps_per_day": 0.08405542179585725,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "max_rolling_24h_best_static_bps": 18.049083
+  },
+  "performance": {
+    "end_equity": 10000.0,
+    "pnl": 0.0,
+    "pnl_pct_on_capital": 0.0,
+    "fees": 0,
+    "funding": 0,
+    "price_pnl": 0,
+    "max_drawdown_pct": 0.0,
+    "trades": 0,
+    "entered": false,
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": ""
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "patient_exempt_from_24h_48h": false
+  },
+  "conclusion": "XRP hourly mid spread mean -2.31962, median -1.84270, min -22.83928 (OKX below HL), max 13.23517 (OKX above HL). Neither side of the hourly mid reached the 40 bps entry. Trades 0. This sample does not support a 30% annualized claim.",
+  "trades": [],
+  "supports_30pct_annualized": false
+}
