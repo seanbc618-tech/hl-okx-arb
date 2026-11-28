@@ -26,6 +26,7 @@ def _ensure() -> None:
     _LOADED = True
     # Imports register the classes. Keep the names in this list in sync with the plugins.
     from paper.strategies import carry as _carry  # noqa: F401
+    from paper.strategies import confirmed_basis as _confirmed  # noqa: F401
     from paper.strategies import cross_venue as _cross  # noqa: F401
     from paper.strategies import expiry as _expiry  # noqa: F401
     from paper.strategies import grid as _grid  # noqa: F401
