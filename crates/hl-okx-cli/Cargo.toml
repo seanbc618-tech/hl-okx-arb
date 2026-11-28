@@ -1,0 +1,16 @@
+[package]
+name = "hl-okx-arb"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Rust CLI for the HL x OKX paper and backtest program. Public data only."
+
+[[bin]]
+name = "hl-okx-arb"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+hl-okx-core = { path = "../hl-okx-core" }
+serde_json.workspace = true

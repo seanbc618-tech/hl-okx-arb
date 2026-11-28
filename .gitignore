@@ -10,3 +10,4 @@ paper/state/
 .env
 .env.*
 codex-exec*.log
+/target/
