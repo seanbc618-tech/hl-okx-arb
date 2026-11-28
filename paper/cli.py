@@ -111,7 +111,10 @@ def main(argv: list[str] | None = None) -> int:
     nb.add_argument("--days", type=int, default=30)
     nb.add_argument("--coin", default="BTC", help="linear perp cache, e.g. ETH. Does not rewrite btc_30d.json")
     nb.add_argument("--refresh", action="store_true", help="re-download public BTC candles; default reuses the cache")
+    nb.add_argument("--left", default=None, help="cross-venue plugin only, e.g. okx")
+    nb.add_argument("--right", default=None, help="cross-venue plugin only, e.g. bitget")
     ub = sub.add_parser("backtest-universe")
+    sub.add_parser("backtest-venues")
     ub.add_argument("--days", type=int, default=30)
     args = p.parse_args(argv)
     if args.cmd == "list-strategies":
@@ -128,7 +131,19 @@ def main(argv: list[str] | None = None) -> int:
         from paper.acceptance import run_acceptance
         return run_acceptance(cfg)
     if args.cmd == "backtest":
+        if str(cfg.get("strategy") or "").startswith("cross_venue"):
+            params = cfg.setdefault("strategy_params", {}).setdefault(cfg["strategy"], {})
+            if getattr(args, "left", None):
+                params["left"] = args.left
+            if getattr(args, "right", None):
+                params["right"] = args.right
+            if getattr(args, "coin", None):
+                params["coin"] = args.coin
         return cmd_backtest(cfg, days=args.days, refresh=args.refresh, coin=getattr(args, "coin", "BTC") or "BTC")
+    if args.cmd == "backtest-venues":
+        from paper.venues.cross_sim import run_venue_shortlist
+
+        return run_venue_shortlist(cfg)
     if args.cmd == "backtest-universe":
         from paper.strategies.universe_run import run_universe
 

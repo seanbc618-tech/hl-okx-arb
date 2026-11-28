@@ -944,6 +944,10 @@ def load_coin_pack(cfg: dict, coin: str, days: int = 30, refresh: bool = False) 
 def run_backtest(cfg: dict, strategy_name: str | None = None, days: int = 30, refresh: bool = False, reports_dir: Path | None = None, write: bool = True, coin: str = "BTC") -> dict:
     coin = str(coin or "BTC").upper()
     name = resolve_strategy_name(cfg, strategy_name)
+    if name in ("cross_venue_basis", "cross_venue_funding"):
+        from paper.venues.cross_sim import run_cross_backtest
+
+        return run_cross_backtest(cfg, name, coin=coin, write=write, days=days)
     if name == "okx_perp_vs_expiry":
         from paper.strategies.expiry import run_expiry_backtest
 
