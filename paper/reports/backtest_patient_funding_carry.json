@@ -1,5 +1,6 @@
 {
   "strategy": "patient_funding_carry",
+  "coin": "BTC",
   "directional": false,
   "not_live_trading": true,
   "window": {
@@ -7,7 +8,8 @@
     "end_ms": 1795806743446,
     "days": 30,
     "cache": "backtest/data/btc_30d.json",
-    "refreshed": false
+    "refreshed": false,
+    "window_bjt": null
   },
   "sample": {
     "matched_hourly_bars": 720,
@@ -33,7 +35,8 @@
     "max_abs": 7.943920217277399,
     "frac_abs_ge_10": 0.0,
     "frac_abs_ge_19": 0.0,
-    "frac_abs_ge_32": 0.0
+    "frac_abs_ge_32": 0.0,
+    "frac_abs_ge_40": 0.0
   },
   "known_next_settlement": {
     "max_best_edge_bps": 1.179021,
@@ -100,7 +103,7 @@
     "single_trade_loss_pct_of_capital": 0.8,
     "patient_exempt_from_24h_48h": true
   },
-  "conclusion": "No locked HL hourly x 8 income. Max next-settlement edge in sample 1.17902 bps versus hurdle 27.00 bps (taker 19.00 plus slip buffer). Best hindsight 24h static funding 3.31509 bps. Last 7 days best static net 1.61825 bps (0.23118 bps/day); 30 days at that pace does not repay 19 bps of taker. Full-window hindsight static 21.61717 bps before costs in direction losh does not clear the 27.00 bps all-in hurdle. Trades 0, strategy PnL 0.0000. The 30-day review clock does not lower the entry hurdle and did not open a trade. Not a 30% annualized result.",
+  "conclusion": "BTC: no locked HL hourly x 8 income. Max next-settlement edge in sample 1.17902 bps versus hurdle 27.00 bps (taker 19.00 plus slip buffer). Best hindsight 24h static funding 3.31509 bps. Last 7 days best static net 1.61825 bps (0.23118 bps/day); 30 days at that pace does not repay 19 bps of taker. Full-window hindsight static 21.61717 bps before costs in direction losh does not clear the 27.00 bps all-in hurdle. Trades 0, strategy PnL 0.0000. The 30-day review clock does not lower the entry hurdle. It did not open a trade. Not a 30% annualized result.",
   "trades": [],
   "supports_30pct_annualized": false,
   "comparison": {
@@ -117,7 +120,8 @@
       "max_abs": 7.943920217277399,
       "frac_abs_ge_10": 0.0,
       "frac_abs_ge_19": 0.0,
-      "frac_abs_ge_32": 0.0
+      "frac_abs_ge_32": 0.0,
+      "frac_abs_ge_40": 0.0
     },
     "trades": 0,
     "pnl": 0.0,

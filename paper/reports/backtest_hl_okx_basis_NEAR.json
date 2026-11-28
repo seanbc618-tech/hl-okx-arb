@@ -1,0 +1,112 @@
+{
+  "strategy": "hl_okx_basis",
+  "coin": "NEAR",
+  "directional": false,
+  "not_live_trading": true,
+  "window": {
+    "start_ms": 1793267075824,
+    "end_ms": 1795859075824,
+    "days": 30,
+    "cache": "backtest/data/near_30d.json",
+    "refreshed": false,
+    "window_bjt": {
+      "start": "2026-10-29 17:44:35 北京时间 UTC+8",
+      "end": "2026-11-28 17:44:35 北京时间 UTC+8"
+    }
+  },
+  "sample": {
+    "matched_hourly_bars": 720,
+    "okx_funding_events": 90,
+    "hl_funding_events": 720,
+    "okx_interval_hours": 8.0,
+    "okx_interval_source": "history_gap"
+  },
+  "costs": {
+    "taker_four_leg_bps": 19.0,
+    "slip_buffer_bps": 8.0,
+    "entry_hurdle_bps": 27.0,
+    "maker_not_used": true,
+    "basis_entry_threshold_bps": 40.0,
+    "note": "Hedge plugins reserve taker+slip at entry and do not assume maker. Directional plugins pay taker plus min slip on each candle fill. Hourly closes are not executable books."
+  },
+  "spread_stats_bps": {
+    "n": 720,
+    "mean": -3.3696339844525216,
+    "median": -3.3904124715425263,
+    "min": -13.783597518952385,
+    "max": 11.545122185875973,
+    "max_abs": 13.783597518952385,
+    "frac_abs_ge_10": 0.05694444444444444,
+    "frac_abs_ge_19": 0.0,
+    "frac_abs_ge_32": 0.0,
+    "frac_abs_ge_40": 0.0
+  },
+  "known_next_settlement": {
+    "max_best_edge_bps": 0.0,
+    "samples": 0,
+    "hl_hourly_times_8_used": false,
+    "scored": "next OKX settlement and next HL hour only"
+  },
+  "ex_post_funding": {
+    "full_sample": {
+      "okx_settlements": 90,
+      "hl_hours": 720,
+      "okx_signed_bps": 46.148344824735005,
+      "hl_signed_bps": 55.042449,
+      "okx_abs_bps": 61.979290219845,
+      "hl_abs_bps": 80.61413499999999,
+      "static_losh_bps": 8.894104175264992,
+      "static_lhso_bps": -8.894104175264992,
+      "best_static_bps": 8.894104175264992,
+      "best_static_direction": "losh",
+      "span_days": 29.958333078703703,
+      "best_static_bps_per_day": 0.29688247847098975,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "last_7d": {
+      "okx_settlements": 21,
+      "hl_hours": 168,
+      "okx_signed_bps": 10.543520808855,
+      "hl_signed_bps": 9.866944000000002,
+      "okx_abs_bps": 13.116452185783,
+      "hl_abs_bps": 17.359468,
+      "static_losh_bps": -0.6765768088549979,
+      "static_lhso_bps": 0.6765768088549979,
+      "best_static_bps": 0.6765768088549979,
+      "best_static_direction": "lhso",
+      "span_days": 7.0,
+      "best_static_bps_per_day": 0.09665382983642827,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "max_rolling_24h_best_static_bps": 4.032954319798
+  },
+  "performance": {
+    "end_equity": 10000.0,
+    "pnl": 0.0,
+    "pnl_pct_on_capital": 0.0,
+    "fees": 0,
+    "funding": 0,
+    "price_pnl": 0,
+    "max_drawdown_pct": 0.0,
+    "trades": 0,
+    "entered": false,
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": ""
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "patient_exempt_from_24h_48h": false
+  },
+  "conclusion": "NEAR hourly mid spread mean -3.36963, median -3.39041, min -13.78360 (OKX below HL), max 11.54512 (OKX above HL). Neither side of the hourly mid reached the 40 bps entry. Trades 0. This sample does not support a 30% annualized claim.",
+  "trades": [],
+  "supports_30pct_annualized": false
+}

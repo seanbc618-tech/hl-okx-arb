@@ -1,0 +1,112 @@
+{
+  "strategy": "patient_funding_carry",
+  "coin": "AAVE",
+  "directional": false,
+  "not_live_trading": true,
+  "window": {
+    "start_ms": 1793267069551,
+    "end_ms": 1795859069551,
+    "days": 30,
+    "cache": "backtest/data/aave_30d.json",
+    "refreshed": false,
+    "window_bjt": {
+      "start": "2026-10-29 17:44:29 北京时间 UTC+8",
+      "end": "2026-11-28 17:44:29 北京时间 UTC+8"
+    }
+  },
+  "sample": {
+    "matched_hourly_bars": 720,
+    "okx_funding_events": 90,
+    "hl_funding_events": 720,
+    "okx_interval_hours": 8.0,
+    "okx_interval_source": "history_gap"
+  },
+  "costs": {
+    "taker_four_leg_bps": 19.0,
+    "slip_buffer_bps": 8.0,
+    "entry_hurdle_bps": 27.0,
+    "maker_not_used": true,
+    "basis_entry_threshold_bps": 40.0,
+    "note": "Hedge plugins reserve taker+slip at entry and do not assume maker. Directional plugins pay taker plus min slip on each candle fill. Hourly closes are not executable books."
+  },
+  "spread_stats_bps": {
+    "n": 720,
+    "mean": -0.18530785644677011,
+    "median": 0.0,
+    "min": -24.64914721901978,
+    "max": 15.634888136096457,
+    "max_abs": 24.64914721901978,
+    "frac_abs_ge_10": 0.020833333333333332,
+    "frac_abs_ge_19": 0.002777777777777778,
+    "frac_abs_ge_32": 0.0,
+    "frac_abs_ge_40": 0.0
+  },
+  "known_next_settlement": {
+    "max_best_edge_bps": 1.80010241495,
+    "samples": 720,
+    "hl_hourly_times_8_used": false,
+    "scored": "next OKX settlement and next HL hour only"
+  },
+  "ex_post_funding": {
+    "full_sample": {
+      "okx_settlements": 90,
+      "hl_hours": 720,
+      "okx_signed_bps": 10.872693237305002,
+      "hl_signed_bps": 16.996330000000004,
+      "okx_abs_bps": 50.482039262636995,
+      "hl_abs_bps": 86.87930600000001,
+      "static_losh_bps": 6.123636762695002,
+      "static_lhso_bps": -6.123636762695002,
+      "best_static_bps": 6.123636762695002,
+      "best_static_direction": "losh",
+      "span_days": 29.958333078703703,
+      "best_static_bps_per_day": 0.20440512316247908,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "last_7d": {
+      "okx_settlements": 21,
+      "hl_hours": 168,
+      "okx_signed_bps": 2.080167074174,
+      "hl_signed_bps": -9.632653,
+      "okx_abs_bps": 11.358442489918001,
+      "hl_abs_bps": 27.333687,
+      "static_losh_bps": -11.712820074174,
+      "static_lhso_bps": 11.712820074174,
+      "best_static_bps": 11.712820074174,
+      "best_static_direction": "lhso",
+      "span_days": 7.0,
+      "best_static_bps_per_day": 1.6732600105962856,
+      "hl_hourly_times_8_used": false,
+      "note": "Ex-post sum of public settlement rates while a hedge is imagined held for the whole window. The favorable direction is known only after the window. This is not a fill and not locked income."
+    },
+    "max_rolling_24h_best_static_bps": 8.628994172374
+  },
+  "performance": {
+    "end_equity": 10000.0,
+    "pnl": 0.0,
+    "pnl_pct_on_capital": 0.0,
+    "fees": 0,
+    "funding": 0,
+    "price_pnl": 0,
+    "max_drawdown_pct": 0.0,
+    "trades": 0,
+    "entered": false,
+    "soft_circuit": false,
+    "hard_circuit": false,
+    "hard_reason": ""
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "patient_exempt_from_24h_48h": true
+  },
+  "conclusion": "AAVE: no locked HL hourly x 8 income. Max next-settlement edge in sample 1.80010 bps versus hurdle 27.00 bps (taker 19.00 plus slip buffer). Best hindsight 24h static funding 8.62899 bps. Last 7 days best static net 11.71282 bps (1.67326 bps/day); 30 days at that last-7-day pace is 50.20 bps before costs. That is still hindsight, not a fill, and it does not lower the 27 bps known-settlement hurdle. Full-window hindsight static 6.12364 bps before costs in direction losh does not clear the 27.00 bps all-in hurdle. Trades 0, strategy PnL 0.0000. The 30-day review clock does not lower the entry hurdle. It did not open a trade. Not a 30% annualized result.",
+  "trades": [],
+  "supports_30pct_annualized": false
+}

@@ -58,7 +58,15 @@ def test_registry_names_and_default_switch():
     cfg = _cfg()
     assert cfg["strategy"] == "hl_okx_basis"
     names = [row["name"] for row in list_strategies()]
-    assert names == ["funding_carry", "grid", "hl_okx_basis", "ma_trend", "patient_funding_carry"]
+    assert names == [
+        "funding_carry",
+        "grid",
+        "hl_okx_basis",
+        "ma_trend",
+        "okx_perp_vs_expiry",
+        "overlap_carry_screen",
+        "patient_funding_carry",
+    ]
     assert resolve_strategy_name(cfg) == "hl_okx_basis"
     assert resolve_strategy_name(cfg, "funding_carry") == "funding_carry"
     assert resolve_strategy_name(cfg, "patient_funding_carry") == "patient_funding_carry"
@@ -301,6 +309,20 @@ def test_blacklist_and_paper_circuit_blocks_plugin(tmp_path: Path):
         eng.step_snapshots({"BTC": snap})
     assert "BTC" not in eng.portfolio.positions
     assert eng.strategy_name == "funding_carry"
+
+
+def test_download_pair_refuses_locked_btc_cache_and_screen_sends_no_orders():
+    import pytest
+    from backtest.download import download_pair
+    from paper.strategies.overlap_screen import OverlapCarryScreen
+
+    with pytest.raises(RuntimeError):
+        download_pair("BTC")
+    screen = OverlapCarryScreen(_cfg())
+    ctx = _ctx(1_700_000_000_000, okx_px=100.0, hl_px=101.0)
+    assert screen.on_bar(ctx) == []
+    assert screen.on_stop(ctx) == []
+    assert screen.last_diagnostics["orders"] is False
 
 
 def test_cached_btc_backtests_are_honest():

@@ -1,0 +1,342 @@
+{
+  "strategy": "okx_perp_vs_expiry",
+  "coin": "BTC",
+  "directional": false,
+  "skipped": false,
+  "not_live_trading": true,
+  "window": {
+    "start_ms": 1793267088651,
+    "end_ms": 1795859088651,
+    "days": 30,
+    "cache": "backtest/data/btc_okx_perp_expiry_30d.json",
+    "refreshed": false,
+    "window_bjt": {
+      "start": "2026-10-29 17:44:48 \u5317\u4eac\u65f6\u95f4 UTC+8",
+      "end": "2026-11-28 17:44:48 \u5317\u4eac\u65f6\u95f4 UTC+8"
+    },
+    "expiry_inst": "BTC-USD_UM-261225",
+    "perp_inst": "BTC-USDT-SWAP"
+  },
+  "sample": {
+    "matched_hourly_bars": 720,
+    "okx_funding_events": 90,
+    "hl_funding_events": 0,
+    "okx_interval_hours": null,
+    "okx_interval_source": "expiry_has_no_funding"
+  },
+  "costs": {
+    "taker_four_leg_bps": 20.0,
+    "slip_buffer_bps": 8.0,
+    "entry_hurdle_bps": 28.0,
+    "maker_not_used": true,
+    "basis_entry_threshold_bps": 32.0,
+    "note": "Both legs are OKX. Inverse BTC-USD futures were not used. One this_month USD_UM contract, not a rolled series."
+  },
+  "spread_stats_bps": {
+    "n": 720,
+    "mean": -75.24422400401173,
+    "median": -63.59873576216401,
+    "min": -752.4481507409663,
+    "max": 385.45085945124043,
+    "max_abs": 752.4481507409663,
+    "frac_abs_ge_32": 0.8277777777777777
+  },
+  "known_next_settlement": {
+    "max_best_edge_bps": null,
+    "hl_hourly_times_8_used": false,
+    "scored": "no HL leg"
+  },
+  "ex_post_funding": {
+    "full_sample": {},
+    "last_7d": {},
+    "max_rolling_24h_best_static_bps": null
+  },
+  "performance": {
+    "end_equity": 9599.07553990676,
+    "pnl": -400.92446009323976,
+    "pnl_pct_on_capital": -4.009244600932398,
+    "fees": -313.5593228868272,
+    "funding": 0.0,
+    "price_pnl": -87.36513720641256,
+    "max_drawdown_pct": 5.093933677644732,
+    "trades": 23,
+    "entered": true,
+    "soft_circuit": true,
+    "hard_circuit": true,
+    "hard_reason": "daily loss 4.009% >= 4.0%"
+  },
+  "shared_risk": {
+    "capital_usd": 10000.0,
+    "leverage": 2.0,
+    "leverage_cap": 3.0,
+    "soft_drawdown_pct": 5.0,
+    "hard_drawdown_pct": 8.0,
+    "daily_loss_pct": 4.0,
+    "single_trade_loss_pct_of_capital": 0.8,
+    "patient_exempt_from_24h_48h": false
+  },
+  "conclusion": "BTC OKX perp vs BTC-USD_UM-261225 hourly mid mean -75.24422, median -63.59874, min -752.44815 (negative extreme only), max 385.45086 (positive extreme). A side reached the 32 bps entry. Round trip charged at 28 bps (four OKX taker legs plus 8 bps slip), not maker fees. Hold is 24h/48h, not to expiry. Trades 23. Not a 30% annualized claim.",
+  "trades": [
+    {
+      "opened": 1793268000000,
+      "dir": "long_perp",
+      "perp": 80258.1,
+      "expiry": 80985.4,
+      "qty": 0.061739523420270816,
+      "entry": -90.21138836604122,
+      "fees": -13.874271164926025,
+      "reason": "mtm_stop",
+      "exit": -230.18427923246705
+    },
+    {
+      "opened": 1793350800000,
+      "dir": "long_perp",
+      "perp": 77645.2,
+      "expiry": 79810.1,
+      "qty": 0.06264871238101442,
+      "entry": -274.98598014801775,
+      "fees": -13.620241047185756,
+      "reason": "max_hold_cap",
+      "exit": -104.8280399906696
+    },
+    {
+      "opened": 1793440800000,
+      "dir": "long_perp",
+      "perp": 77357.6,
+      "expiry": 78221.0,
+      "qty": 0.06392145331816264,
+      "entry": -110.99212873749913,
+      "fees": -13.845468608174276,
+      "reason": "converged",
+      "exit": -3.426776937280125
+    },
+    {
+      "opened": 1793530800000,
+      "dir": "long_perp",
+      "perp": 77924.4,
+      "expiry": 78221.0,
+      "qty": 0.06392145331816264,
+      "entry": -37.99023218103201,
+      "fees": -13.94691451144833,
+      "reason": "max_hold_cap",
+      "exit": -212.76555188090168
+    },
+    {
+      "opened": 1793620800000,
+      "dir": "long_perp",
+      "perp": 77766.0,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -224.21507558390064,
+      "fees": -13.689578948162566,
+      "reason": "mtm_stop",
+      "exit": -215.20600131540755
+    },
+    {
+      "opened": 1793631600000,
+      "dir": "long_perp",
+      "perp": 77486.2,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -260.25439510468993,
+      "fees": -13.640324207148552,
+      "reason": "mtm_stop",
+      "exit": -262.44820017503304
+    },
+    {
+      "opened": 1793638800000,
+      "dir": "long_perp",
+      "perp": 77116.1,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -308.12248037766653,
+      "fees": -13.575173457865898,
+      "reason": "mtm_stop",
+      "exit": -324.13314158192327
+    },
+    {
+      "opened": 1793646000000,
+      "dir": "long_perp",
+      "perp": 77062.9,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -315.0218752773923,
+      "fees": -13.56580836772313,
+      "reason": "mtm_stop",
+      "exit": -353.9510457295538
+    },
+    {
+      "opened": 1793653200000,
+      "dir": "long_perp",
+      "perp": 76827.7,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -345.5807251477544,
+      "fees": -13.524404811302485,
+      "reason": "mtm_stop",
+      "exit": -333.57750173538466
+    },
+    {
+      "opened": 1793660400000,
+      "dir": "long_perp",
+      "perp": 76795.5,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -349.7715335176922,
+      "fees": -13.518736467268708,
+      "reason": "mtm_stop",
+      "exit": -309.8209565836946
+    },
+    {
+      "opened": 1793667600000,
+      "dir": "long_perp",
+      "perp": 77096.0,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -310.72865576081455,
+      "fees": -13.57163514373301,
+      "reason": "mtm_stop",
+      "exit": -362.6801719050247
+    },
+    {
+      "opened": 1793674800000,
+      "dir": "long_perp",
+      "perp": 76908.9,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -335.0202603838063,
+      "fees": -13.538698896257232,
+      "reason": "mtm_stop",
+      "exit": -334.1103887429025
+    },
+    {
+      "opened": 1793682000000,
+      "dir": "long_perp",
+      "perp": 76627.9,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -371.61247024634775,
+      "fees": -13.489232912608417,
+      "reason": "mtm_stop",
+      "exit": -380.6701224117941
+    },
+    {
+      "opened": 1793689200000,
+      "dir": "long_perp",
+      "perp": 76796.5,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -349.6413582138333,
+      "fees": -13.518912502797708,
+      "reason": "mtm_stop",
+      "exit": -374.43070354825846
+    },
+    {
+      "opened": 1793696400000,
+      "dir": "long_perp",
+      "perp": 77044.2,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -317.448152178911,
+      "fees": -13.562516503330844,
+      "reason": "mtm_stop",
+      "exit": -309.30230776498877
+    },
+    {
+      "opened": 1793703600000,
+      "dir": "long_perp",
+      "perp": 77074.1,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -313.56898153617107,
+      "fees": -13.567779965647928,
+      "reason": "mtm_stop",
+      "exit": -271.97740573829
+    },
+    {
+      "opened": 1793710800000,
+      "dir": "long_perp",
+      "perp": 77368.1,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -275.50470848802416,
+      "fees": -13.61953441117373,
+      "reason": "mtm_stop",
+      "exit": -276.4868866638317
+    },
+    {
+      "opened": 1793718000000,
+      "dir": "long_perp",
+      "perp": 77656.5,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -238.30381732712593,
+      "fees": -13.670303057737136,
+      "reason": "mtm_stop",
+      "exit": -231.7523633144404
+    },
+    {
+      "opened": 1793725200000,
+      "dir": "long_perp",
+      "perp": 77618.9,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -243.14612375698624,
+      "fees": -13.66368412184676,
+      "reason": "mtm_stop",
+      "exit": -250.74909621470084
+    },
+    {
+      "opened": 1793732400000,
+      "dir": "long_perp",
+      "perp": 77588.1,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -247.11442073607182,
+      "fees": -13.658262227553584,
+      "reason": "mtm_stop",
+      "exit": -214.91054713861413
+    },
+    {
+      "opened": 1793739600000,
+      "dir": "long_perp",
+      "perp": 77876.9,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -209.96618305620552,
+      "fees": -13.709101288328593,
+      "reason": "mtm_stop",
+      "exit": -211.71248730087115
+    },
+    {
+      "opened": 1793746800000,
+      "dir": "long_perp",
+      "perp": 77439.4,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -266.2949579789105,
+      "fees": -13.632085744391382,
+      "reason": "mtm_stop",
+      "exit": -294.49310274212377
+    },
+    {
+      "opened": 1793754000000,
+      "dir": "long_perp",
+      "perp": 77010.9,
+      "expiry": 79529.4,
+      "qty": 0.06286983178547807,
+      "entry": -321.77017675320667,
+      "fees": -13.556654520215163,
+      "reason": "hard_circuit",
+      "exit": -436.57720082564015
+    }
+  ],
+  "supports_30pct_annualized": false,
+  "limitations": [
+    "Hourly closes are not executable books.",
+    "The dated contract is BTC-USD_UM-261225 only. A 30-day window is not a continuous rolled future.",
+    "Inverse BTC-USD futures were excluded because the payoff is not the linear USDT perp.",
+    "Hold is 24h/48h, so the backtest does not carry the basis to expiry.",
+    "2026-10-29 17:44:48 \u5317\u4eac\u65f6\u95f4 UTC+8 to 2026-11-28 17:44:48 \u5317\u4eac\u65f6\u95f4 UTC+8"
+  ]
+}

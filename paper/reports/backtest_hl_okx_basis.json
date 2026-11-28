@@ -1,5 +1,6 @@
 {
   "strategy": "hl_okx_basis",
+  "coin": "BTC",
   "directional": false,
   "not_live_trading": true,
   "window": {
@@ -7,7 +8,8 @@
     "end_ms": 1795806743446,
     "days": 30,
     "cache": "backtest/data/btc_30d.json",
-    "refreshed": false
+    "refreshed": false,
+    "window_bjt": null
   },
   "sample": {
     "matched_hourly_bars": 720,
@@ -33,7 +35,8 @@
     "max_abs": 7.943920217277399,
     "frac_abs_ge_10": 0.0,
     "frac_abs_ge_19": 0.0,
-    "frac_abs_ge_32": 0.0
+    "frac_abs_ge_32": 0.0,
+    "frac_abs_ge_40": 0.0
   },
   "known_next_settlement": {
     "max_best_edge_bps": 0.0,
@@ -100,7 +103,7 @@
     "single_trade_loss_pct_of_capital": 0.8,
     "patient_exempt_from_24h_48h": false
   },
-  "conclusion": "BTC hourly mid spread mean -1.13767, median -1.07024, min -7.94392 (OKX below HL), max 4.94665 (OKX above HL). Both sides are far from the 32 bps entry. The minimum is the negative extreme; it is not a two-sided max of about 7.94 bps. Trades 0. This sample does not support a 30% annualized claim.",
+  "conclusion": "BTC hourly mid spread mean -1.13767, median -1.07024, min -7.94392 (OKX below HL), max 4.94665 (OKX above HL). Neither side of the hourly mid reached the 32 bps entry. The minimum is the negative extreme; it is not a two-sided max of about 7.94 bps. Trades 0. This sample does not support a 30% annualized claim.",
   "trades": [],
   "supports_30pct_annualized": false,
   "comparison": {
@@ -117,7 +120,8 @@
       "max_abs": 7.943920217277399,
       "frac_abs_ge_10": 0.0,
       "frac_abs_ge_19": 0.0,
-      "frac_abs_ge_32": 0.0
+      "frac_abs_ge_32": 0.0,
+      "frac_abs_ge_40": 0.0
     },
     "trades": 0,
     "pnl": 0.0,

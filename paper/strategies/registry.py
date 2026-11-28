@@ -26,9 +26,11 @@ def _ensure() -> None:
     _LOADED = True
     # Imports register the classes. Keep the names in this list in sync with the plugins.
     from paper.strategies import carry as _carry  # noqa: F401
+    from paper.strategies import expiry as _expiry  # noqa: F401
     from paper.strategies import grid as _grid  # noqa: F401
     from paper.strategies import hl_okx_basis as _basis  # noqa: F401
     from paper.strategies import ma_trend as _ma  # noqa: F401
+    from paper.strategies import overlap_screen as _screen  # noqa: F401
 
 
 def list_strategies() -> list[dict[str, Any]]:

@@ -4,7 +4,9 @@ Paper and backtest only. Public candles and funding. No API keys, no live orders
 
 ## Window
 
+- coin BTC
 - start_ms 1793214743446, end_ms 1795806743446, days 30
+- Beijing window None
 - cache `backtest/data/btc_30d.json` refreshed=False
 - bars 720, OKX funding 90, HL funding 720
 - OKX interval hours 8.0 (history_gap)
@@ -50,6 +52,6 @@ This is a later public pull of a shifted 30-day window, not the locked cache. Ke
 
 ## What this sample cannot support
 
-No locked HL hourly x 8 income. Max next-settlement edge in sample 1.17902 bps versus hurdle 27.00 bps (taker 19.00 plus slip buffer). Best hindsight 24h static funding 3.31509 bps. Last 7 days best static net 1.61825 bps (0.23118 bps/day); 30 days at that pace does not repay 19 bps of taker. Full-window hindsight static 21.61717 bps before costs in direction losh does not clear the 27.00 bps all-in hurdle. Trades 0, strategy PnL 0.0000. Planned hold stays 24h with a 48h hard cap. Not a 30% annualized result.
+BTC: no locked HL hourly x 8 income. Max next-settlement edge in sample 1.17902 bps versus hurdle 27.00 bps (taker 19.00 plus slip buffer). Best hindsight 24h static funding 3.31509 bps. Last 7 days best static net 1.61825 bps (0.23118 bps/day); 30 days at that pace does not repay 19 bps of taker. Full-window hindsight static 21.61717 bps before costs in direction losh does not clear the 27.00 bps all-in hurdle. Trades 0, strategy PnL 0.0000. Planned hold stays 24h with a 48h hard cap. Not a 30% annualized result.
 
 It cannot support 30% annualized returns, live fill quality, or a maker-fee cost.

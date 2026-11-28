@@ -155,6 +155,7 @@ def spread_stats(bars: list[dict]) -> dict:
         "frac_abs_ge_10": frac(10),
         "frac_abs_ge_19": frac(19),
         "frac_abs_ge_32": frac(32),
+        "frac_abs_ge_40": frac(40),
     }
 
 
@@ -182,9 +183,10 @@ def _leg_mtm(leg: Leg, px: float) -> float:
 
 
 class BacktestHost:
-    def __init__(self, cfg: dict, strategy_name: str) -> None:
+    def __init__(self, cfg: dict, strategy_name: str, coin: str = "BTC") -> None:
         self.cfg = cfg
         self.strategy_name = strategy_name
+        self.coin = str(coin or "BTC").upper()
         self.strategy = create_strategy(strategy_name, cfg)
         self.risk = RiskState(cfg)
         self.book = _Book(cash=float(cfg["capital_usd"]))
@@ -496,18 +498,18 @@ class BacktestHost:
             ts = int(bar["ts"])
             prices = {}
             if bar.get("okx") is not None:
-                prices[("okx", "BTC")] = float(bar["okx"])
+                prices[("okx", self.coin)] = float(bar["okx"])
             if bar.get("hl") is not None:
-                prices[("hl", "BTC")] = float(bar["hl"])
+                prices[("hl", self.coin)] = float(bar["hl"])
             self._apply_funding(okx_events, hl_events, prev, ts, prices)
             self._enforce_stops(ts, prices)
             if self.risk.hard_circuit:
                 self._note_equity(ts, prices)
                 prev = ts
                 continue
-            fund = _funding_view(ts, okx_events, hl_events, interval_h, interval_source)
+            fund = _funding_view(ts, okx_events, hl_events, interval_h, interval_source, self.coin)
             self._observe_known_edge(ts, fund)
-            ctx = self._context(ts, prices, {"BTC": fund})
+            ctx = self._context(ts, prices, {self.coin: fund})
             last_ctx = ctx
             intents = list(self.strategy.on_bar(ctx) or [])
             self._record_diag()
@@ -520,9 +522,9 @@ class BacktestHost:
             prices = {}
             last = bars[-1]
             if last.get("okx") is not None:
-                prices[("okx", "BTC")] = float(last["okx"])
+                prices[("okx", self.coin)] = float(last["okx"])
             if last.get("hl") is not None:
-                prices[("hl", "BTC")] = float(last["hl"])
+                prices[("hl", self.coin)] = float(last["hl"])
             self._apply_intents(stop_intents, prices, int(last["ts"]))
             self._note_equity(int(last["ts"]), prices)
 
@@ -554,7 +556,7 @@ class BacktestHost:
                 self.max_known_edge_bps = max(self.max_known_edge_bps, float(best))
 
 
-def _funding_view(ts: int, okx_events, hl_events, interval_h: float | None, interval_source: str) -> FundingView:
+def _funding_view(ts: int, okx_events, hl_events, interval_h: float | None, interval_source: str, coin: str = "BTC") -> FundingView:
     last_okx = None
     for t, rate in okx_events:
         if t <= ts:
@@ -581,7 +583,7 @@ def _funding_view(ts: int, okx_events, hl_events, interval_h: float | None, inte
     hl_rate = None if last_hl is None else last_hl[1]
     hl_next = ((ts // _HOUR_MS) + 1) * _HOUR_MS
     return FundingView(
-        coin="BTC",
+        coin=coin,
         okx_rate=okx_rate,
         okx_interval_hours=interval_h,
         okx_funding_time_ms=okx_next,
@@ -610,7 +612,7 @@ def _fmt(x, nd=5):
     return str(x)
 
 
-def build_report(cfg: dict, strategy_name: str, pack: dict, host: BacktestHost, bars: list[dict], okx, hl, interval_h, interval_source: str) -> dict:
+def build_report(cfg: dict, strategy_name: str, pack: dict, host: BacktestHost, bars: list[dict], okx, hl, interval_h, interval_source: str, coin: str = "BTC") -> dict:
     stats = spread_stats(bars)
     end_eq = host.equity_curve[-1][1] if host.equity_curve else float(cfg["capital_usd"])
     capital = float(cfg["capital_usd"])
@@ -632,7 +634,7 @@ def build_report(cfg: dict, strategy_name: str, pack: dict, host: BacktestHost, 
     fees = sum(t["fees"] for t in host.book.trades)
     funding = sum(t["funding"] for t in host.book.trades)
     price = sum(t["price_pnl"] for t in host.book.trades)
-    thr = entry_threshold_bps(cfg, "BTC")
+    thr = entry_threshold_bps(cfg, coin)
     conclusion = _conclusion(
         strategy_name,
         stats,
@@ -646,9 +648,11 @@ def build_report(cfg: dict, strategy_name: str, pack: dict, host: BacktestHost, 
         len(host.book.trades),
         pnl,
         directional,
+        coin,
     )
     return {
         "strategy": strategy_name,
+        "coin": coin,
         "directional": directional,
         "not_live_trading": True,
         "window": {
@@ -657,6 +661,7 @@ def build_report(cfg: dict, strategy_name: str, pack: dict, host: BacktestHost, 
             "days": pack.get("days"),
             "cache": pack.get("_cache"),
             "refreshed": bool(pack.get("_refreshed")),
+            "window_bjt": pack.get("window_bjt"),
         },
         "sample": {
             "matched_hourly_bars": len(bars),
@@ -715,33 +720,56 @@ def build_report(cfg: dict, strategy_name: str, pack: dict, host: BacktestHost, 
     }
 
 
-def _conclusion(name, stats, thr, hurdle, taker, max_known, full, last7, roll24, n_trades, pnl, directional) -> str:
-    if name == "hl_okx_basis":
+def _conclusion(name, stats, thr, hurdle, taker, max_known, full, last7, roll24, n_trades, pnl, directional, coin: str = "BTC") -> str:
+    if name == "overlap_carry_screen":
         return (
-            f"BTC hourly mid spread mean {_fmt(stats['mean'])}, median {_fmt(stats['median'])}, "
+            f"{coin} screen only; no orders were emitted. "
+            f"Hourly mid mean {_fmt(stats['mean'])}, median {_fmt(stats['median'])}, "
+            f"min {_fmt(stats['min'])} (negative extreme only), max {_fmt(stats['max'])} (positive extreme). "
+            f"Overlap spread gate stays 40 bps. Known next-settlement edge max {_fmt(max_known)} bps versus the 27 bps hurdle. "
+            f"Trades {n_trades}. This is not a 30% annualized claim."
+        )
+    if name == "hl_okx_basis":
+        reached = abs(float(stats["min"] or 0)) >= thr or float(stats["max"] or 0) >= thr
+        reach = (
+            f"At least one side of the hourly mid reached the {thr:.0f} bps entry."
+            if reached
+            else f"Neither side of the hourly mid reached the {thr:.0f} bps entry."
+        )
+        locked_note = ""
+        if coin == "BTC":
+            locked_note = " The minimum is the negative extreme; it is not a two-sided max of about 7.94 bps."
+        return (
+            f"{coin} hourly mid spread mean {_fmt(stats['mean'])}, median {_fmt(stats['median'])}, "
             f"min {_fmt(stats['min'])} (OKX below HL), max {_fmt(stats['max'])} (OKX above HL). "
-            f"Both sides are far from the {thr:.0f} bps entry. "
-            f"The minimum is the negative extreme; it is not a two-sided max of about {abs(stats['min'] or 0):.2f} bps. "
+            f"{reach}{locked_note} "
             f"Trades {n_trades}. This sample does not support a 30% annualized claim."
         )
     if name in ("funding_carry", "patient_funding_carry"):
-        pace = last7.get("best_static_bps_per_day")
+        pace = float(last7.get("best_static_bps_per_day") or 0.0)
         static_bps = float(full.get("best_static_bps") or 0.0)
         if static_bps + 1e-9 < hurdle:
             static_note = f"does not clear the {_fmt(hurdle, 2)} bps all-in hurdle"
         else:
             static_note = "is above the all-in hurdle only as a hindsight sum, and is still not a fill"
-        clock = (
-            " The 30-day review clock does not lower the entry hurdle and did not open a trade."
-            if name == "patient_funding_carry"
-            else " Planned hold stays 24h with a 48h hard cap."
-        )
+        if pace * 30 < taker:
+            pace_note = f"30 days at that pace does not repay {taker:.0f} bps of taker."
+        else:
+            pace_note = (
+                f"30 days at that last-7-day pace is {pace * 30:.2f} bps before costs. "
+                "That is still hindsight, not a fill, and it does not lower the 27 bps known-settlement hurdle."
+            )
+        if name == "patient_funding_carry":
+            clock = " The 30-day review clock does not lower the entry hurdle."
+            clock += " It did not open a trade." if n_trades == 0 else " Early flatten still applies."
+        else:
+            clock = " Planned hold stays 24h with a 48h hard cap."
         return (
-            f"No locked HL hourly x 8 income. Max next-settlement edge in sample {_fmt(max_known)} bps "
+            f"{coin}: no locked HL hourly x 8 income. Max next-settlement edge in sample {_fmt(max_known)} bps "
             f"versus hurdle {_fmt(hurdle, 2)} bps (taker {_fmt(taker, 2)} plus slip buffer). "
             f"Best hindsight 24h static funding {_fmt(roll24)} bps. "
             f"Last 7 days best static net {_fmt(last7.get('best_static_bps'))} bps "
-            f"({_fmt(pace)} bps/day); 30 days at that pace does not repay {taker:.0f} bps of taker. "
+            f"({_fmt(pace)} bps/day); {pace_note} "
             f"Full-window hindsight static {_fmt(full.get('best_static_bps'))} bps before costs "
             f"in direction {full.get('best_static_direction')} {static_note}. "
             f"Trades {n_trades}, strategy PnL {_fmt(pnl, 4)}.{clock} Not a 30% annualized result."
@@ -774,7 +802,9 @@ def render_markdown(report: dict) -> str:
     lines += [
         "## Window",
         "",
+        f"- coin {report.get('coin', 'BTC')}",
         f"- start_ms {w.get('start_ms')}, end_ms {w.get('end_ms')}, days {w.get('days')}",
+        f"- Beijing window {w.get('window_bjt')}",
         f"- cache `{w.get('cache')}` refreshed={w.get('refreshed')}",
         f"- bars {report['sample']['matched_hourly_bars']}, OKX funding {report['sample']['okx_funding_events']}, HL funding {report['sample']['hl_funding_events']}",
         f"- OKX interval hours {report['sample']['okx_interval_hours']} ({report['sample']['okx_interval_source']})",
@@ -873,20 +903,65 @@ def attach_refresh_comparison(cfg: dict, strategy_name: str, report: dict) -> No
     }
 
 
-def run_backtest(cfg: dict, strategy_name: str | None = None, days: int = 30, refresh: bool = False, reports_dir: Path | None = None, write: bool = True) -> dict:
+def _cfg_with_coin(cfg: dict, coin: str) -> dict:
+    import copy
+
+    out = copy.deepcopy(cfg)
+    specs = out.setdefault("specs", {})
+    if coin not in specs:
+        majors = set(out.get("majors") or [])
+        specs[coin] = {
+            "okx_inst_id": f"{coin}-USDT-SWAP",
+            "hl_coin": coin,
+            "okx_ct_val": 1.0,
+            "min_base": 1e-8,
+            "hl_sz_decimals": 4,
+            "bucket": "major" if coin in majors else "alt",
+        }
+    return out
+
+
+def load_coin_pack(cfg: dict, coin: str, days: int = 30, refresh: bool = False) -> dict:
+    if coin == "BTC":
+        if refresh:
+            raise RuntimeError("refusing to refresh the locked BTC cache in place; use a separate file")
+        pack = load_btc_pack(days=days, refresh=False)
+        pack["_cache"] = pack.get("_cache") or f"backtest/data/btc_{days}d.json"
+        return pack
+    from backtest.download import DATA
+
+    path = DATA / f"{coin.lower()}_{days}d.json"
+    if path.name == "btc_30d.json":
+        raise RuntimeError("refusing to load a non-BTC request as the locked BTC cache")
+    if not path.exists():
+        raise FileNotFoundError(f"missing cache {path}; run download_pair({coin!r}) first")
+    pack = json.loads(path.read_text(encoding="utf-8"))
+    pack["_cache"] = f"backtest/data/{path.name}"
+    pack["_refreshed"] = False
+    return pack
+
+
+def run_backtest(cfg: dict, strategy_name: str | None = None, days: int = 30, refresh: bool = False, reports_dir: Path | None = None, write: bool = True, coin: str = "BTC") -> dict:
+    coin = str(coin or "BTC").upper()
     name = resolve_strategy_name(cfg, strategy_name)
-    pack = load_btc_pack(days=days, refresh=refresh)
+    if name == "okx_perp_vs_expiry":
+        from paper.strategies.expiry import run_expiry_backtest
+
+        return run_expiry_backtest(cfg, reports_dir=reports_dir, write=write)
+    cfg = _cfg_with_coin(cfg, coin)
+    pack = load_coin_pack(cfg, coin, days=days, refresh=refresh)
     okx, hl = _funding_events(pack)
     interval_h, interval_source = infer_okx_interval_hours([t for t, _ in okx])
     bars = build_bars(pack)
-    host = BacktestHost(cfg, name)
+    host = BacktestHost(cfg, name, coin)
     host.run(bars, okx, hl, interval_h, interval_source)
-    report = build_report(cfg, name, pack, host, bars, okx, hl, interval_h, interval_source)
-    attach_refresh_comparison(cfg, name, report)
+    report = build_report(cfg, name, pack, host, bars, okx, hl, interval_h, interval_source, coin)
+    if coin == "BTC":
+        attach_refresh_comparison(cfg, name, report)
     if write:
         out_dir = Path(reports_dir) if reports_dir else Path(cfg["_repo_root"]) / "paper" / "reports"
         out_dir.mkdir(parents=True, exist_ok=True)
-        stem = f"backtest_{name}"
+        stem = f"backtest_{name}" if coin == "BTC" else f"backtest_{name}_{coin}"
         (out_dir / f"{stem}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
         (out_dir / f"{stem}.md").write_text(render_markdown(report), encoding="utf-8")
         report["_wrote"] = str(out_dir / f"{stem}.md")

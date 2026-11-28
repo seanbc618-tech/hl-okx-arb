@@ -22,6 +22,9 @@ case "$cmd" in
   backtest)
     exec "$PY" -m paper.cli backtest "$@"
     ;;
+  backtest-universe)
+    exec "$PY" -m paper.cli backtest-universe "$@"
+    ;;
   list-strategies)
     exec "$PY" -m paper.cli list-strategies "$@"
     ;;
@@ -29,9 +32,10 @@ case "$cmd" in
     exec "$PY" -m paper.cli rtt "$@"
     ;;
   help|--help|-h)
-    echo "Usage: paper/run.sh {test|accept|paper|backtest|backtest-btc|list-strategies|rtt}"
+    echo "Usage: paper/run.sh {test|accept|paper|backtest|backtest-universe|backtest-btc|list-strategies|rtt}"
     echo "  list-strategies"
-    echo "  backtest --strategy hl_okx_basis"
+    echo "  backtest --strategy hl_okx_basis --coin ETH"
+    echo "  backtest-universe"
     echo "  backtest --strategy funding_carry"
     echo "  backtest --strategy patient_funding_carry"
     echo "  paper --strategy NAME --duration-seconds N --interval-seconds S"

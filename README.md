@@ -115,6 +115,17 @@ paper/run.sh backtest --strategy patient_funding_carry
 
 锁定缓存 `backtest/data/btc_30d.json` 的小时 mid 仍是均值 -1.13767、中位 -1.07024、最小 -7.94392、最大 +4.94665 bps、0 笔。另一次公共拉取写在 `backtest/data/btc_30d_refresh.json`，报告里单列，不覆盖锁定缓存。那次窗口的均值和中位不同，最小和最大仍是 -7.94392 与 +4.94665，basis 与两条 funding 策略仍是 0 笔。
 
+其它币对各自一份缓存，例如 `backtest/data/eth_30d.json`，窗口写在文件的 `window_bjt` 里。命令：
+
+```bash
+python -m paper.cli backtest --strategy hl_okx_basis --coin ETH
+python -m paper.cli backtest-universe
+```
+
+`backtest-universe` 跑 BTC、ETH、SOL、XRP、DOGE、SUI 以及其它两边都有公共数据的线性永续（AAVE、ADA、ARB、AVAX、BCH、BNB、DOT、HYPE、LINK、LTC、NEAR、OP）。门槛没有放宽：主力 32 bps，其余 40 bps，资金费仍是下一笔结算对 27 bps。这批样本里跨所策略全部 0 笔。总表在 `paper/reports/MULTI_PAIR.md`。
+
+`overlap_carry_screen` 只做筛选，不下单，价差旗标保持 40 bps。`okx_perp_vs_expiry` 用 `BTC-USDT-SWAP` 对 `BTC-USD_UM-261225` 的小时收盘，不是 HL 对冲，也不是反向 `BTC-USD` 交割。它在 32 bps 和 24h/48h 下有成交，结果是亏损并触发熔断，不能当成可成交优势。`grid` / `ma_trend` 仍是方向策略，不是套利。
+
 ---
 
 ## 3. 命令一览（无活进程时）

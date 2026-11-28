@@ -4,7 +4,9 @@ Paper and backtest only. Public candles and funding. No API keys, no live orders
 
 ## Window
 
+- coin BTC
 - start_ms 1793214743446, end_ms 1795806743446, days 30
+- Beijing window None
 - cache `backtest/data/btc_30d.json` refreshed=False
 - bars 720, OKX funding 90, HL funding 720
 - OKX interval hours 8.0 (history_gap)
@@ -50,6 +52,6 @@ This is a later public pull of a shifted 30-day window, not the locked cache. Ke
 
 ## What this sample cannot support
 
-BTC hourly mid spread mean -1.13767, median -1.07024, min -7.94392 (OKX below HL), max 4.94665 (OKX above HL). Both sides are far from the 32 bps entry. The minimum is the negative extreme; it is not a two-sided max of about 7.94 bps. Trades 0. This sample does not support a 30% annualized claim.
+BTC hourly mid spread mean -1.13767, median -1.07024, min -7.94392 (OKX below HL), max 4.94665 (OKX above HL). Neither side of the hourly mid reached the 32 bps entry. The minimum is the negative extreme; it is not a two-sided max of about 7.94 bps. Trades 0. This sample does not support a 30% annualized claim.
 
 It cannot support 30% annualized returns, live fill quality, or a maker-fee cost.

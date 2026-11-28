@@ -37,10 +37,10 @@ def cmd_list_strategies() -> int:
     return 0
 
 
-def cmd_backtest(cfg, days: int, refresh: bool) -> int:
+def cmd_backtest(cfg, days: int, refresh: bool, coin: str = "BTC") -> int:
     from paper.strategies.sim import run_backtest
 
-    report = run_backtest(cfg, strategy_name=cfg.get("strategy"), days=days, refresh=refresh, write=True)
+    report = run_backtest(cfg, strategy_name=cfg.get("strategy"), days=days, refresh=refresh, write=True, coin=coin or "BTC")
     perf = report["performance"]
     print(
         "strategy",
@@ -109,7 +109,9 @@ def main(argv: list[str] | None = None) -> int:
     nb = sub.add_parser("backtest")
     nb.add_argument("--strategy", default=None, help="plugin name; overrides paper/config.yaml strategy")
     nb.add_argument("--days", type=int, default=30)
+    nb.add_argument("--coin", default="BTC", help="linear perp cache, e.g. ETH. Does not rewrite btc_30d.json")
     nb.add_argument("--refresh", action="store_true", help="re-download public BTC candles; default reuses the cache")
+    sub.add_parser("backtest-universe")
     args = p.parse_args(argv)
     if args.cmd == "list-strategies":
         return cmd_list_strategies()
@@ -125,7 +127,11 @@ def main(argv: list[str] | None = None) -> int:
         from paper.acceptance import run_acceptance
         return run_acceptance(cfg)
     if args.cmd == "backtest":
-        return cmd_backtest(cfg, days=args.days, refresh=args.refresh)
+        return cmd_backtest(cfg, days=args.days, refresh=args.refresh, coin=getattr(args, "coin", "BTC") or "BTC")
+    if args.cmd == "backtest-universe":
+        from paper.strategies.universe_run import run_universe
+
+        return run_universe(cfg)
     if args.cmd == "backtest-btc":
         if chosen:
             return cmd_backtest(cfg, days=args.days, refresh=False)
