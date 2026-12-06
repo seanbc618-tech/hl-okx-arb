@@ -46,10 +46,10 @@ fn fixture(ts: i64, okx: f64, hl: f64) -> Markets {
                 hl_book: hb,
                 okx_funding_rate: Some(0.0),
                 okx_funding_time_ms: None,
+                okx_interval_hours: Some(8.0),
                 hl_funding_hourly: Some(0.0),
                 usdc_usdt_mid: Some(1.),
             },
-            interval: Some(8.),
             settled_okx: Default::default(),
             settled_hl: Default::default(),
             previous_okx_time: None,
@@ -406,5 +406,72 @@ mod tests {
         // Next step with BTC snapshot present -> closes BTC immediately.
         engine.step(&fixture(90_000, 100., 100.), 90_000).unwrap();
         assert!(engine.state.portfolio.positions.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod entry_funding_tests {
+    use super::*;
+    use crate::{signals::evaluate_entry, timeutil::HOUR_MS};
+
+    #[test]
+    fn entry_counts_only_next_settlements_inside_hold_window() -> Result<()> {
+        let mut cfg = crate::config::load_config(None)?;
+        let now = HOUR_MS / 2;
+        let mut markets = fixture(now, 100., 100.);
+        let snap = &mut markets.get_mut("BTC").unwrap().snap;
+        snap.hl_funding_hourly = Some(0.003);
+        snap.okx_funding_rate = Some(-0.002);
+        snap.okx_funding_time_ms = Some(now + HOUR_MS);
+        for (hours, expected) in [(0.25, 0.), (0.5, 30.), (1., 50.), (24., 50.)] {
+            cfg.risk.max_hold_hours = hours;
+            let decision = evaluate_entry(snap, &cfg, now);
+            assert!(
+                (decision.detail_f64("committed_funding_losh_bps").unwrap() - expected).abs()
+                    < 1e-9
+            );
+            assert_eq!(decision.detail_f64("threshold_bps"), Some(32.));
+            assert_eq!(
+                decision.action,
+                if expected > 32. { "enter_losh" } else { "flat" }
+            );
+        }
+        for timestamp in [None, Some(now - 1), Some(now)] {
+            snap.okx_funding_time_ms = timestamp;
+            // At exactly now the existing OKX blackout rejects the entry.
+            let decision = evaluate_entry(snap, &cfg, now);
+            if timestamp == Some(now) {
+                assert_eq!(decision.reason, "okx_funding_blackout");
+            } else {
+                assert_eq!(decision.detail_f64("committed_funding_losh_bps"), Some(30.));
+            }
+        }
+        snap.okx_funding_time_ms = Some(now + HOUR_MS / 4);
+        cfg.risk.max_hold_hours = 0.25;
+        assert_eq!(
+            evaluate_entry(snap, &cfg, now).detail_f64("committed_funding_losh_bps"),
+            Some(20.)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn accelerated_okx_interval_blocks_otherwise_valid_entry() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let now = HOUR_MS / 2;
+        let mut markets = fixture(now, 99.5, 100.);
+        let snap = &mut markets.get_mut("BTC").unwrap().snap;
+        for interval in [Some(1.), Some(2.), Some(4.), Some(7.99)] {
+            snap.okx_interval_hours = interval;
+            let decision = evaluate_entry(snap, &cfg, now);
+            assert_eq!(decision.action, "reject");
+            assert_eq!(decision.reason, "okx_accelerated_funding_interval");
+            assert_eq!(decision.detail_f64("okx_interval_hours"), interval);
+        }
+        for interval in [None, Some(8.)] {
+            snap.okx_interval_hours = interval;
+            assert_eq!(evaluate_entry(snap, &cfg, now).action, "enter_losh");
+        }
+        Ok(())
     }
 }

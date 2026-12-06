@@ -65,13 +65,9 @@ Rust 入口已实现每轮开始和结束事件、抓取与整轮耗时、10 秒
 
 ## 5. 入场资金费是否「会持有跨过结算点」
 
-`committed_funding_8h_bps` 的文档写了 caller 应判断是否持有穿过 `fundingTime`，实现却总是把当期 OKX 费率 + 1 小时 HL 费率加进边际。也没有在 OKX 因 cap/floor 加密结算频率时单独禁开。
+原 Python 运行把当期 OKX 费率和一笔 HL 小时费率计入入场边际，缺少计划持仓跨结算点和加密间隔检查。
 
-结束后：按 PLAN 补齐「只有计划持仓跨过该时点才计入该笔资金费」的判断，并核对结算间隔字段。不要用外推多期资金费来降低 32 bps 门槛。
-
-涉及：`paper/engine/signals.py`。
-
----
+P2 已在 Rust 主入口补齐。每所最多计入计划持仓覆盖的一笔已知资金费，OKX 已知间隔短于 8 小时以 `okx_accelerated_funding_interval` 禁开。32/40 bps 门槛保持原值。
 
 ## 6. 次级品种 XRP / DOGE / SUI（仅当主BOT 要求启用）
 

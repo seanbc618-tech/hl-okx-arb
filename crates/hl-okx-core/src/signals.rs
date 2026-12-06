@@ -11,6 +11,7 @@ use crate::config::{
     converge_bps, entry_threshold_bps, planned_notional, quote_freshness_ms, stop_adverse_bps,
     symbol_spec, Config,
 };
+use crate::timeutil::HOUR_MS;
 use crate::types::{Book, Decision, Level};
 use crate::universe::{is_banned_from_cfg, same_underlying_ok};
 
@@ -31,6 +32,7 @@ pub struct Snapshot {
     pub hl_book: Book,
     pub okx_funding_rate: Option<f64>,
     pub okx_funding_time_ms: Option<i64>,
+    pub okx_interval_hours: Option<f64>,
     pub hl_funding_hourly: Option<f64>,
     pub usdc_usdt_mid: Option<f64>,
 }
@@ -75,15 +77,22 @@ fn exec_lhso_bps(s: &Snapshot) -> Option<f64> {
     bps(s.hl_ask - s.okx_bid, avg_mid(s))
 }
 
-fn committed_funding_8h_bps(s: &Snapshot, direction: &str) -> f64 {
-    let okx = s.okx_funding_rate.unwrap_or(0.0);
-    let hl_1h = s.hl_funding_hourly.unwrap_or(0.0);
-    let net = if direction == "losh" {
-        -okx + hl_1h
-    } else {
-        -hl_1h + okx
+// A fill at now cannot receive a settlement at now. A settlement at
+// the planned close is included, matching the settlement-before-exit order.
+fn committed_funding_8h_bps(s: &Snapshot, now_ms: i64, max_hold_hours: f64) -> f64 {
+    let close_ms = now_ms.saturating_add((max_hold_hours * HOUR_MS as f64) as i64);
+    let next_hl = now_ms
+        .div_euclid(HOUR_MS)
+        .checked_add(1)
+        .and_then(|hour| hour.checked_mul(HOUR_MS));
+    let committed = |settlement: Option<i64>, rate: Option<f64>| {
+        settlement
+            .filter(|&ts| now_ms < ts && ts <= close_ms)
+            .and(rate)
+            .unwrap_or(0.0)
     };
-    net * 10000.0
+    (committed(next_hl, s.hl_funding_hourly) - committed(s.okx_funding_time_ms, s.okx_funding_rate))
+        * 10_000.0
 }
 
 pub fn depth_within_bps(levels: &[Level], mid: f64, band_bps: f64, side: &str) -> f64 {
@@ -209,6 +218,12 @@ pub fn evaluate_entry(s: &Snapshot, cfg: &Config, now_ms: i64) -> Decision {
             return Decision::new("reject", "hl_mark_mid_diverge", details);
         }
     }
+    if let Some(interval) = s.okx_interval_hours {
+        details.insert("okx_interval_hours".into(), num(interval));
+        if interval.is_finite() && interval > 0.0 && interval < 8.0 {
+            return Decision::new("reject", "okx_accelerated_funding_interval", details);
+        }
+    }
     if let Some(ft) = s.okx_funding_time_ms {
         let dt = ft - now_ms;
         if dt >= 0 && dt as f64 <= cfg.risk.okx_funding_blackout_seconds * 1000.0 {
@@ -236,8 +251,10 @@ pub fn evaluate_entry(s: &Snapshot, cfg: &Config, now_ms: i64) -> Decision {
     let (Some(losh), Some(lhso)) = (losh, lhso) else {
         return Decision::new("reject", "missing_exec", details);
     };
-    let edge_losh = -losh + committed_funding_8h_bps(s, "losh");
-    let edge_lhso = -lhso + committed_funding_8h_bps(s, "lhso");
+    let funding_losh = committed_funding_8h_bps(s, now_ms, cfg.risk.max_hold_hours);
+    details.insert("committed_funding_losh_bps".into(), num(funding_losh));
+    let edge_losh = -losh + funding_losh;
+    let edge_lhso = -lhso - funding_losh;
     details.insert("edge_losh_bps".into(), num(edge_losh));
     details.insert("edge_lhso_bps".into(), num(edge_lhso));
     let mut cand = Vec::new();
@@ -322,7 +339,9 @@ pub fn evaluate_exit(
     if age_h >= cfg.risk.max_hold_hours {
         return Decision::new("exit", "max_hold_cap", details);
     }
-    let fund = committed_funding_8h_bps(s, direction);
+    // Preserve the existing funding-reversal exit indicator.
+    let net = s.hl_funding_hourly.unwrap_or(0.0) - s.okx_funding_rate.unwrap_or(0.0);
+    let fund = if direction == "losh" { net } else { -net } * 10_000.0;
     details.insert("committed_funding_bps".into(), num(fund));
     if fund <= -cfg.risk.funding_reversal_8h_bps && -cur < cfg.fees.major_entry_threshold_bps / 2.0
     {

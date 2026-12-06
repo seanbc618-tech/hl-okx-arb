@@ -63,7 +63,6 @@ pub struct Market {
     pub snap: Snapshot,
     pub okx_tiers: Vec<Value>,
     pub hl_tiers: Vec<Value>,
-    pub interval: Option<f64>,
     pub settled_okx: BTreeMap<i64, f64>,
     pub settled_hl: BTreeMap<i64, f64>,
     pub previous_okx_time: Option<i64>,
@@ -157,6 +156,7 @@ fn assemble(
         .and_then(|ft| {
             integer(&fr["nextFundingTime"])
                 .map(|n| n - ft)
+                .filter(|d| *d > 0)
                 .or_else(|| integer(&fr["prevFundingTime"]).map(|p| ft - p))
         })
         .filter(|d| *d > 0)
@@ -184,12 +184,12 @@ fn assemble(
         hl_mark: number(&ctx["markPx"]),
         okx_funding_rate: number(&fr["fundingRate"]),
         okx_funding_time_ms: ft,
+        okx_interval_hours: interval,
         hl_funding_hourly: number(&ctx["funding"]),
         usdc_usdt_mid: Some(fx),
     };
     Ok(Market {
         snap,
-        interval,
         previous_okx_time: integer(&fr["prevFundingTime"]),
         okx_mark_ms: integer(&row("mark")?["ts"]),
         hl_oracle_ms: Some(meta.sent),

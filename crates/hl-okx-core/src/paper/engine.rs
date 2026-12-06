@@ -569,7 +569,7 @@ impl Engine {
             ctx.funding.push(FundingView {
                 coin: c.clone(),
                 okx_rate: s.okx_funding_rate,
-                okx_interval_hours: m.interval,
+                okx_interval_hours: s.okx_interval_hours,
                 okx_interval_source: "snapshot".into(),
                 okx_funding_time_ms: s.okx_funding_time_ms,
                 hl_hourly: s.hl_funding_hourly,

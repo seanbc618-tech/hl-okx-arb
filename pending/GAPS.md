@@ -21,7 +21,7 @@
 | `as_completed` 无等待硬上限 | 要改 `paper/engine/snapshots.py`、可能 `httputil.py` | AFTER_24H 第 2 节。同样解释不了宿主机卡住 |
 | 确认窗口 15 秒 vs 轮询约 17 秒（空档时更长） | 要改 `paper/config.yaml` 或启动参数，活进程在读 | AFTER_24H 第 3 节。不放宽 32/40 bps |
 | 硬熔断只在新触发且仅平当轮有快照的仓 | 要改 `runner.py` | AFTER_24H 第 4 节 |
-| 入场资金费未判断是否跨过结算点 | 要改 `signals.py` | AFTER_24H 第 5 节 |
+| 入场资金费跨结算点与 OKX 加密间隔 | 原 Python 运行的遗留 | Rust 主入口已在 P2 补齐。见 AFTER_24H 第 5 节 |
 | 次级 XRP/DOGE/SUI 未接线 | 要改 `config.yaml` / 可能 `specs` | 仅当主BOT 要求时，见第 6 节 |
 | 停机路径不清仓 | 要改 cli/runner | 第 7 节，先请示 |
 | 回测不是可执行 L2、未做 FX / 本地溢价主信号 | 改回测会写 `paper/reports/`，且不必在 24h 期间跑 | 结束后若要增强，另开任务；不得靠降门槛「做出交易」 |

@@ -175,6 +175,7 @@ impl HlOkxBasis {
             hl_book: to_book(hl),
             okx_funding_rate: fund.and_then(|f| f.okx_rate),
             okx_funding_time_ms: fund.and_then(|f| f.okx_funding_time_ms),
+            okx_interval_hours: fund.and_then(|f| f.okx_interval_hours),
             hl_funding_hourly: fund.and_then(|f| f.hl_hourly),
             usdc_usdt_mid: ctx.fx,
         })
