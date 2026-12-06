@@ -1,0 +1,339 @@
+use super::{
+    engine::{Engine, State},
+    execution::execute,
+    market::{Market, Markets},
+};
+use crate::{
+    signals::Snapshot,
+    types::{Book, Level},
+    Config,
+};
+use anyhow::{ensure, Result};
+use serde_json::{json, Value};
+
+fn fixture(ts: i64, okx: f64, hl: f64) -> Markets {
+    let book = |mid: f64| Book {
+        bids: vec![Level {
+            px: mid * 0.99998,
+            sz_base: 1000.,
+        }],
+        asks: vec![Level {
+            px: mid * 1.00002,
+            sz_base: 1000.,
+        }],
+        ts_ms: Some(ts),
+        request_sent_ms: Some(ts),
+    };
+    let ob = book(okx);
+    let hb = book(hl);
+    [(
+        "BTC".into(),
+        Market {
+            snap: Snapshot {
+                coin: "BTC".into(),
+                ts_ms: ts,
+                okx_bid: ob.bid().unwrap(),
+                okx_ask: ob.ask().unwrap(),
+                okx_mid: okx,
+                okx_index: Some(okx),
+                okx_mark: Some(okx),
+                hl_bid: hb.bid().unwrap(),
+                hl_ask: hb.ask().unwrap(),
+                hl_mid: hl,
+                hl_oracle: Some(hl),
+                hl_mark: Some(hl),
+                okx_book: ob,
+                hl_book: hb,
+                okx_funding_rate: Some(0.0),
+                okx_funding_time_ms: None,
+                hl_funding_hourly: Some(0.0),
+                usdc_usdt_mid: Some(1.),
+            },
+            interval: Some(8.),
+            settled_okx: Default::default(),
+            previous_okx_time: None,
+            okx_mark_ms: Some(ts),
+            okx_tiers: vec![
+                json!({"minSz":"0","maxSz":"1000000","mmr":"0.005","imr":"0.01","maxLever":"100"}),
+            ],
+            hl_tiers: vec![json!({"lowerBound":"0","maxLeverage":50})],
+        },
+    )]
+    .into()
+}
+
+pub fn check(cfg: &Config) -> Result<Value> {
+    let mut cfg = cfg.clone();
+    cfg.strategy = "hl_okx_basis".into();
+    let start = 60_000;
+    let mut engine = Engine::new(cfg.clone(), None, start)?;
+    for n in 0..120 {
+        let ts = start + n * 5000;
+        engine.step(&fixture(ts, 100., 100.), ts)?;
+    }
+    ensure!(
+        engine.state.portfolio.positions.is_empty(),
+        "flat replay opened exposure"
+    );
+    let ts = start + 120 * 5000;
+    let edge = fixture(ts, 99.5, 100.);
+    let first = &edge["BTC"].snap;
+    ensure!(
+        execute(first, true, 10., &cfg, 0, 0, false).hedged,
+        "book fill failed"
+    );
+    for (send, fill, forced) in [
+        (0, 0, true),
+        (cfg.risk.second_leg_send_deadline_ms + 1, 0, false),
+        (0, cfg.risk.second_leg_fill_deadline_ms + 1, false),
+    ] {
+        let outcome = execute(first, true, 10., &cfg, send, fill, forced);
+        ensure!(
+            !outcome.hedged
+                && !outcome.residual
+                && outcome.fills.len() == 2
+                && outcome.fills[0].buy != outcome.fills[1].buy,
+            "one-leg flatten failed"
+        );
+    }
+    let mut thin = fixture(ts, 99.5, 100.);
+    let snap = &mut thin.get_mut("BTC").unwrap().snap;
+    snap.okx_book.asks[0].sz_base = 20.;
+    snap.okx_book.bids.clear();
+    let outcome = execute(snap, true, 10., &cfg, 0, 0, true);
+    ensure!(
+        !outcome.hedged && outcome.residual && outcome.fills.len() == 1,
+        "simulator lost unresolved exposure"
+    );
+    engine.step(&edge, ts)?;
+    ensure!(
+        engine.state.portfolio.positions.is_empty(),
+        "entered before confirmation"
+    );
+    let ts = ts + 5000;
+    engine.step(&fixture(ts, 99.5, 100.), ts)?;
+    ensure!(
+        engine.state.portfolio.positions.contains_key("BTC"),
+        "confirmed entry failed"
+    );
+    let mut concurrent = Engine::new(cfg.clone(), None, start)?;
+    for at in [start, start + 10_000] {
+        let mut markets = fixture(at, 99.5, 100.);
+        let mut eth = fixture(at, 99.5, 100.).remove("BTC").unwrap();
+        eth.snap.coin = "ETH".into();
+        markets.insert("ETH".into(), eth);
+        concurrent.step(&markets, at)?;
+    }
+    let wallet = &concurrent.state.portfolio;
+    ensure!(
+        !wallet.positions.is_empty(),
+        "default cadence never entered"
+    );
+    let leverage_okx = wallet
+        .positions
+        .values()
+        .map(|p| p.qty * p.okx_entry_px)
+        .sum::<f64>()
+        / wallet.okx_usdt;
+    let leverage_hl = wallet
+        .positions
+        .values()
+        .map(|p| p.qty * p.hl_entry_px)
+        .sum::<f64>()
+        / wallet.hl_usdc;
+    ensure!(
+        leverage_okx <= cfg.leverage && leverage_hl <= cfg.leverage,
+        "same-cycle collateral reused"
+    );
+    let settlement = crate::timeutil::HOUR_MS;
+    let mut settled = fixture(settlement, 99.5, 100.);
+    let funding_market = settled.get_mut("BTC").unwrap();
+    funding_market.previous_okx_time = Some(settlement);
+    funding_market.settled_okx.insert(settlement, 0.0001);
+    let snap = &mut funding_market.snap;
+    snap.okx_funding_time_ms = Some(settlement + 8 * crate::timeutil::HOUR_MS);
+    snap.okx_funding_rate = Some(0.009);
+    snap.hl_funding_hourly = Some(0.0002);
+    let qty = engine.state.portfolio.positions["BTC"].qty;
+    let expected = qty * (100. * 0.0002 - 99.5 * 0.0001);
+    engine.step(&settled, settlement)?;
+    engine.step(&settled, settlement)?;
+    ensure!(
+        (engine.state.portfolio.funding - expected).abs() < 1e-10,
+        "funding sign, unit or duplicate settlement"
+    );
+    let ts = settlement;
+    let state: State = serde_json::from_value(serde_json::to_value(&engine.state)?)?;
+    let mut engine = Engine::new(cfg, Some(state), ts)?;
+    let ts = ts + 5000;
+    engine.step(&fixture(ts, 97., 100.), ts)?;
+    ensure!(
+        engine.state.portfolio.positions.is_empty(),
+        "single-trade stop failed"
+    );
+    ensure!(
+        engine
+            .events
+            .iter()
+            .any(|e| e["reason"] == "single_trade_loss"),
+        "missing single-trade stop event"
+    );
+    let mut risk = crate::risk::RiskState::new(&engine.cfg);
+    risk.roll_day("day-one", engine.cfg.capital_usd);
+    risk.observe_equity(engine.cfg.capital_usd * 0.9);
+    risk.roll_day("day-two", engine.cfg.capital_usd);
+    ensure!(
+        risk.hard_circuit && risk.soft_circuit && !risk.can_open().0,
+        "circuit reset across day boundary"
+    );
+    let mut banned = fixture(ts, 99.5, 100.);
+    let snap = &mut banned.get_mut("BTC").unwrap().snap;
+    snap.coin = "SKHYNIX".into();
+    ensure!(
+        crate::universe::is_banned_from_cfg(&snap.coin, &engine.cfg)
+            && crate::signals::evaluate_entry(snap, &engine.cfg, ts).action == "reject",
+        "blacklist"
+    );
+    Ok(
+        json!({"ok":true,"aggregate_entry_leverage":{"okx":leverage_okx,"hl":leverage_hl},"flat_heartbeats":120,"confirmation":true,"one_leg_send_fill_and_rejection":true,"unresolved_exposure_detected":true,"state_round_trip":true,"single_trade_stop":true,"funding_once":true,"sticky_circuit":true,"blacklist":true}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn deterministic_paper_acceptance() {
+        let cfg = crate::config::load_config(None).unwrap();
+        super::check(&cfg).unwrap();
+    }
+    #[test]
+    fn delayed_settlement_survives_exit_and_restart() {
+        use super::*;
+        let cfg = crate::config::load_config(None).unwrap();
+        let boundary = crate::timeutil::HOUR_MS;
+        let mut engine = Engine::new(cfg.clone(), None, boundary - 100_000).unwrap();
+        for ts in [boundary - 100_000, boundary - 90_000] {
+            let mut m = fixture(ts, 99.5, 100.);
+            m.get_mut("BTC").unwrap().snap.okx_funding_time_ms = Some(boundary);
+            engine.step(&m, ts).unwrap();
+        }
+        let qty = engine.state.portfolio.positions["BTC"].qty;
+        let ts = boundary + 1000;
+        let mut m = fixture(ts, 100., 100.);
+        m.get_mut("BTC").unwrap().snap.okx_funding_time_ms =
+            Some(boundary + 8 * crate::timeutil::HOUR_MS);
+        engine.step(&m, ts).unwrap();
+        assert!(engine.state.portfolio.positions.is_empty());
+        assert_eq!(engine.state.portfolio.funding, 0.);
+        let saved = serde_json::to_value(&engine.state).unwrap();
+        let mut resumed =
+            Engine::new(cfg, Some(serde_json::from_value(saved).unwrap()), ts).unwrap();
+        m.get_mut("BTC")
+            .unwrap()
+            .settled_okx
+            .insert(boundary, 0.0007);
+        for t in [ts + 1000, ts + 2000] {
+            resumed.step(&m, t).unwrap();
+        }
+        assert!((resumed.state.portfolio.funding + qty * 100. * 0.0007).abs() < 1e-10);
+        assert_eq!(
+            resumed
+                .events
+                .iter()
+                .filter(|e| e["type"] == "funding_okx")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn okx_boundary_mark_tolerates_modest_host_clock_skew() {
+        use super::*;
+        let cfg = crate::config::load_config(None).unwrap();
+        let boundary = crate::timeutil::HOUR_MS;
+        let mut engine = Engine::new(cfg, None, boundary - 100_000).unwrap();
+        for ts in [boundary - 100_000, boundary - 90_000] {
+            let mut m = fixture(ts, 99.5, 100.);
+            m.get_mut("BTC").unwrap().snap.okx_funding_time_ms = Some(boundary);
+            engine.step(&m, ts).unwrap();
+        }
+        let qty = engine.state.portfolio.positions["BTC"].qty;
+        // Simulate local clock lagging OKX server timestamp by 1.5s.
+        let local_now = boundary + 500;
+        let mut m = fixture(local_now, 99.5, 100.);
+        let btc = m.get_mut("BTC").unwrap();
+        btc.okx_mark_ms = Some(boundary + 2_000);
+        btc.settled_okx.insert(boundary, 0.0005);
+        btc.snap.okx_funding_time_ms = Some(boundary + 8 * crate::timeutil::HOUR_MS);
+        engine.step(&m, local_now).unwrap();
+        assert!((engine.state.portfolio.funding + qty * 99.5 * 0.0005).abs() < 1e-10);
+        assert!(engine
+            .events
+            .iter()
+            .all(|e| e["reason"] != "missing_boundary_mark"));
+    }
+
+    #[test]
+    fn paper_rejects_directional_and_cross_venue_strategies() {
+        use super::*;
+        let base = crate::config::load_config(None).unwrap();
+        for name in [
+            "grid",
+            "ma_trend",
+            "cross_venue_basis",
+            "okx_perp_vs_expiry",
+        ] {
+            let mut cfg = base.clone();
+            cfg.strategy = name.into();
+            assert!(
+                Engine::new(cfg, None, 60_000).is_err(),
+                "{name} should be rejected in paper mode"
+            );
+        }
+    }
+
+    #[test]
+    fn thin_book_skips_open_instead_of_flattening_one_leg() {
+        use super::*;
+        let mut cfg = crate::config::load_config(None).unwrap();
+        cfg.strategy = "confirmed_hl_okx_basis".into();
+        let mut engine = Engine::new(cfg, None, 60_000).unwrap();
+        // confirmed_hl_okx_basis needs two consecutive bars above threshold; provide thin HL book
+        // so opening_qty preview fails to hedge and skips cleanly with zero fees lost.
+        for ts in [60_000, 70_000, 80_000] {
+            let mut m = fixture(ts, 99.0, 100.);
+            m.get_mut("BTC").unwrap().snap.hl_book.bids[0].sz_base = 0.001;
+            engine.step(&m, ts).unwrap();
+        }
+        assert!(engine.state.portfolio.positions.is_empty());
+        assert_eq!(engine.state.portfolio.fees, 0.0);
+        assert!(engine.events.iter().all(|e| e["type"] != "exec"));
+    }
+
+    #[test]
+    fn expired_pending_okx_emits_gap_and_clears() {
+        use super::*;
+        let cfg = crate::config::load_config(None).unwrap();
+        let boundary = crate::timeutil::HOUR_MS;
+        let mut engine = Engine::new(cfg, None, boundary - 100_000).unwrap();
+        for ts in [boundary - 100_000, boundary - 90_000] {
+            let mut m = fixture(ts, 99.5, 100.);
+            m.get_mut("BTC").unwrap().snap.okx_funding_time_ms = Some(boundary);
+            engine.step(&m, ts).unwrap();
+        }
+        let ts = boundary + 1000;
+        let mut m = fixture(ts, 100., 100.);
+        m.get_mut("BTC").unwrap().snap.okx_funding_time_ms =
+            Some(boundary + 8 * crate::timeutil::HOUR_MS);
+        engine.step(&m, ts).unwrap();
+        assert!(!engine.settlement_coins().is_empty());
+        let later = boundary + 8 * crate::timeutil::DAY_MS;
+        let m_later = fixture(later, 100., 100.);
+        engine.step(&m_later, later).unwrap();
+        assert!(engine.settlement_coins().is_empty());
+        assert!(engine
+            .events
+            .iter()
+            .any(|e| e["reason"] == "settlement_history_expired"));
+    }
+}

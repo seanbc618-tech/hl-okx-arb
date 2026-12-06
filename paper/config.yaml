@@ -1,6 +1,6 @@
 # Paper MVP defaults. Do not loosen thresholds or raise leverage to chase 30% APY.
-# Active plugin. Override: python -m paper.cli backtest --strategy NAME
-# List: python -m paper.cli list-strategies
+# Active plugin. Override: cargo run -- backtest --strategy NAME
+# List: cargo run -- list-strategies
 strategy: hl_okx_basis
 capital_usd: 10000
 leverage: 2

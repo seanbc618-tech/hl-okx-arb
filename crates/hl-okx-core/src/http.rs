@@ -55,6 +55,7 @@ pub fn assert_public_hl(body: &Value) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
 pub struct PublicClient {
     inner: reqwest::blocking::Client,
 }
@@ -114,7 +115,9 @@ impl PublicClient {
     }
 
     pub fn probe(&self, url: &str, timeout: Duration) -> Value {
-        let _ = assert_public_url(url);
+        if let Err(error) = assert_public_url(url) {
+            return json_probe(url, None, 0, "", "", Some(error.to_string()));
+        }
         let sent = self
             .inner
             .get(url)

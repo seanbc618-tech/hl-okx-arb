@@ -914,13 +914,19 @@ pub fn json_i64(v: &Value) -> Option<i64> {
     }
 }
 
-fn funding_events(pack: &Value) -> (Vec<(i64, f64)>, Vec<(i64, f64)>) {
+fn funding_events(pack: &Value, archive: bool) -> (Vec<(i64, f64)>, Vec<(i64, f64)>) {
     let mut okx = Vec::new();
     if let Some(rows) = pack.get("okx_funding").and_then(|v| v.as_array()) {
         for r in rows {
             if let (Some(t), Some(rate)) = (
                 r.get("fundingTime").and_then(json_i64),
-                r.get("fundingRate").and_then(json_f64),
+                r.get(if archive {
+                    "realizedRate"
+                } else {
+                    "fundingRate"
+                })
+                .and_then(json_f64)
+                .filter(|v| v.is_finite()),
             ) {
                 okx.push((t, rate));
             }
@@ -1057,12 +1063,7 @@ fn conclusion(
         } else {
             format!("Neither side of the hourly mid reached the {thr:.0} bps entry.")
         };
-        let locked_note = if coin == "BTC" {
-            " The minimum is the negative extreme; it is not a two-sided max of about 7.94 bps."
-        } else {
-            ""
-        };
-        return format!("{coin} hourly mid spread mean {mean_s}, median {med_s}, min {min_s} (OKX below HL), max {max_s} (OKX above HL). {reach}{locked_note} Trades {n_trades}. This sample does not support a 30% annualized claim.");
+        return format!("{coin} hourly mid spread mean {mean_s}, median {med_s}, min {min_s} (OKX below HL), max {max_s} (OKX above HL). {reach} Trades {n_trades}. This sample does not support a 30% annualized claim.");
     }
     if name == "confirmed_hl_okx_basis" {
         return format!("{coin} confirmed_hl_okx_basis requires two consecutive hourly closes past the {thr:.0} bps gate, same sign, before a candle entry. Stop, 24h/48h hold, and the 27 bps taker-plus-slip reserve are unchanged. Hourly closes are not books. Trades {n_trades}, PnL {}. This is not a 30% annualized claim.", fmt_nd(Some(pnl), 4));
@@ -1278,7 +1279,20 @@ fn build_report(
     })
 }
 
+pub(crate) fn gap_report(strategy: &str, coin: &str, reason: &str, coverage: Value) -> Value {
+    json!({
+        "strategy":strategy,"coin":coin,"status":"INVALID_DECLARED_GAP","coverage":coverage,
+        "performance":{"trades":null,"pnl":null,"entered":null,"end_equity":null,"max_drawdown_pct":null},
+        "known_next_settlement":{"max_best_edge_bps":null},"funding":{"max_known_edge_bps":null},
+        "trades":null,"not_live_trading":true,
+        "conclusion":format!("INVALID_DECLARED_GAP — {reason}")
+    })
+}
+
 fn render_markdown(report: &Value) -> String {
+    if report["status"] == "INVALID_DECLARED_GAP" {
+        return format!("{}\n", report["conclusion"].as_str().unwrap_or_default());
+    }
     let p = &report["performance"];
     let s = &report["spread_stats_bps"];
     let c = &report["costs"];
@@ -1428,7 +1442,7 @@ fn attach_refresh(cfg: &Config, strategy_name: &str, report: &mut Value) -> Resu
         return Ok(());
     }
     let pack: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
-    let (okx, hl) = funding_events(&pack);
+    let (okx, hl) = funding_events(&pack, false);
     let (interval_h, interval_source) =
         infer_okx_interval_hours(&okx.iter().map(|(t, _)| *t).collect::<Vec<_>>());
     let bars = build_bars(&pack);
@@ -1466,8 +1480,38 @@ pub fn run_backtest(
     write: bool,
     coin: &str,
 ) -> Result<Value> {
+    run_backtest_from_archive(
+        cfg,
+        strategy_name,
+        days,
+        refresh,
+        reports_dir,
+        write,
+        coin,
+        None,
+    )
+}
+
+pub fn run_backtest_from_archive(
+    cfg: &Config,
+    strategy_name: Option<&str>,
+    days: i64,
+    refresh: bool,
+    reports_dir: Option<&Path>,
+    write: bool,
+    coin: &str,
+    archive: Option<&Path>,
+) -> Result<Value> {
     let coin = coin.to_uppercase();
     let name = resolve_strategy_name(cfg, strategy_name)?;
+    if archive.is_some()
+        && matches!(
+            name.as_str(),
+            "cross_venue_basis" | "cross_venue_funding" | "okx_perp_vs_expiry"
+        )
+    {
+        bail!("this archive format is for Hyperliquid/OKX linear perpetuals");
+    }
     if name == "cross_venue_basis" || name == "cross_venue_funding" {
         return crate::venues::cross_sim::run_cross_backtest(
             cfg,
@@ -1484,26 +1528,79 @@ pub fn run_backtest(
     }
     let mut cfg = cfg.clone();
     ensure_coin_spec(&mut cfg, &coin);
-    let pack = load_pack(&cfg, &coin, days, refresh)?;
-    let (okx, hl) = funding_events(&pack);
+    let pack = if let Some(path) = archive {
+        let mut data: Value = serde_json::from_reader(
+            fs::File::open(path).with_context(|| path.display().to_string())?,
+        )?;
+        if data["coin"] != coin || data["days"] != days {
+            bail!("archive does not match requested coin and days");
+        }
+
+        data["_cache"] = json!(path.display().to_string());
+        data["_refreshed"] = json!(false);
+        data
+    } else {
+        load_pack(&cfg, &coin, days, refresh)?
+    };
+    let (okx, hl) = funding_events(&pack, archive.is_some());
     let (interval_h, interval_source) =
         infer_okx_interval_hours(&okx.iter().map(|(t, _)| *t).collect::<Vec<_>>());
     let bars = build_bars(&pack);
-    let mut host = BacktestHost::new(&cfg, &name, &coin)?;
-    host.run_bars(&bars, &okx, &hl, interval_h, interval_source);
-    let mut report = build_report(
-        &cfg,
-        &name,
-        &pack,
-        &host,
-        &bars,
-        &okx,
-        &hl,
-        interval_h,
-        interval_source,
-        &coin,
-    );
-    if coin == "BTC" && days == 30 {
+    let invalid_archive = if archive.is_some() {
+        let start = pack["start_ms"].as_i64().context("missing archive start")?;
+        let end = pack["end_ms"].as_i64().context("missing archive end")?;
+        let okx_times: Vec<_> = okx.iter().map(|row| row.0).collect();
+        let hl_times: Vec<_> = hl.iter().map(|row| row.0).collect();
+        let expected = days
+            .checked_mul(24)
+            .filter(|n| *n > 0 && *n <= 180 * 24)
+            .context("invalid archive duration")?;
+        let candles_ok = bars.len() as i64 == expected
+            && end.checked_sub(start) == Some(expected * HOUR_MS)
+            && bars.iter().enumerate().all(|(i, b)| {
+                b.ts == start + i as i64 * HOUR_MS
+                    && [b.okx, b.hl]
+                        .iter()
+                        .all(|p| p.is_some_and(|x| x.is_finite() && x > 0.))
+            });
+        pack["coverage"]["status"] != "COMPLETE"
+            || !candles_ok
+            || !crate::funding::covers_window(&okx_times, interval_h, start, end)
+            || !crate::funding::covers_window(&hl_times, Some(1.), start, end)
+    } else {
+        false
+    };
+    let mut report = if invalid_archive || bars.is_empty() || okx.is_empty() || hl.is_empty() {
+        let coverage = json!({"matched_hourly_bars":bars.len(),"okx_funding_events":okx.len(),"hl_funding_events":hl.len(),"start_ms":pack["start_ms"],"end_ms":pack["end_ms"]});
+        let mut gap = gap_report(
+            &name,
+            &coin,
+            "incomplete candles or settled funding",
+            coverage.clone(),
+        );
+        gap["sample"] = coverage;
+        gap
+    } else {
+        let mut host = BacktestHost::new(&cfg, &name, &coin)?;
+        host.run_bars(&bars, &okx, &hl, interval_h, interval_source);
+        build_report(
+            &cfg,
+            &name,
+            &pack,
+            &host,
+            &bars,
+            &okx,
+            &hl,
+            interval_h,
+            interval_source,
+            &coin,
+        )
+    };
+    if coin == "BTC"
+        && days == 30
+        && archive.is_none()
+        && report["status"] != "INVALID_DECLARED_GAP"
+    {
         attach_refresh(&cfg, &name, &mut report)?;
     }
     if write {

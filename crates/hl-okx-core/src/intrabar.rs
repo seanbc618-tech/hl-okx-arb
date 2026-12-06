@@ -161,8 +161,8 @@ pub fn build_document(cfg: &Config, pack: &Value) -> Result<Value> {
             "pulled_end_exclusive_bjt": window.get("end_bjt").cloned().unwrap_or(Value::Null),
             "hourly_already_reported": cite,
             "okx": {
-                "1m": {"n": window["okx"]["1m"]["n"], "gaps": window["okx"]["1m"].get("gaps").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0), "unconfirmed": window["okx"]["1m"].get("unconfirmed").cloned().unwrap_or(Value::Null)},
-                "5m": {"n": window["okx"]["5m"]["n"], "gaps": window["okx"]["5m"].get("gaps").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0), "unconfirmed": window["okx"]["5m"].get("unconfirmed").cloned().unwrap_or(Value::Null)},
+                "1m": {"n": window["okx"]["1m"]["n"], "status":window["okx"]["1m"]["status"], "gaps": window["okx"]["1m"].get("gaps").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0), "unconfirmed": window["okx"]["1m"].get("unconfirmed").cloned().unwrap_or(Value::Null)},
+                "5m": {"n": window["okx"]["5m"]["n"], "status":window["okx"]["5m"]["status"], "gaps": window["okx"]["5m"].get("gaps").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0), "unconfirmed": window["okx"]["5m"].get("unconfirmed").cloned().unwrap_or(Value::Null)},
             },
             "hl": {
                 "1m": {"n_returned": window["hl"]["1m"]["n_returned"], "n_open_in_window": window["hl"]["1m"]["n_open_in_window"]},
@@ -181,7 +181,9 @@ pub fn build_document(cfg: &Config, pack: &Value) -> Result<Value> {
             && row["hl"]["5m"]["n_open_in_window"].as_i64().unwrap_or(-1) == 0
     });
     let okx_full = rows.iter().all(|row| {
-        row["okx"]["1m"]["n"].as_i64().unwrap_or(0) > 0
+        row["okx"]["1m"]["status"] != "INVALID_DECLARED_GAP"
+            && row["okx"]["5m"]["status"] != "INVALID_DECLARED_GAP"
+            && row["okx"]["1m"]["n"].as_i64().unwrap_or(0) > 0
             && row["okx"]["5m"]["n"].as_i64().unwrap_or(0) > 0
             && row["okx"]["1m"]["gaps"].as_i64().unwrap_or(1) == 0
             && row["okx"]["5m"]["gaps"].as_i64().unwrap_or(1) == 0
@@ -204,7 +206,7 @@ pub fn build_document(cfg: &Config, pack: &Value) -> Result<Value> {
         "sources": pack.get("sources").cloned().unwrap_or(Value::Null),
         "not_used": pack.get("not_used").cloned().unwrap_or(Value::Null),
         "hl_recent_control": pack.get("hl_recent_control").cloned().unwrap_or(Value::Null),
-        "data_file": format!("backtest/data/{DATA_NAME}"),
+        "data_file": pack["data_file"].as_str().map(str::to_owned).unwrap_or_else(|| format!("backtest/data/{DATA_NAME}")),
         "windows": rows,
         "stop": stop,
     }))

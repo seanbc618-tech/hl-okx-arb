@@ -4,47 +4,37 @@
 
 克隆本仓库 <https://github.com/seanbc618-tech/hl-okx-arb> 之后，所有命令默认在仓库根目录执行（原稿里的 `/workspace/hl-okx-arb/` 即该根目录）。
 
-## Rust（2026-11-28 起的主入口）
+## Rust 主入口
 
-日常命令走 Rust。Python 树留在这次 PR 里，给已经落地的报告和黄金测试当对照。等主 BOT 另外复核过数值，再另开 PR 删 Python。这一份不删 Python，也不把迁移说成 Python 已经不在。
-
-需要 Rust 1.85 或更新（本机用 rustc 1.100.1 编过）。仓库没有 GitHub Actions，所以没有 CI 绿灯可以报。本机 `cargo test --workspace` 在 2026-11-28 通过（含 `crates/hl-okx-core/tests/parity.rs` 对照锁定 JSON 的笔数、权益和价差）。
+在仓库根目录运行。需要 Rust 1.88 或更新，日常命令也可通过 `paper/run.sh` 执行。
 
 ```bash
-cargo test --workspace
-cargo run --quiet -- list-strategies
-cargo run --quiet -- backtest --strategy hl_okx_basis --coin BTC --days 30
-cargo run --quiet -- backtest --strategy funding_carry --coin BTC --days 30
-cargo run --quiet -- backtest --strategy hl_okx_basis --coin NEAR --days 90
-cargo run --quiet -- backtest-universe --days 30
-cargo run --quiet -- backtest --strategy cross_venue_basis --left okx --right bitget --coin BTC
-cargo run --quiet -- backtest --strategy cross_venue_funding --left okx --right bitget --coin ETH
-cargo run --quiet -- backtest-venues
-cargo run --quiet -- edge-search
-cargo run --quiet -- stress-alt-basis
-cargo run --quiet -- stress-alt-intrabar
-cargo run --quiet -- scan
+cargo test --workspace --locked
+cargo run --locked -- accept
+cargo run --locked -- list-strategies
+cargo run --locked -- backtest-btc --days 30
+cargo run --locked -- backtest --strategy funding_carry --coin BTC --days 30
+cargo run --locked -- backtest-universe --days 30
+cargo run --locked -- backtest-venues
+cargo run --locked -- stress-alt-basis
+cargo run --locked -- stress-alt-intrabar
+cargo run --locked -- scan
+cargo run --locked -- edge-search
+cargo run --locked -- rtt
+cargo run --locked -- paper --duration-seconds 120 --interval-seconds 10 --run-dir /tmp/hl-okx-paper-run
+cargo run --locked -- download --coin BTC --days 30 --output-dir /tmp/hl-okx-archives
+cargo run --locked -- research-snapshot
+cargo run --locked -- research-snapshot --detailed
 ```
 
-默认策略仍是 `hl_okx_basis`。`--left` / `--right` 只给 `cross_venue_basis` 和 `cross_venue_funding`。这两个插件拒绝 Hyperliquid+OKX 这一对，也不套用 32/40 或结算对齐的 27 bps。
+- `accept` 使用合成盘口离线检查状态恢复、成交回补、资金费、止损和熔断。公共接口延迟由 `rtt` 独立测量。
+- `paper` 使用公共盘口模拟成交，记录轮询耗时、超时、事件、权益和信号。默认每 10 秒启动一轮，抓取和处理计入周期。行情请求最多等待 10 秒。同向信号仍须在 3–15 秒内连续确认。常规纸面运行与测试样本使用独立的 `--run-dir`。默认状态和日志目录是 `paper/state` 和 `paper/logs`。
+- 回测、扫描和 RTT 等命令在 `paper/reports/rust/run_*` 新建报告目录。可用 `--reports-dir` 指定独立的父目录。新历史数据通过 `download`、`download-venue`、`download-fx` 或 `stress-alt-intrabar --fetch` 单独归档。供给方历史缺口按采集结果保留。线性回测用 `backtest --archive FILE` 读取新归档。跨所回测可把两所和所需 FX 下载到同一个目录，再用 `backtest --venue-archive-dir DIR` 读取。
+- 纸面开仓按场所扣除已有仓位占用的初始保证金、MMR 缓冲和未实现损失，再为新仓预留手续费及买卖价差。OKX 按已公布的实际费率和结算时间入账；纸面名义采用交易所时间戳距结算不超过 60 秒的公开标记价，事件里记录价格和时间。缺少该价格的结算记为缺口。已到期但费率延迟公布的项目保存在状态文件中，平仓或重启后仍可核销。
+- 新归档按请求窗口验证行情、资金费和所需的小时汇率。缺口报告使用 `INVALID_DECLARED_GAP`，收益和相关指标为 `null`。七天研究快照的两所资金费记录均位于同一个左闭右开时间窗口。
+- 默认使用 `hl_okx_basis`。现有 32/40 bps 进场门槛、27 bps 资金费进场门槛和共享风险配置继续生效。资金费与盘口的限制见 [策略说明](STRATEGY.md)。
 
-`--refresh` 和 `stress-alt-intrabar --fetch` 会拒绝，不重写 `backtest/data/btc_30d.json`（git blob `3d5039d2f1756be144566344aa6a266811b3f6fa`）、`btc_30d_refresh.json`、已有的 `*_30d.json` / `*_90d.json` / `*_180d.json`，也不重写 `backtest/data/xvenue/`。新报告写到 `paper/reports/rust/`（可用 `--reports-dir` 改地方），不覆盖已经落地的 `MULTI_PAIR*`、`BTC_BACKTEST*`、`stress_alt_basis*` 和原来的 `paper/reports/backtest_*.md`。
-
-`cargo run --quiet -- paper` 直接退出，不启动纸面进程。不要用它去重启第 0 节那一轮。
-
-锁定口径没有放宽：资本 10,000 USD，每边 2x，硬顶 3x，软熔断 5%、硬熔断 8%、单日亏损 4%，单笔盯市止损 0.8%，逐仓。清算缓冲是相加的 `equity/notional >= 1/L + 3×当时 MMR`，不是 `max()`。HL+OKX 进场仍是主力 32 bps、次级 40 bps（19 taker + 8 或 16 滑点 + 5 缓冲）。资金费进场门槛仍是 19 taker + 8 滑点 = 27 bps。`patient_funding_carry` 只有插件自己的 30 天复核/翻向时钟，共享风控不变，没有把 27 bps 放低。`overlap_carry_screen` 只筛选，不下单，价差旗标 40 bps。`okx_perp_vs_expiry` 是 OKX USDT 永续对交割线性 `USD_UM`，四腿 taker 20 bps + 8 滑点 = 28 成本，进场仍是 32，持仓 24h/48h，不是拿到期，也不是反向 `BTC-USD`。`confirmed_hl_okx_basis` 要连续两根同号收盘越过 32/40。`grid` 和 `ma_trend` 是可选的方向策略，不是套利。黑名单仍是 SKHYNIX / SKHX / SKHY 及等价写法。
-
-跨所进场门槛是 `2*(taker_a+taker_b)+4*1+2` bps。成交上扣的成本是这个门槛减去只用于进场门的 2 bp。Maker 费率可以记在场所说明里，不当成成交。资金费只计未来 24 小时内下一笔已经印出来的结算。缺费率是未知，不是 0。正费率表示多头付给空头。回测成交是下一小时的 USD 收盘，不是订单簿。
-
-`scan` 只做分析：已经登记的场所 × BTC、ETH、SOL。同一标的的跨所价差，加上已经印出的下一笔资金费。插件意向丢弃。价格用公开 mark、last，或 dYdX indexer oracle，不用 bid/ask/L2。没有交易所时间戳时，可以因为这一次响应到达而标成新鲜，报告里会写明这个限制。混合报价用 Kraken 公开 last 的 USDT/USD 和 USDC/USD。缺 FX 就跳过该桶，不用 1.0 代替。Bybit 和 Binance 按实跳过：不编一套 Binance taker 表，也不把记得的 5 bp VIP0 当成已读到的费率。缺数据不是 0。
-
-`edge-search` 读 `backtest/data/xvenue/` 里 SOL 和其他已下载的流动币小时收盘（新文件，不覆盖 BTC/ETH 和 `fx_*.json`），按各交易对自己的门槛做下一小时收盘成交，并另读一轮公开 bid/ask。收盘不是订单簿。场所公布的 24 小时成交额低于共享名义时，不把那一行记成成交；缺成交额不是 0。报告写到 `paper/reports/rust/edge_search_*.md`。下载新缓存用 `PYTHONPATH=. python3 -m paper.venues.fetch_extension`，已有文件会拒绝覆盖。
-
-HTTP 客户端不加鉴权头，不读交易密钥，不下实盘单。
-
-下面第 1 节起的 Python 命令仍是对照实现。新的一轮请用上面的 `cargo` 命令。
-
-`paper/run.sh` 会 `cd` 到根目录、设置 `PYTHONPATH`，并使用项目内 `venv/bin/python`。它是 Python 对照路径，不是这次的主入口。
+以下各节归档了 Python 对照实现和原机实验说明。当前 `paper/run.sh` 走 Rust。历史命令可通过对应的 Python 模块复核。
 
 ---
 
@@ -231,14 +221,14 @@ pgrep -af "paper.cli paper" || true
 短时前台（例如 2 分钟）：
 
 ```bash
-paper/run.sh paper --duration-seconds 120 --interval-seconds 15
+paper/run.sh paper --duration-seconds 120 --interval-seconds 10
 ```
 
 24 小时墙上时钟后台示例：
 
 ```bash
 mkdir -p paper/logs paper/state
-nohup paper/run.sh paper --duration-seconds 86400 --interval-seconds 15 \
+nohup paper/run.sh paper --duration-seconds 86400 --interval-seconds 10 \
   >> paper/logs/paper_24h.stdout 2>&1 &
 echo "$!" > paper/state/paper_24h.pid
 ```

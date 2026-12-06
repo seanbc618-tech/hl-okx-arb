@@ -177,7 +177,7 @@ pub fn intent_is_banned(cfg: &Config, intent: &Intent) -> bool {
     is_banned_from_cfg(&intent.symbol, cfg) || is_banned_from_cfg(&intent.reason, cfg)
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RiskState {
     pub peak_equity: f64,
     pub day_start_equity: f64,
@@ -186,9 +186,13 @@ pub struct RiskState {
     pub hard_circuit: bool,
     pub hard_reason: String,
     pub soft_reason: String,
+    #[serde(skip)]
     capital_usd: f64,
+    #[serde(skip)]
     soft_pct: f64,
+    #[serde(skip)]
     hard_pct: f64,
+    #[serde(skip)]
     daily_pct: f64,
 }
 
@@ -207,6 +211,14 @@ impl RiskState {
             hard_pct: cfg.risk.hard_drawdown_pct / 100.0,
             daily_pct: cfg.risk.daily_loss_pct / 100.0,
         }
+    }
+
+    pub(crate) fn configure(&mut self, cfg: &Config) {
+        let current = Self::new(cfg);
+        self.capital_usd = current.capital_usd;
+        self.soft_pct = current.soft_pct;
+        self.hard_pct = current.hard_pct;
+        self.daily_pct = current.daily_pct;
     }
 
     pub fn roll_day(&mut self, day_key: &str, equity: f64) {

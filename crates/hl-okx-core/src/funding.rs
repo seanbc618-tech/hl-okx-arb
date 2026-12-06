@@ -54,6 +54,34 @@ pub fn infer_okx_interval_hours(funding_times_ms: &[i64]) -> (Option<f64>, &'sta
     }
 }
 
+/// Funding prints can arrive slightly before or after the scheduled hour.
+pub(crate) fn covers_window(times: &[i64], hours: Option<f64>, start: i64, end: i64) -> bool {
+    const SLOT_JITTER_MS: u64 = 300_000;
+    let Some(hours) = hours.filter(|h| h.is_finite() && h.fract() == 0. && (1.0..=24.).contains(h))
+    else {
+        return false;
+    };
+    let step = hours as i64;
+    let slots: std::collections::BTreeSet<_> = times
+        .iter()
+        .filter_map(|&t| {
+            let slot = (t + HOUR_MS / 2).div_euclid(HOUR_MS);
+            (t.abs_diff(slot * HOUR_MS) <= SLOT_JITTER_MS).then_some(slot)
+        })
+        .collect();
+    let Some(&anchor) = slots.first() else {
+        return false;
+    };
+    if start < 0 || end <= start {
+        return false;
+    }
+    let first = start / HOUR_MS + i64::from(start % HOUR_MS != 0);
+    let first = first + (anchor - first).rem_euclid(step);
+    let end_slot = end / HOUR_MS + i64::from(end % HOUR_MS != 0);
+    let mut expected = (first..end_slot).step_by(step as usize).peekable();
+    expected.peek().is_some() && expected.all(|slot| slots.contains(&slot))
+}
+
 fn slots_after(first_ms: Option<i64>, now_ms: i64, end_ms: i64, step_ms: Option<i64>) -> i64 {
     let Some(mut t) = first_ms else {
         return 0;

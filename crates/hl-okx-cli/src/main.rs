@@ -1,15 +1,15 @@
 //! Rust CLI for the HL x OKX paper and backtest program.
 //!
 //! Public market data only. This binary does not attach API keys, does not
-//! send orders, and does not start the live paper loop. New reports go under
+//! send orders. Paper execution is simulated against public books. New reports go under
 //! `paper/reports/rust/` so already-landed Python reports stay untouched.
 
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
 use hl_okx_core::config::load_config;
 use hl_okx_core::expiry::run_expiry_backtest;
-use hl_okx_core::intrabar::{self, refuse_fetch_overwrite};
-use hl_okx_core::sim::run_backtest;
+use hl_okx_core::intrabar;
+use hl_okx_core::sim::{run_backtest, run_backtest_from_archive};
 use hl_okx_core::strategy::{list_strategies, resolve_strategy_name};
 use hl_okx_core::stress;
 use hl_okx_core::universe_run::run_universe;
@@ -32,6 +32,56 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Run the deterministic paper acceptance replay.
+    Accept,
+    /// Archive a public market research snapshot.
+    ResearchSnapshot {
+        /// Archive contract overlap, raw per-coin books and seven-day funding as well.
+        #[arg(long)]
+        detailed: bool,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
+    /// Download public hourly HL and OKX history into a new archive.
+    Download {
+        #[arg(long, default_value = "BTC")]
+        coin: String,
+        #[arg(long, default_value_t = 30)]
+        days: i64,
+        #[arg(long)]
+        output_dir: PathBuf,
+    },
+    /// Archive a public cross-venue hourly history window.
+    DownloadVenue {
+        #[arg(long)]
+        venue: String,
+        #[arg(long)]
+        coin: String,
+        #[arg(long)]
+        start_ms: i64,
+        #[arg(long)]
+        end_ms: i64,
+        #[arg(long)]
+        output_dir: PathBuf,
+    },
+    /// Archive public Kraken USDT/USD and USDC/USD hourly close data.
+    DownloadFx {
+        #[arg(long)]
+        start_ms: i64,
+        #[arg(long)]
+        end_ms: i64,
+        #[arg(long)]
+        output_dir: PathBuf,
+    },
+    /// Run the BTC backtest against the frozen cache.
+    BacktestBtc {
+        #[arg(long, default_value_t = 30)]
+        days: i64,
+        #[arg(long)]
+        strategy: Option<String>,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Analysis-only public scan. No orders and no keys.
     Scan {
         #[arg(long)]
@@ -48,6 +98,12 @@ enum Cmd {
         /// Refused. Locked caches are read-only.
         #[arg(long)]
         refresh: bool,
+        /// Replay a complete HL/OKX linear archive from the download command.
+        #[arg(long, conflicts_with = "refresh")]
+        archive: Option<PathBuf>,
+        /// Replay downloaded cross-venue and optional FX archives from this directory.
+        #[arg(long,conflicts_with_all=["refresh","archive"])]
+        venue_archive_dir: Option<PathBuf>,
         #[arg(long)]
         left: Option<String>,
         #[arg(long)]
@@ -78,24 +134,154 @@ enum Cmd {
         #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
-    /// 1m/5m check from the existing cache. --fetch will not overwrite that cache.
+    /// 1m/5m check using frozen data or a freshly archived public snapshot.
     StressAltIntrabar {
         #[arg(long)]
         fetch: bool,
         #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
-    /// Not started. The Python paper loop remains the reference and is not relaunched.
-    Paper,
+    /// Run a finite, public-market paper simulation.
+    Paper {
+        #[arg(long, default_value_t = 120)]
+        duration_seconds: u64,
+        #[arg(long, default_value_t = 10.0)]
+        interval_seconds: f64,
+        #[arg(long)]
+        strategy: Option<String>,
+        /// Use an isolated directory for logs and state.
+        #[arg(long)]
+        run_dir: Option<PathBuf>,
+    },
+    /// Measure public endpoint latency (five samples per endpoint).
+    Rtt {
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let destination = match &cli.cmd {
+        Cmd::ResearchSnapshot { reports_dir, .. }
+        | Cmd::Backtest { reports_dir, .. }
+        | Cmd::BacktestBtc { reports_dir, .. }
+        | Cmd::BacktestUniverse { reports_dir, .. }
+        | Cmd::BacktestVenues { reports_dir }
+        | Cmd::EdgeSearch { reports_dir }
+        | Cmd::Rtt { reports_dir }
+        | Cmd::Scan { reports_dir }
+        | Cmd::StressAltBasis { reports_dir }
+        | Cmd::StressAltIntrabar { reports_dir, .. } => reports_dir.as_deref(),
+        _ => None,
+    };
+    if let Some(dir) = destination {
+        validate_report_dir(dir)?;
+    }
+    let output = || -> Result<PathBuf> {
+        let cfg = load_config(None)?;
+        let default = hl_okx_core::sim::default_reports(&cfg);
+        hl_okx_core::download::report_directory(destination.unwrap_or(&default))
+    };
+    let report_dir = match &cli.cmd {
+        Cmd::ListStrategies
+        | Cmd::Paper { .. }
+        | Cmd::Download { .. }
+        | Cmd::DownloadVenue { .. }
+        | Cmd::DownloadFx { .. }
+        | Cmd::Accept
+        | Cmd::Backtest { refresh: true, .. } => None,
+        _ => Some(output()?),
+    };
+    if let Some(dir) = &report_dir {
+        println!("reports {}", dir.display());
+    }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
-        Cmd::Scan { reports_dir } => {
+        Cmd::Download {
+            coin,
+            days,
+            output_dir,
+        } => {
+            validate_report_dir(&output_dir)?;
+            let file =
+                hl_okx_core::download::linear(&load_config(None)?, &coin, days, &output_dir)?;
+            println!("{}", file.display());
+            0
+        }
+        Cmd::DownloadVenue {
+            venue,
+            coin,
+            start_ms,
+            end_ms,
+            output_dir,
+        } => {
+            validate_report_dir(&output_dir)?;
             let cfg = load_config(None)?;
-            let doc = run_scan(&cfg, true, reports_dir.as_deref(), None)?;
+            let path = hl_okx_core::download::venue_history(
+                &cfg,
+                &venue,
+                &coin,
+                start_ms,
+                end_ms,
+                &output_dir,
+            )?;
+            println!("{}", path.display());
+            0
+        }
+        Cmd::DownloadFx {
+            start_ms,
+            end_ms,
+            output_dir,
+        } => {
+            validate_report_dir(&output_dir)?;
+            println!(
+                "{}",
+                hl_okx_core::download::fx_history(start_ms, end_ms, &output_dir)?.display()
+            );
+            0
+        }
+        Cmd::ResearchSnapshot { detailed, .. } => {
+            let cfg = load_config(None)?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis()
+                .try_into()?;
+            let snapshot = hl_okx_core::venues::scan::fetch_public_snapshot(&cfg, now)?;
+            hl_okx_core::download::write_new_json(
+                &report_dir.as_ref().unwrap().join("public_snapshot.json"),
+                &snapshot,
+            )?;
+            if detailed {
+                hl_okx_core::research::collect(&cfg, report_dir.as_deref().unwrap())?;
+            }
+            0
+        }
+        Cmd::Accept => {
+            let result = hl_okx_core::paper::acceptance::check(&load_config(None)?)?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            0
+        }
+        Cmd::BacktestBtc {
+            days,
+            strategy,
+            reports_dir: _,
+        } => {
+            let report = run_backtest(
+                &load_config(None)?,
+                strategy.as_deref(),
+                days,
+                false,
+                report_dir.as_deref(),
+                true,
+                "BTC",
+            )?;
+            println!("{}", report["performance"]);
+            0
+        }
+        Cmd::Scan { .. } => {
+            let cfg = load_config(None)?;
+            let doc = run_scan(&cfg, true, report_dir.as_deref(), None)?;
             let counts = &doc["counts"];
             println!(
                 "scan {} beijing {} scanned {} skipped {} basis_clears {} funding_clears {} orders_submitted {}",
@@ -118,9 +304,11 @@ fn main() -> Result<()> {
             days,
             coin,
             refresh,
+            archive,
+            venue_archive_dir,
             left,
             right,
-            reports_dir,
+            reports_dir: _,
         } => {
             if refresh {
                 bail!("refusing --refresh: locked caches are read-only in this port");
@@ -140,17 +328,32 @@ fn main() -> Result<()> {
                     params.insert("coin".into(), serde_json::Value::String(coin.clone()));
                 }
             }
-            let report = if name == "okx_perp_vs_expiry" {
-                run_expiry_backtest(&cfg, reports_dir.as_deref(), true)?
+            let report = if let Some(directory) = venue_archive_dir.as_deref() {
+                if !matches!(name.as_str(), "cross_venue_basis" | "cross_venue_funding") {
+                    bail!("--venue-archive-dir requires a cross-venue strategy");
+                }
+                hl_okx_core::venues::cross_sim::run_cross_backtest_from_archive(
+                    &cfg,
+                    &name,
+                    Some(&coin),
+                    left.as_deref(),
+                    right.as_deref(),
+                    true,
+                    report_dir.as_deref(),
+                    Some(directory),
+                )?
+            } else if name == "okx_perp_vs_expiry" && archive.is_none() {
+                run_expiry_backtest(&cfg, report_dir.as_deref(), true)?
             } else {
-                run_backtest(
+                run_backtest_from_archive(
                     &cfg,
                     Some(&name),
                     days,
                     false,
-                    reports_dir.as_deref(),
+                    report_dir.as_deref(),
                     true,
                     &coin,
+                    archive.as_deref(),
                 )?
             };
             let perf = &report["performance"];
@@ -170,17 +373,17 @@ fn main() -> Result<()> {
             }
             0
         }
-        Cmd::BacktestUniverse { days, reports_dir } => {
+        Cmd::BacktestUniverse { days, .. } => {
             let cfg = load_config(None)?;
-            run_universe(&cfg, days, true, reports_dir.as_deref())?
+            run_universe(&cfg, days, true, report_dir.as_deref())?
         }
-        Cmd::BacktestVenues { reports_dir } => {
+        Cmd::BacktestVenues { .. } => {
             let cfg = load_config(None)?;
-            run_venue_shortlist(&cfg, true, reports_dir.as_deref())?
+            run_venue_shortlist(&cfg, true, report_dir.as_deref())?
         }
-        Cmd::EdgeSearch { reports_dir } => {
+        Cmd::EdgeSearch { .. } => {
             let cfg = load_config(None)?;
-            let doc = run_edge_search(&cfg, true, reports_dir.as_deref())?;
+            let doc = run_edge_search(&cfg, true, report_dir.as_deref())?;
             println!("{}", doc["verdict"].as_str().unwrap_or(""));
             if let Some(wrote) = doc.get("wrote") {
                 println!("wrote {}", wrote["markdown"].as_str().unwrap_or(""));
@@ -188,30 +391,53 @@ fn main() -> Result<()> {
             }
             0
         }
-        Cmd::StressAltBasis { reports_dir } => {
+        Cmd::StressAltBasis { .. } => {
             let cfg = load_config(None)?;
             let doc = stress::build_document(&cfg)?;
-            let (md, js) = stress::write_reports(&cfg, &doc, reports_dir.as_deref())?;
+            let (md, js) = stress::write_reports(&cfg, &doc, report_dir.as_deref())?;
             println!("{}", doc["verdict"].as_str().unwrap_or(""));
             println!("wrote {}", md.display());
             println!("wrote {}", js.display());
             0
         }
-        Cmd::StressAltIntrabar { fetch, reports_dir } => {
+        Cmd::StressAltIntrabar { fetch, .. } => {
             let cfg = load_config(None)?;
-            if fetch {
-                refuse_fetch_overwrite(&cfg)?;
-            }
-            let pack = intrabar::load_pack(&cfg)?;
+            let pack = if fetch {
+                hl_okx_core::download::intrabar(&cfg, report_dir.as_deref().unwrap())?
+            } else {
+                intrabar::load_pack(&cfg)?
+            };
             let doc = intrabar::build_document(&cfg, &pack)?;
-            intrabar::write_reports(&cfg, &doc, reports_dir.as_deref())?;
+            intrabar::write_reports(&cfg, &doc, report_dir.as_deref())?;
             println!("spread_measured {}", doc["spread_measured"]);
             println!("{}", doc["stop"].as_str().unwrap_or(""));
             0
         }
-        Cmd::Paper => {
-            eprintln!("refusing to start a paper process. The Python loop is the reference and this port does not relaunch it. No orders were sent.");
-            2
+        Cmd::Paper {
+            duration_seconds,
+            interval_seconds,
+            strategy,
+            run_dir,
+        } => {
+            if let Some(dir) = &run_dir {
+                validate_report_dir(dir)?;
+            }
+            let mut cfg = load_config(None)?;
+            cfg.strategy = resolve_strategy_name(&cfg, strategy.as_deref())?;
+            hl_okx_core::paper::runtime::run(
+                cfg,
+                duration_seconds,
+                interval_seconds,
+                run_dir.as_deref(),
+            )?;
+            0
+        }
+        Cmd::Rtt { .. } => {
+            if hl_okx_core::paper::runtime::rtt(&load_config(None)?, report_dir.as_deref())? {
+                0
+            } else {
+                2
+            }
         }
     };
     if code != 0 {
@@ -230,4 +456,84 @@ fn cmd_list() -> i32 {
         }
     }
     0
+}
+
+fn validate_report_dir(dir: &std::path::Path) -> Result<()> {
+    let cfg = load_config(None)?;
+    validate_report_dir_under(&cfg.repo_root, dir)
+}
+
+fn validate_report_dir_under(repo_root: &std::path::Path, dir: &std::path::Path) -> Result<()> {
+    use std::path::Component;
+
+    let root = std::fs::canonicalize(repo_root)?;
+    let mut ancestor = if dir.is_absolute() {
+        dir.to_owned()
+    } else {
+        std::env::current_dir()?.join(dir)
+    };
+    let mut tail: Vec<Option<std::ffi::OsString>> = Vec::new();
+    while !ancestor.exists() {
+        if ancestor.symlink_metadata().is_ok() {
+            bail!("invalid report directory {}", dir.display());
+        }
+        match ancestor.components().next_back() {
+            Some(Component::Normal(seg)) => tail.push(Some(seg.to_os_string())),
+            Some(Component::ParentDir) => tail.push(None),
+            Some(Component::CurDir) => {}
+            _ => bail!("invalid report directory {}", dir.display()),
+        }
+        if !ancestor.pop() {
+            bail!("invalid report directory {}", dir.display());
+        }
+    }
+    // Resolve existing symlinks before replaying uncreated path segments.
+    let mut resolved = std::fs::canonicalize(ancestor)?;
+    for segment in tail.into_iter().rev() {
+        match segment {
+            Some(seg) => resolved.push(seg),
+            None => {
+                if !resolved.pop() {
+                    bail!("invalid report directory {}", dir.display());
+                }
+            }
+        }
+    }
+    for protected in ["paper/reports", "backtest/data", "research"] {
+        if resolved.starts_with(root.join(protected)) {
+            bail!(
+                "use a separate report directory; {} contains historical artifacts",
+                dir.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_report_dir_under;
+    use std::path::PathBuf;
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn validate_report_dir_rejects_protected_and_parent_traversal() {
+        let root = repo_root();
+        assert!(validate_report_dir_under(&root, &root.join("backtest/data")).is_err());
+        assert!(validate_report_dir_under(&root, &root.join("paper/reports/new_sub")).is_err());
+        assert!(
+            validate_report_dir_under(&root, &root.join("nonexistent_dir/../backtest/data"))
+                .is_err()
+        );
+        assert!(
+            validate_report_dir_under(&root, &root.join("nonexistent_dir/../research/sub"))
+                .is_err()
+        );
+        assert!(
+            validate_report_dir_under(&root, &std::env::temp_dir().join("hl-okx-test-out")).is_ok()
+        );
+    }
 }

@@ -638,7 +638,7 @@ fn event_list(v: Option<&Value>) -> Vec<(i64, f64)> {
     rows
 }
 
-fn fx_map(root: &Path, name: &str) -> BTreeMap<i64, f64> {
+fn fx_map(root: &Path, name: &str, archive: bool) -> BTreeMap<i64, f64> {
     let path = root.join(format!("fx_{}.json", name.to_lowercase()));
     let mut out = BTreeMap::new();
     let Ok(text) = fs::read_to_string(path) else {
@@ -647,13 +647,18 @@ fn fx_map(root: &Path, name: &str) -> BTreeMap<i64, f64> {
     let Ok(doc) = serde_json::from_str::<Value>(&text) else {
         return out;
     };
+    if archive && (doc["pair"] != name || doc["coverage_status"] != "COMPLETE") {
+        return out;
+    }
     if let Some(rows) = doc.get("candles").and_then(|v| v.as_array()) {
         for row in rows {
             if let (Some(ts), Some(close)) = (
                 row.get("ts").and_then(|v| v.as_i64()),
                 row.get("close").and_then(json_f64),
             ) {
-                out.insert(ts, close);
+                if close.is_finite() && close > 0. {
+                    out.insert(ts, close);
+                }
             }
         }
     }
@@ -687,10 +692,33 @@ fn volume_usd(
 }
 
 pub fn build_pack(cfg: &Config, coin: &str, left: &str, right: &str) -> Result<Value> {
+    build_pack_from(
+        cfg,
+        coin,
+        left,
+        right,
+        &cfg.repo_root.join("backtest/data/xvenue"),
+        false,
+    )
+}
+
+fn build_pack_from(
+    cfg: &Config,
+    coin: &str,
+    left: &str,
+    right: &str,
+    root: &Path,
+    verify_archive: bool,
+) -> Result<Value> {
+    anyhow::ensure!(
+        !coin.is_empty()
+            && coin.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            && !crate::universe::is_banned_from_cfg(coin, cfg),
+        "invalid or blacklisted coin"
+    );
     if is_locked_hl_okx(left, right) {
         bail!("HL+OKX stays on the locked plugins; this host will not reprice that pair");
     }
-    let root = cfg.repo_root.join("backtest/data/xvenue");
     let left_spec = get_venue(left)?;
     let right_spec = get_venue(right)?;
     let left_path = root.join(format!("{}_{}.json", coin.to_lowercase(), left));
@@ -703,8 +731,29 @@ pub fn build_pack(cfg: &Config, coin: &str, left: &str, right: &str) -> Result<V
         &fs::read_to_string(&right_path)
             .with_context(|| format!("missing {}", right_path.display()))?,
     )?;
-    let usdt = fx_map(&root, "USDTUSD");
-    let usdc = fx_map(&root, "USDCUSD");
+    if verify_archive {
+        for (doc, venue) in [(&left_doc, left), (&right_doc, right)] {
+            anyhow::ensure!(
+                doc["venue"] == venue && doc["coin"] == coin,
+                "archive contract does not match replay"
+            );
+            anyhow::ensure!(
+                matches!(
+                    doc["coverage_status"].as_str(),
+                    Some("COMPLETE" | "INVALID_DECLARED_GAP")
+                ),
+                "unknown {venue} archive status"
+            );
+        }
+        for key in ["window_start_ms", "window_end_ms"] {
+            anyhow::ensure!(
+                left_doc[key].as_i64().is_some() && left_doc[key] == right_doc[key],
+                "archive windows differ"
+            );
+        }
+    }
+    let usdt = fx_map(root, "USDTUSD", verify_archive);
+    let usdc = fx_map(root, "USDCUSD", verify_archive);
     let mut fx: BTreeMap<&str, BTreeMap<i64, f64>> = BTreeMap::new();
     fx.insert("USDTUSD", usdt);
     fx.insert("USDCUSD", usdc);
@@ -738,8 +787,15 @@ pub fn build_pack(cfg: &Config, coin: &str, left: &str, right: &str) -> Result<V
         .copied()
         .collect();
     for ts in stamps {
-        let l_close = json_f64(left_px[&ts].get("close").unwrap_or(&Value::Null)).unwrap_or(0.0);
-        let r_close = json_f64(right_px[&ts].get("close").unwrap_or(&Value::Null)).unwrap_or(0.0);
+        let (Some(l_close), Some(r_close)) = (
+            json_f64(&left_px[&ts]["close"]),
+            json_f64(&right_px[&ts]["close"]),
+        ) else {
+            continue;
+        };
+        if !l_close.is_finite() || !r_close.is_finite() || l_close <= 0. || r_close <= 0. {
+            continue;
+        }
         let l_usd = usd(l_close, left_spec.quote, &fx, ts);
         let r_usd = usd(r_close, right_spec.quote, &fx, ts);
         let (Some(l_usd), Some(r_usd)) = (l_usd, r_usd) else {
@@ -767,6 +823,36 @@ pub fn build_pack(cfg: &Config, coin: &str, left: &str, right: &str) -> Result<V
         };
     let (l_int, l_src) = interval_of(&left_doc, left_spec, &left_events);
     let (r_int, r_src) = interval_of(&right_doc, right_spec, &right_events);
+    let mut gap = bars.is_empty() || left_events.is_empty() || right_events.is_empty();
+    if verify_archive {
+        let start = left_doc["window_start_ms"]
+            .as_i64()
+            .context("archive start")?;
+        let end = left_doc["window_end_ms"].as_i64().context("archive end")?;
+        let span = end.checked_sub(start).context("invalid archive window")?;
+        anyhow::ensure!(
+            start >= 0
+                && span > 0
+                && span <= 30 * crate::timeutil::DAY_MS
+                && span % crate::timeutil::HOUR_MS == 0,
+            "invalid archive window"
+        );
+        gap |= left_doc["coverage_status"] != "COMPLETE"
+            || right_doc["coverage_status"] != "COMPLETE"
+            || bars.len() as i64 != span / crate::timeutil::HOUR_MS
+            || bars
+                .iter()
+                .enumerate()
+                .any(|(i, b)| b["ts"] != start + i as i64 * crate::timeutil::HOUR_MS);
+        for (events, interval) in [(&left_events, l_int), (&right_events, r_int)] {
+            let times: Vec<_> = events
+                .iter()
+                .filter(|e| e.1.is_finite())
+                .map(|e| e.0)
+                .collect();
+            gap |= !crate::funding::covers_window(&times, interval, start, end);
+        }
+    }
     let mut notes = Vec::new();
     for doc in [&left_doc, &right_doc] {
         if let Some(n) = doc.get("funding_note").and_then(|v| v.as_str()) {
@@ -795,6 +881,7 @@ pub fn build_pack(cfg: &Config, coin: &str, left: &str, right: &str) -> Result<V
         "interval_sources": { left: l_src, right: r_src },
         "funding_notes": notes,
         "coverage": {
+            "status": if gap {"INVALID_DECLARED_GAP"}else if dropped_fx>0 {"PARTIAL"}else{"COMPLETE"},
             "left_candles": left_px.len(),
             "right_candles": right_px.len(),
             "matched_bars": bars.len(),
@@ -997,6 +1084,28 @@ pub fn run_cross_backtest(
     write: bool,
     reports_dir: Option<&Path>,
 ) -> Result<Value> {
+    run_cross_backtest_from_archive(
+        cfg,
+        strategy_name,
+        coin,
+        left,
+        right,
+        write,
+        reports_dir,
+        None,
+    )
+}
+
+pub fn run_cross_backtest_from_archive(
+    cfg: &Config,
+    strategy_name: &str,
+    coin: Option<&str>,
+    left: Option<&str>,
+    right: Option<&str>,
+    write: bool,
+    reports_dir: Option<&Path>,
+    archive_dir: Option<&Path>,
+) -> Result<Value> {
     let params = cfg.params(strategy_name);
     let left_owned = left
         .map(|s| s.to_string())
@@ -1014,10 +1123,26 @@ pub fn run_cross_backtest(
         .unwrap_or_else(|| "BTC".into())
         .to_uppercase();
     let tuned = cfg_for(cfg, strategy_name, &coin_owned, &left_owned, &right_owned);
-    let pack = build_pack(&tuned, &coin_owned, &left_owned, &right_owned)?;
-    let mut host = CrossHost::new(&tuned, strategy_name, &pack)?;
-    host.run();
-    let mut report = build_report(&tuned, strategy_name, &pack, &host);
+    let pack = if let Some(root) = archive_dir {
+        build_pack_from(&tuned, &coin_owned, &left_owned, &right_owned, root, true)?
+    } else {
+        build_pack(&tuned, &coin_owned, &left_owned, &right_owned)?
+    };
+    let mut report = if pack["coverage"]["status"] == "INVALID_DECLARED_GAP" {
+        let mut gap = crate::sim::gap_report(
+            strategy_name,
+            &coin_owned,
+            "insufficient paired prices, FX or settled funding",
+            pack["coverage"].clone(),
+        );
+        gap["left"] = json!(left_owned);
+        gap["right"] = json!(right_owned);
+        gap
+    } else {
+        let mut host = CrossHost::new(&tuned, strategy_name, &pack)?;
+        host.run();
+        build_report(&tuned, strategy_name, &pack, &host)
+    };
     if write {
         let out_dir = reports_dir
             .map(Path::to_path_buf)
@@ -1061,6 +1186,9 @@ pub fn run_venue_shortlist(cfg: &Config, write: bool, reports_dir: Option<&Path>
                     write,
                     reports_dir,
                 ) {
+                    Ok(report) if report["status"] == "INVALID_DECLARED_GAP" => {
+                        rows.push(json!({"coin":coin,"strategy":name,"left":left,"right":right,"status":report["status"],"skip_reason":report["conclusion"],"pnl":null,"max_known_edge_bps":null,"trades":null}));
+                    }
                     Ok(report) => {
                         let perf = &report["performance"];
                         let best =

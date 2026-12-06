@@ -1,5 +1,7 @@
 # 24 小时纸面结束后再做的改动
 
+Rust 入口已实现每轮开始和结束事件、抓取与整轮耗时、10 秒并发等待上限。参见 [Rust 运行说明](../README.md#rust-主入口)。下文保留原 Python 运行交接记录，原机 24 小时运行仍需由原机日志确认。
+
 **现在不要应用这些改动。** 它们涉及活进程会 import 的模块或会读的配置（`paper/cli.py`、`paper/engine/*`、`paper/data/httputil.py`、`paper/config.yaml` 等）。等 PID 1431372 这一轮确认退出、日志与 RTT 已归档之后再改。
 
 归档建议：复制 `paper/logs/`、`paper/state/`、`paper/reports/api_rtt.*` 到例如 `paper/reports/run_24h_20261128/`（新目录，不要覆盖正在写的文件——那是结束后的事）。按 `paper_start` 到 `paper_stop`（若缺失则记录实际退出证据）核对窗口与心跳空档。

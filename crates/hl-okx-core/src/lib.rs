@@ -7,13 +7,16 @@
 //! order or attaches an API key.
 
 pub mod config;
+pub mod download;
 pub mod expiry;
 pub mod funding;
 pub mod http;
 pub mod intrabar;
 pub mod margin;
+pub mod paper;
 pub mod plugins;
 pub mod portfolio;
+pub mod research;
 pub mod risk;
 pub mod signals;
 pub mod sim;

@@ -80,6 +80,9 @@ pub fn run_liquid_closes(cfg: &Config) -> Result<Value> {
                     false,
                     None,
                 ) {
+                    Ok(report) if report["status"] == "INVALID_DECLARED_GAP" => {
+                        rows.push(json!({"coin":coin,"strategy":name,"left":left,"right":right,"status":report["status"],"skip_reason":report["conclusion"],"pnl":null,"max_known_edge_bps":null,"trades":null}));
+                    }
                     Ok(report) => {
                         let perf = &report["performance"];
                         let hurdle = report["costs"]["entry_hurdle_bps"].as_f64().unwrap_or(0.0);

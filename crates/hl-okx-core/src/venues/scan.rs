@@ -693,7 +693,7 @@ pub fn fetch_public_snapshot(cfg: &Config, now_ms: i64) -> Result<Value> {
     let book = coin_symbols();
     let coins: Vec<String> = active_coins(cfg)
         .into_iter()
-        .filter(|c| book.get(c).is_some())
+        .filter(|c| book.get(c).is_some() && !crate::universe::is_banned_from_cfg(c, cfg))
         .collect();
     let mut quotes = Map::new();
     let mut fundings = Map::new();
