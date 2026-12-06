@@ -84,6 +84,16 @@ pub struct State {
     next_okx: BTreeMap<String, i64>,
     #[serde(default)]
     pending_okx: Vec<PendingFunding>,
+    #[serde(default)]
+    pending_hl: Vec<PendingFunding>,
+}
+impl State {
+    pub fn pending_okx_len(&self) -> usize {
+        self.pending_okx.len()
+    }
+    pub fn pending_hl_len(&self) -> usize {
+        self.pending_hl.len()
+    }
 }
 pub struct Engine {
     pub cfg: Config,
@@ -124,6 +134,7 @@ impl Engine {
             funding_cursor: BTreeMap::new(),
             next_okx: BTreeMap::new(),
             pending_okx: vec![],
+            pending_hl: vec![],
         });
         ensure!(
             state.strategy.as_ref().is_none_or(|s| s == &cfg.strategy),
@@ -181,6 +192,7 @@ impl Engine {
             .keys()
             .cloned()
             .chain(self.state.pending_okx.iter().map(|p| p.coin.clone()))
+            .chain(self.state.pending_hl.iter().map(|p| p.coin.clone()))
             .collect()
     }
     fn settle(&mut self, markets: &Markets, now: i64) {
@@ -213,14 +225,20 @@ impl Engine {
                     .okx_mark_ms
                     .filter(|ms| (*ms).abs_diff(t) <= 60_000 && *ms <= now.saturating_add(5_000));
                 if let Some(mark) = s.okx_mark.filter(|px| *px > 0. && mark_ms.is_some()) {
-                    self.state.pending_okx.push(PendingFunding {
-                        coin: c.clone(),
-                        opened_ms: p.opened_ms,
-                        settlement_ms: t,
-                        signed_qty: -sign * p.qty,
-                        mark,
-                        mark_ms,
-                    });
+                    if !self.state.pending_okx.iter().any(|existing| {
+                        existing.coin == *c
+                            && existing.opened_ms == p.opened_ms
+                            && existing.settlement_ms == t
+                    }) {
+                        self.state.pending_okx.push(PendingFunding {
+                            coin: c.clone(),
+                            opened_ms: p.opened_ms,
+                            settlement_ms: t,
+                            signed_qty: -sign * p.qty,
+                            mark,
+                            mark_ms,
+                        });
+                    }
                 } else {
                     self.events.push(json!({"type":"funding_gap","venue":"okx","coin":c,"settlement_ms":t,"status":"INVALID_DECLARED_GAP","amount":null,"reason":"missing_boundary_mark"}));
                 }
@@ -229,26 +247,39 @@ impl Engine {
                 self.state.next_okx.insert(c.clone(), t);
             }
             if now / HOUR_MS > prev / HOUR_MS {
-                // A snapshot can price the latest boundary only. Older hours lack a contemporaneous rate.
+                // A snapshot can price the latest boundary only. Older hours lack a contemporaneous oracle.
+                let latest_hour = (now / HOUR_MS) * HOUR_MS;
                 if now / HOUR_MS - prev / HOUR_MS > 1 {
-                    self.events
-                        .push(json!({"type":"funding_gap","coin":c,"from_ms":prev,"to_ms":now}));
+                    self.events.push(json!({"type":"funding_gap","venue":"hl","coin":c,"from_ms":prev,"to_ms":latest_hour,"status":"INVALID_DECLARED_GAP","amount":null,"reason":"missing_boundary_oracle"}));
                 }
-                if let (Some(r), Some(px)) = (s.hl_funding_hourly, s.hl_oracle) {
-                    let amount = sign * p.qty * px * r;
-                    w.hl_usdc += amount;
-                    w.funding += amount * self.fx;
-                    p.funding += amount * self.fx;
-                    self.events
-                        .push(json!({"type":"funding_hl","coin":c,"amount":amount}));
+                let oracle_ms = m.hl_oracle_ms.filter(|ms| {
+                    (*ms).abs_diff(latest_hour) <= 60_000 && *ms <= now.saturating_add(5_000)
+                });
+                if let Some(oracle) = s.hl_oracle.filter(|px| *px > 0. && oracle_ms.is_some()) {
+                    if !self.state.pending_hl.iter().any(|existing| {
+                        existing.coin == *c
+                            && existing.opened_ms == p.opened_ms
+                            && existing.settlement_ms == latest_hour
+                    }) {
+                        self.state.pending_hl.push(PendingFunding {
+                            coin: c.clone(),
+                            opened_ms: p.opened_ms,
+                            settlement_ms: latest_hour,
+                            signed_qty: sign * p.qty,
+                            mark: oracle,
+                            mark_ms: oracle_ms,
+                        });
+                    }
+                } else {
+                    self.events.push(json!({"type":"funding_gap","venue":"hl","coin":c,"settlement_ms":latest_hour,"status":"INVALID_DECLARED_GAP","amount":null,"reason":"missing_boundary_oracle"}));
                 }
             }
         }
-        const PENDING_OKX_MAX_AGE_MS: i64 = 7 * 24 * HOUR_MS;
+        const PENDING_MAX_AGE_MS: i64 = 7 * 24 * HOUR_MS;
         self.state.pending_okx.retain(|p| {
             let Some(rate) = markets.get(&p.coin).and_then(|m| m.settled_okx.get(&p.settlement_ms))
             else {
-                if now.saturating_sub(p.settlement_ms) > PENDING_OKX_MAX_AGE_MS {
+                if now.saturating_sub(p.settlement_ms) > PENDING_MAX_AGE_MS {
                     self.events.push(json!({"type":"funding_gap","venue":"okx","coin":p.coin,"settlement_ms":p.settlement_ms,"status":"INVALID_DECLARED_GAP","amount":null,"reason":"settlement_history_expired"}));
                     return false;
                 }
@@ -261,6 +292,24 @@ impl Engine {
                 pos.funding += amount;
             }
             self.events.push(json!({"type":"funding_okx","coin":p.coin,"settlement_ms":p.settlement_ms,"amount":amount,"realized_rate":rate,"paper_mark":p.mark,"mark_ms":p.mark_ms}));
+            false
+        });
+        self.state.pending_hl.retain(|p| {
+            let Some(rate) = markets.get(&p.coin).and_then(|m| m.settled_hl.get(&p.settlement_ms))
+            else {
+                if now.saturating_sub(p.settlement_ms) > PENDING_MAX_AGE_MS {
+                    self.events.push(json!({"type":"funding_gap","venue":"hl","coin":p.coin,"settlement_ms":p.settlement_ms,"status":"INVALID_DECLARED_GAP","amount":null,"reason":"settlement_history_expired"}));
+                    return false;
+                }
+                return true;
+            };
+            let amount = p.signed_qty * p.mark * rate;
+            w.hl_usdc += amount;
+            w.funding += amount * self.fx;
+            if let Some(pos) = w.positions.get_mut(&p.coin).filter(|pos| pos.opened_ms == p.opened_ms) {
+                pos.funding += amount * self.fx;
+            }
+            self.events.push(json!({"type":"funding_hl","coin":p.coin,"settlement_ms":p.settlement_ms,"amount":amount,"realized_rate":rate,"paper_oracle":p.mark,"oracle_ms":p.mark_ms}));
             false
         });
         if w.positions.keys().all(|coin| markets.contains_key(coin)) {
@@ -559,6 +608,23 @@ impl Engine {
                 if let Some(r) = reason {
                     self.trade(markets, m, p.direction != "losh", true, now, r)?;
                 }
+            }
+        }
+        if self.state.risk.hard_circuit {
+            let pending_close: Vec<_> = self
+                .state
+                .portfolio
+                .positions
+                .keys()
+                .filter(|c| !markets.contains_key(*c))
+                .cloned()
+                .collect();
+            if !pending_close.is_empty() {
+                self.events.push(json!({
+                    "type": "hard_circuit_pending_close",
+                    "coins": pending_close,
+                    "reason": "missing_snapshot"
+                }));
             }
         }
         self.observe(markets, now);

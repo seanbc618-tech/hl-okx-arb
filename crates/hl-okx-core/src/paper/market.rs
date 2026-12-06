@@ -65,8 +65,10 @@ pub struct Market {
     pub hl_tiers: Vec<Value>,
     pub interval: Option<f64>,
     pub settled_okx: BTreeMap<i64, f64>,
+    pub settled_hl: BTreeMap<i64, f64>,
     pub previous_okx_time: Option<i64>,
     pub okx_mark_ms: Option<i64>,
+    pub hl_oracle_ms: Option<i64>,
 }
 pub type Markets = BTreeMap<String, Market>;
 fn book(data: &Value, okx: bool, ct: f64, sent: i64) -> Result<Book> {
@@ -113,7 +115,7 @@ fn assemble(
     spec: &SymbolSpec,
     now: i64,
     parts: &BTreeMap<(String, String), Sample>,
-    meta: &Value,
+    meta: &Sample,
     tiers: &Value,
     fx: f64,
 ) -> Result<Market> {
@@ -126,16 +128,17 @@ fn assemble(
     let hb = get("hl_book")?;
     let ob = book(&ob.raw, true, spec.okx_ct_val, ob.sent)?;
     let hb = book(&hb.raw, false, 1., hb.sent)?;
-    let idx = meta[0]["universe"]
+    let meta_raw = &meta.raw;
+    let idx = meta_raw[0]["universe"]
         .as_array()
         .context("missing HL universe")?
         .iter()
         .position(|s| s["name"] == spec.hl_coin)
         .context("missing HL contract")?;
-    let spec_h = &meta[0]["universe"][idx];
-    let ctx = &meta[1][idx];
+    let spec_h = &meta_raw[0]["universe"][idx];
+    let ctx = &meta_raw[1][idx];
     let id = integer(&spec_h["marginTableId"]);
-    let ht = meta[0]["marginTables"]
+    let ht = meta_raw[0]["marginTables"]
         .as_array()
         .and_then(|rows| rows.iter().find(|r| id.is_some() && integer(&r[0]) == id))
         .and_then(|r| r[1]["marginTiers"].as_array())
@@ -189,6 +192,7 @@ fn assemble(
         interval,
         previous_okx_time: integer(&fr["prevFundingTime"]),
         okx_mark_ms: integer(&row("mark")?["ts"]),
+        hl_oracle_ms: Some(meta.sent),
         settled_okx: {
             let mut rates = BTreeMap::new();
             if fr["settState"] == "settled" {
@@ -205,6 +209,24 @@ fn assemble(
                         (integer(&row["fundingTime"]), number(&row["realizedRate"]))
                     {
                         rates.insert(t, r);
+                    }
+                }
+            }
+            rates
+        },
+        settled_hl: {
+            const SLOT_JITTER_MS: u64 = 300_000;
+            let mut rates = BTreeMap::new();
+            if let Ok(history) = get("hl_settlements") {
+                for row in history.raw.as_array().into_iter().flatten() {
+                    if let (Some(t), Some(r)) = (integer(&row["time"]), number(&row["fundingRate"]))
+                    {
+                        let slot = (t + crate::timeutil::HOUR_MS / 2)
+                            .div_euclid(crate::timeutil::HOUR_MS)
+                            * crate::timeutil::HOUR_MS;
+                        if t.abs_diff(slot) <= SLOT_JITTER_MS {
+                            rates.insert(slot, r);
+                        }
                     }
                 }
             }
@@ -281,6 +303,15 @@ impl MarketCache {
                     "settlements",
                     format!("public/funding-rate-history?instId={inst}&limit=100"),
                 ));
+                endpoints.push(Request::hl(
+                    "hl_settlements",
+                    json!({
+                        "type": "fundingHistory",
+                        "coin": spec.hl_coin,
+                        "startTime": now.saturating_sub(48 * crate::timeutil::HOUR_MS),
+                        "endTime": now.saturating_add(60_000),
+                    }),
+                ));
             }
             jobs.extend(endpoints.into_iter().map(|r| (coin.clone(), r)));
         }
@@ -343,7 +374,7 @@ impl MarketCache {
                     &cfg.specs[&coin],
                     now,
                     &parts,
-                    &self.meta.as_ref().context("missing meta")?.raw,
+                    self.meta.as_ref().context("missing meta")?,
                     &self.tiers.get(&coin).context("missing tiers")?.raw,
                     fx.context("missing FX")?,
                 )

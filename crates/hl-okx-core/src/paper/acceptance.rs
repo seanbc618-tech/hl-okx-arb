@@ -51,8 +51,10 @@ fn fixture(ts: i64, okx: f64, hl: f64) -> Markets {
             },
             interval: Some(8.),
             settled_okx: Default::default(),
+            settled_hl: Default::default(),
             previous_okx_time: None,
             okx_mark_ms: Some(ts),
+            hl_oracle_ms: Some(ts),
             okx_tiers: vec![
                 json!({"minSz":"0","maxSz":"1000000","mmr":"0.005","imr":"0.01","maxLever":"100"}),
             ],
@@ -150,10 +152,11 @@ pub fn check(cfg: &Config) -> Result<Value> {
     let funding_market = settled.get_mut("BTC").unwrap();
     funding_market.previous_okx_time = Some(settlement);
     funding_market.settled_okx.insert(settlement, 0.0001);
+    funding_market.settled_hl.insert(settlement, 0.0002);
     let snap = &mut funding_market.snap;
     snap.okx_funding_time_ms = Some(settlement + 8 * crate::timeutil::HOUR_MS);
     snap.okx_funding_rate = Some(0.009);
-    snap.hl_funding_hourly = Some(0.0002);
+    snap.hl_funding_hourly = Some(0.009);
     let qty = engine.state.portfolio.positions["BTC"].qty;
     let expected = qty * (100. * 0.0002 - 99.5 * 0.0001);
     engine.step(&settled, settlement)?;
@@ -335,5 +338,73 @@ mod tests {
             .events
             .iter()
             .any(|e| e["reason"] == "settlement_history_expired"));
+    }
+
+    #[test]
+    fn delayed_hl_settlement_survives_exit_and_restart() {
+        use super::*;
+        let cfg = crate::config::load_config(None).unwrap();
+        let boundary = crate::timeutil::HOUR_MS;
+        let mut engine = Engine::new(cfg.clone(), None, boundary - 100_000).unwrap();
+        for ts in [boundary - 100_000, boundary - 90_000] {
+            let m = fixture(ts, 99.5, 100.);
+            engine.step(&m, ts).unwrap();
+        }
+        let qty = engine.state.portfolio.positions["BTC"].qty;
+        // Cross UTC hour boundary with a different predicted HL rate; realized HL rate not published yet.
+        let ts = boundary + 1000;
+        let mut m = fixture(ts, 100., 100.);
+        m.get_mut("BTC").unwrap().snap.hl_funding_hourly = Some(0.009);
+        engine.step(&m, ts).unwrap();
+        assert!(engine.state.portfolio.positions.is_empty());
+        assert_eq!(engine.state.portfolio.funding, 0.);
+        assert_eq!(engine.state.pending_hl_len(), 1);
+        let saved = serde_json::to_value(&engine.state).unwrap();
+        let mut resumed =
+            Engine::new(cfg, Some(serde_json::from_value(saved).unwrap()), ts).unwrap();
+        m.get_mut("BTC")
+            .unwrap()
+            .settled_hl
+            .insert(boundary, 0.0004);
+        for t in [ts + 1000, ts + 2000] {
+            resumed.step(&m, t).unwrap();
+        }
+        assert!((resumed.state.portfolio.funding - qty * 100. * 0.0004).abs() < 1e-10);
+        assert_eq!(resumed.state.pending_hl_len(), 0);
+        assert_eq!(
+            resumed
+                .events
+                .iter()
+                .filter(|e| e["type"] == "funding_hl")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn hard_circuit_logs_pending_close_when_snapshot_missing() {
+        use super::*;
+        let cfg = crate::config::load_config(None).unwrap();
+        let mut engine = Engine::new(cfg, None, 60_000).unwrap();
+        for ts in [60_000, 70_000] {
+            engine.step(&fixture(ts, 99.5, 100.), ts).unwrap();
+        }
+        assert!(engine.state.portfolio.positions.contains_key("BTC"));
+        engine.state.risk.hard_circuit = true;
+        engine.state.risk.hard_reason = "test_hard".into();
+        // Step with only ETH snapshot (BTC missing) -> should log hard_circuit_pending_close.
+        let mut eth_only = fixture(80_000, 100., 100.);
+        let mut eth = eth_only.remove("BTC").unwrap();
+        eth.snap.coin = "ETH".into();
+        eth_only.insert("ETH".into(), eth);
+        engine.step(&eth_only, 80_000).unwrap();
+        assert!(engine.state.portfolio.positions.contains_key("BTC"));
+        assert!(engine
+            .events
+            .iter()
+            .any(|e| e["type"] == "hard_circuit_pending_close" && e["coins"] == json!(["BTC"])));
+        // Next step with BTC snapshot present -> closes BTC immediately.
+        engine.step(&fixture(90_000, 100., 100.), 90_000).unwrap();
+        assert!(engine.state.portfolio.positions.is_empty());
     }
 }

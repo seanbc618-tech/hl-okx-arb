@@ -8,15 +8,75 @@ use crate::{
     timeutil::{clocks, median},
     Config,
 };
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::{
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{ErrorKind, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+mod os_support {
+    use super::STOP_REQUESTED;
+    use std::ffi::c_int;
+    use std::sync::atomic::Ordering;
+
+    const SIGINT: c_int = 2;
+    const SIGTERM: c_int = 15;
+    const ESRCH: c_int = 3;
+
+    extern "C" {
+        fn signal(sig: c_int, handler: extern "C" fn(c_int)) -> usize;
+        fn kill(pid: c_int, sig: c_int) -> c_int;
+    }
+
+    extern "C" fn handle_stop_signal(_sig: c_int) {
+        STOP_REQUESTED.store(true, Ordering::SeqCst);
+    }
+
+    pub fn install_signal_handlers() {
+        STOP_REQUESTED.store(false, Ordering::SeqCst);
+        // SAFETY: handle_stop_signal only performs an async-signal-safe atomic store.
+        unsafe {
+            signal(SIGINT, handle_stop_signal);
+            signal(SIGTERM, handle_stop_signal);
+        }
+    }
+
+    pub fn pid_is_alive(pid: u32) -> bool {
+        let Ok(pid) = c_int::try_from(pid) else {
+            return true;
+        };
+        if pid <= 0 {
+            return false;
+        }
+        // SAFETY: kill(pid, 0) checks process existence without delivering a signal.
+        if unsafe { kill(pid, 0) } == 0 {
+            return true;
+        }
+        std::io::Error::last_os_error().raw_os_error() != Some(ESRCH)
+    }
+}
+
+#[cfg(not(unix))]
+mod os_support {
+    use super::STOP_REQUESTED;
+    use std::sync::atomic::Ordering;
+
+    pub fn install_signal_handlers() {
+        STOP_REQUESTED.store(false, Ordering::SeqCst);
+    }
+
+    pub fn pid_is_alive(_pid: u32) -> bool {
+        true
+    }
+}
 
 fn now() -> i64 {
     Utc::now().timestamp_millis()
@@ -126,6 +186,39 @@ impl Drop for Lock {
         let _ = fs::remove_file(&self.0);
     }
 }
+
+fn acquire_lock(lock: &Path) -> Result<(Lock, Option<u32>)> {
+    let mut recovered_pid = None;
+    for attempt in 0..2 {
+        match File::create_new(lock) {
+            Ok(mut f) => {
+                writeln!(f, "{}", std::process::id())?;
+                return Ok((Lock(lock.to_owned()), recovered_pid));
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists && attempt == 0 => {
+                let raw = fs::read_to_string(lock).unwrap_or_default();
+                let pid = raw.trim().parse::<u32>().ok();
+                if let Some(dead) = pid.filter(|p| !os_support::pid_is_alive(*p)) {
+                    let _ = fs::remove_file(lock);
+                    recovered_pid = Some(dead);
+                    continue;
+                }
+                match pid {
+                    Some(alive) => bail!(
+                        "cannot acquire {}: already held by active pid {alive}",
+                        lock.display()
+                    ),
+                    None => bail!(
+                        "cannot acquire {}: lock file exists without a readable pid",
+                        lock.display()
+                    ),
+                }
+            }
+            Err(e) => return Err(e).with_context(|| format!("cannot acquire {}", lock.display())),
+        }
+    }
+    bail!("cannot acquire {}", lock.display())
+}
 fn log_step(dir: &Path, eng: &mut Engine, m: &Markets, ms: i64) -> Result<()> {
     let t = clocks(ms);
     let bjt = display(&t["beijing"]);
@@ -169,12 +262,10 @@ pub fn run(cfg: Config, duration: u64, interval: f64, run_dir: Option<&Path>) ->
         .unwrap_or_else(|| cfg.repo_root.join("paper/state"));
     fs::create_dir_all(&logs)?;
     fs::create_dir_all(&state_dir)?;
+    os_support::install_signal_handlers();
     let path = state_dir.join("state.json");
     let lock = state_dir.join("paper.lock");
-    let mut f =
-        File::create_new(&lock).with_context(|| format!("cannot acquire {}", lock.display()))?;
-    let _guard = Lock(lock);
-    writeln!(f, "{}", std::process::id())?;
+    let (_guard, recovered_pid) = acquire_lock(&lock)?;
     let old = match File::open(&path) {
         Ok(f) => Some(serde_json::from_reader(f).context("invalid paper state")?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -184,6 +275,13 @@ pub fn run(cfg: Config, duration: u64, interval: f64, run_dir: Option<&Path>) ->
     let http = PublicClient::new()?;
     let mut cache = MarketCache::default();
     let events = logs.join("events.jsonl");
+    if let Some(stale_pid) = recovered_pid {
+        event(
+            &events,
+            json!({"type":"stale_lock_recovered","stale_pid":stale_pid}),
+            now(),
+        )?;
+    }
     let until = Instant::now()
         .checked_add(Duration::from_secs(duration))
         .context("duration too long")?;
@@ -192,7 +290,7 @@ pub fn run(cfg: Config, duration: u64, interval: f64, run_dir: Option<&Path>) ->
         json!({"type":"paper_start","strategy":e.cfg.strategy,"duration_seconds":duration,"interval_seconds":interval.as_secs_f64(),"wall_clock":true}),
         now(),
     )?;
-    while Instant::now() < until {
+    while Instant::now() < until && !STOP_REQUESTED.load(Ordering::SeqCst) {
         let start = Instant::now();
         event(&events, json!({"type":"poll_start"}), now())?;
         let (markets, errors) = cache.poll(
@@ -225,12 +323,54 @@ pub fn run(cfg: Config, duration: u64, interval: f64, run_dir: Option<&Path>) ->
             e.state.residuals.is_empty(),
             "paper stopped with unresolved leg, see state.json"
         );
-        std::thread::sleep(
-            interval
-                .saturating_sub(start.elapsed())
-                .min(until.saturating_duration_since(Instant::now())),
-        );
+        let sleep_for = interval
+            .saturating_sub(start.elapsed())
+            .min(until.saturating_duration_since(Instant::now()));
+        let wake_at = Instant::now() + sleep_for;
+        while Instant::now() < wake_at && !STOP_REQUESTED.load(Ordering::SeqCst) {
+            std::thread::sleep(
+                Duration::from_millis(200).min(wake_at.saturating_duration_since(Instant::now())),
+            );
+        }
     }
-    event(&events, json!({"type":"paper_stop"}), now())?;
+    let stop_reason = if STOP_REQUESTED.load(Ordering::SeqCst) {
+        "signal"
+    } else {
+        "duration_elapsed"
+    };
+    event(
+        &events,
+        json!({
+            "type":"paper_stop",
+            "reason":stop_reason,
+            "open_positions":e.state.portfolio.positions.len(),
+            "pending_okx":e.state.pending_okx_len(),
+            "pending_hl":e.state.pending_hl_len()
+        }),
+        now(),
+    )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_rejects_live_pid_and_recovers_stale_pid() {
+        let dir = crate::download::report_directory(&std::env::temp_dir()).unwrap();
+        let lock = dir.join("paper.lock");
+        {
+            let (_guard, recovered) = acquire_lock(&lock).unwrap();
+            assert_eq!(recovered, None);
+            assert!(acquire_lock(&lock).is_err());
+        }
+        assert!(!lock.exists());
+        // Simulate a dead process leaving a stale lockfile behind.
+        fs::write(&lock, "999999\n").unwrap();
+        let (_guard, recovered) = acquire_lock(&lock).unwrap();
+        assert_eq!(recovered, Some(999_999));
+        drop(_guard);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
