@@ -239,6 +239,15 @@ fn assemble(
         hl_tiers: ht,
     })
 }
+fn hl_mark_mid_diverged(markets: &Markets, limit_bps: f64) -> bool {
+    markets.values().any(|m| {
+        let s = &m.snap;
+        s.hl_mid > 0.0
+            && s.hl_mark
+                .is_some_and(|mark| ((mark - s.hl_mid) / s.hl_mid * 10_000.0).abs() > limit_bps)
+    })
+}
+
 impl MarketCache {
     pub fn poll(
         &mut self,
@@ -252,6 +261,7 @@ impl MarketCache {
             String::new(),
             Request::okx("fx", "market/ticker?instId=USDC-USDT".into()),
         )];
+        let mut meta_refreshed = false;
         if self
             .meta
             .as_ref()
@@ -262,6 +272,7 @@ impl MarketCache {
                 Request::hl("meta", json!({"type":"metaAndAssetCtxs"})),
             ));
             self.meta = None;
+            meta_refreshed = true;
         }
         let coins: Vec<_> = active_coins(cfg)
             .into_iter()
@@ -366,26 +377,119 @@ impl MarketCache {
             let a = number(&r["askPx"])?;
             (a >= b && b > 0.).then_some((a + b) / 2.)
         });
-        let mut markets = BTreeMap::new();
-        for coin in coins {
-            let parsed = (|| {
-                assemble(
-                    &coin,
-                    &cfg.specs[&coin],
-                    now,
-                    &parts,
-                    self.meta.as_ref().context("missing meta")?,
-                    &self.tiers.get(&coin).context("missing tiers")?.raw,
-                    fx.context("missing FX")?,
-                )
-            })();
-            match parsed {
-                Ok(m) => {
-                    markets.insert(coin, m);
+        let assemble_all = |meta: Option<&Sample>,
+                            tiers: &BTreeMap<String, Sample>,
+                            errors: &mut Vec<String>,
+                            label: &str| {
+            let mut out = BTreeMap::new();
+            for coin in &coins {
+                let parsed = (|| {
+                    assemble(
+                        coin,
+                        &cfg.specs[coin],
+                        now,
+                        &parts,
+                        meta.context("missing meta")?,
+                        &tiers.get(coin).context("missing tiers")?.raw,
+                        fx.context("missing FX")?,
+                    )
+                })();
+                match parsed {
+                    Ok(m) => {
+                        out.insert(coin.clone(), m);
+                    }
+                    Err(e) => errors.push(format!("{coin}{label}: {e}")),
                 }
-                Err(e) => errors.push(format!("{coin}: {e}")),
+            }
+            out
+        };
+        let mut markets = assemble_all(self.meta.as_ref(), &self.tiers, &mut errors, "");
+        // When spot moves > mark_mid_diverge_halt_bps within the 60s meta cache window, refresh
+        // metaAndAssetCtxs on demand so fresh l2Book mids are checked against a fresh HL mark.
+        if !meta_refreshed && hl_mark_mid_diverged(&markets, cfg.risk.mark_mid_diverge_halt_bps) {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining > Duration::from_millis(500) {
+                let sent = Utc::now().timestamp_millis();
+                match Request::hl("meta", json!({"type":"metaAndAssetCtxs"})).send(http, remaining)
+                {
+                    Ok(raw) => {
+                        self.meta = Some(Sample { raw, sent });
+                        markets = assemble_all(
+                            self.meta.as_ref(),
+                            &self.tiers,
+                            &mut errors,
+                            " (meta_refresh)",
+                        );
+                    }
+                    Err(e) => errors.push(format!(" meta_refresh: {e:#}")),
+                }
             }
         }
         Ok((markets, errors))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn market_with_hl(mid: f64, mark: Option<f64>) -> Market {
+        let book = Book {
+            bids: vec![Level {
+                px: mid,
+                sz_base: 10.0,
+            }],
+            asks: vec![Level {
+                px: mid,
+                sz_base: 10.0,
+            }],
+            ts_ms: Some(1_000),
+            request_sent_ms: Some(1_000),
+        };
+        Market {
+            snap: Snapshot {
+                coin: "BTC".into(),
+                ts_ms: 1_000,
+                okx_bid: mid,
+                okx_ask: mid,
+                okx_mid: mid,
+                okx_index: Some(mid),
+                okx_mark: Some(mid),
+                hl_bid: mid,
+                hl_ask: mid,
+                hl_mid: mid,
+                hl_oracle: mark,
+                hl_mark: mark,
+                okx_book: book.clone(),
+                hl_book: book,
+                okx_funding_rate: Some(0.0),
+                okx_funding_time_ms: None,
+                okx_interval_hours: Some(8.0),
+                hl_funding_hourly: Some(0.0),
+                usdc_usdt_mid: Some(1.0),
+            },
+            settled_okx: BTreeMap::new(),
+            settled_hl: BTreeMap::new(),
+            previous_okx_time: None,
+            okx_mark_ms: Some(1_000),
+            hl_oracle_ms: Some(1_000),
+            okx_tiers: vec![],
+            hl_tiers: vec![],
+        }
+    }
+
+    #[test]
+    fn hl_mark_mid_diverged_detects_only_above_limit() {
+        let mut ok = Markets::new();
+        ok.insert("BTC".into(), market_with_hl(100.0, Some(100.14)));
+        assert!(!hl_mark_mid_diverged(&ok, 15.0));
+
+        let mut stale = Markets::new();
+        stale.insert("BTC".into(), market_with_hl(100.0, Some(100.16)));
+        assert!(hl_mark_mid_diverged(&stale, 15.0));
+
+        let mut missing = Markets::new();
+        missing.insert("BTC".into(), market_with_hl(100.0, None));
+        assert!(!hl_mark_mid_diverged(&missing, 15.0));
     }
 }
