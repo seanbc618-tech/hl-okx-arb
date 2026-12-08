@@ -126,6 +126,8 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     if venue == "gate_perp" {
         base = base.strip_suffix("_USDT").unwrap_or(base);
+    } else if venue == "deribit_perp" {
+        base = base.strip_suffix("_USDC-PERPETUAL").unwrap_or(base);
     } else if venue == "backpack_perp" {
         if let Some((underlying, _)) = base
             .strip_suffix("_PERP")

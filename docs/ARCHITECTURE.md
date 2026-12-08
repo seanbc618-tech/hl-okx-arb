@@ -86,7 +86,7 @@ flowchart LR
 
 Each exchange family implements the public adapter trait and registers its constructor in `global/venues/mod.rs`. Scoring consumes snapshots and depth as data. Markdown rendering consumes scored results, and the report writer publishes both files together by renaming their staged directory. Lighter's public funding endpoint supplies 8-hour-normalized decimal rates, so hourly comparisons divide those values by eight.
 
-The default registry covers fifteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `dydx_perp`, `backpack_perp`, and `kraken_perp` feed the same scanner and watch pipeline. OKX converts contract counts using confirmed instrument `ctVal` and leaves funding empty. Hyperliquid main publishes hourly rates. Bybit and Bitget use published settlement periods when available. Gate converts contract depth with its published multiplier. dYdX and Backpack use indicative discovery prices and fetch executable book levels during verification.
+The default registry covers sixteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `dydx_perp`, `backpack_perp`, `kraken_perp`, and `deribit_perp` feed the same scanner and watch pipeline. OKX converts contract counts using confirmed instrument `ctVal` and leaves funding empty. Hyperliquid main publishes hourly rates. Bybit and Bitget use published settlement periods when available. Gate converts contract depth with its published multiplier. dYdX and Backpack use indicative discovery prices and fetch executable book levels during verification.
 
 
 
@@ -97,3 +97,5 @@ The default registry covers fifteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`,
 
 
 Kraken Futures contributes USD-quoted linear perpetuals. The adapter preserves Kraken's relative hourly funding rate, canonicalizes XBT and XDG aliases, and sorts depth before truncation. Repeating `--hip3-dex` on the scan or watch command expands the HIP-3 registry entry into separate concurrent adapters. Each builder has its own venue identity for health, opportunity matching, and depth caching.
+
+Deribit contributes active USDC linear perpetuals. The adapter uses published per-instrument commissions, the reported 8-hour funding rate, and base-coin depth quantities.

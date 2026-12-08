@@ -216,7 +216,7 @@ mod tests {
             adapters.iter().map(|a| a.venue_name()).collect::<Vec<_>>(),
             ["hl_hip3_xyz", "hl_hip3_flx", "kraken_perp"]
         );
-        assert_eq!(GlobalScanConfig::default().venue_count(), 15);
+        assert_eq!(GlobalScanConfig::default().venue_count(), VENUES.len());
         let snapshots = ["xyz","flx"].map(|dex| parse_hl_hip3(&cfg,dex,&json!([
             {"universe":[{"name":format!("{dex}:NVDA")}]},[{"midPx":"100","funding":"0.0001"}]
         ])));

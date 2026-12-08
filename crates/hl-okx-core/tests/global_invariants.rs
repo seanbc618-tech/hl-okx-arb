@@ -124,6 +124,7 @@ fn raw_symbol(id: GlobalVenueId, asset: &str) -> String {
         DydxPerp => format!("{asset}-USD"),
         BackpackPerp => format!("{asset}_USDC_PERP"),
         KrakenPerp => format!("PF_{asset}USD"),
+        DeribitPerp => format!("{asset}_USDC-PERPETUAL"),
         HlPerp | Lighter => asset.into(),
     }
 }
@@ -136,7 +137,7 @@ fn quote(id: GlobalVenueId, asset: &str, mid: f64) -> MarketQuote {
         _ => InstrumentKind::Perpetual,
     };
     let currency = match id {
-        OndoSpot | HlPerp | Lighter | DydxPerp | BackpackPerp => "USDC",
+        OndoSpot | HlPerp | Lighter | DydxPerp | BackpackPerp | DeribitPerp => "USDC",
         Aster | OkxPerp | BybitPerp | BitgetPerp | GatePerp => "USDT",
         _ => "USD",
     };
@@ -524,9 +525,10 @@ fn global_watch_persistence_and_session_boundary_invariants() -> Result<()> {
 }
 
 #[test]
-fn all_15_venues_registered_and_blacklist_proof() -> Result<()> {
+fn all_16_venues_registered_and_blacklist_proof() -> Result<()> {
     let cfg = load_config(None)?;
-    assert_eq!(VENUES.len(), 15);
+    assert_eq!(VENUES.len(), 16);
+    assert_eq!(GlobalScanConfig::default().venues, VENUES);
     let mut names = BTreeSet::new();
     for id in VENUES {
         assert!(names.insert(id.as_str()));
