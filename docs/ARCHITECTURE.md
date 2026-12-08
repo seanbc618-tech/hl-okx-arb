@@ -37,7 +37,7 @@ The [CLI reference](CLI_REFERENCE.md) lists every subcommand and its options. `.
 | `paper-report`, `watch-report` | Offline log summaries. The former reports stop reasons and the latter aggregates persistence by session. |
 | `scan`, `edge-search`, `rtt`, `research-snapshot` | Public market observation, edge diagnostics, endpoint timing and evidence capture. |
 | `download`, `download-venue`, `download-fx` | Public history and conversion series written to explicit archive destinations. |
-| `backtest`, `backtest-btc`, `backtest-universe`, `backtest-venues` | Single-strategy, frozen BTC, cached universe and cross-venue historical simulation. |
+| `backtest`, `backtest-btc`, `backtest-universe`, `backtest-venues`, `backtest-compare` | Single-strategy, frozen BTC, cached universe and cross-venue historical simulation, plus side-by-side comparison across linear archives. |
 | `stress-alt-basis`, `stress-alt-intrabar` | Hourly close-fill stress and finer candle alignment checks. Intrabar uses frozen data by default and supports an explicit public fetch. |
 
 Paper reports, snapshot inspection and watch reports use the same finite-sample percentile interpolation.

@@ -6,6 +6,7 @@
 //! is the only path that can open a simulated position. Nothing here sends an
 //! order or attaches an API key.
 
+pub mod compare;
 pub mod config;
 pub mod config_check;
 pub mod doctor;

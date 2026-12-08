@@ -155,6 +155,17 @@ enum Cmd {
         #[arg(long)]
         output_dir: PathBuf,
     },
+    /// Compare strategies across read-only linear HL/OKX archives.
+    BacktestCompare {
+        #[arg(long, required = true)]
+        archive: Vec<PathBuf>,
+        #[arg(long)]
+        strategy: Vec<String>,
+        #[arg(long, allow_negative_numbers = true)]
+        days: Option<i64>,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Run the BTC backtest against the frozen cache.
     BacktestBtc {
         #[arg(long, default_value_t = 30)]
@@ -291,6 +302,7 @@ fn main() -> Result<()> {
         | Cmd::ArchiveInspect { .. }
         | Cmd::SnapshotsInspect { .. }
         | Cmd::SnapshotsPack { .. }
+        | Cmd::BacktestCompare { .. }
         | Cmd::Download { .. }
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
@@ -547,6 +559,24 @@ fn main() -> Result<()> {
         Cmd::Accept => {
             let result = hl_okx_core::paper::acceptance::check(&load_config(None)?)?;
             println!("{}", serde_json::to_string_pretty(&result)?);
+            0
+        }
+        Cmd::BacktestCompare {
+            archive,
+            strategy,
+            days,
+            reports_dir,
+        } => {
+            let cfg = load_config(None)?;
+            let default = hl_okx_core::sim::default_reports(&cfg);
+            let report = hl_okx_core::compare::compare_archives(
+                &cfg,
+                &archive,
+                &strategy,
+                days,
+                reports_dir.as_deref().unwrap_or(&default),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
             0
         }
         Cmd::BacktestBtc {

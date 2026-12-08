@@ -1490,6 +1490,22 @@ pub fn run_backtest(
     )
 }
 
+// The frozen BTC pack predates the labeled archive schema and uses the
+// original cache's time alignment and funding interpretation.
+pub(crate) fn read_linear_archive(cfg: &Config, path: &Path) -> Result<(Value, bool)> {
+    let bytes = fs::read(path).with_context(|| format!("read archive {}", path.display()))?;
+    let mut data: Value = serde_json::from_slice(&bytes)
+        .with_context(|| format!("parse archive {}", path.display()))?;
+    let legacy = data.get("coin").is_none()
+        && data.get("coverage").is_none()
+        && fs::read(cfg.repo_root.join("backtest/data/btc_30d.json"))
+            .is_ok_and(|frozen| frozen == bytes);
+    if legacy {
+        data["coin"] = json!("BTC");
+    }
+    Ok((data, legacy))
+}
+
 pub fn run_backtest_from_archive(
     cfg: &Config,
     strategy_name: Option<&str>,
@@ -1526,25 +1542,23 @@ pub fn run_backtest_from_archive(
     }
     let mut cfg = cfg.clone();
     ensure_coin_spec(&mut cfg, &coin);
-    let pack = if let Some(path) = archive {
-        let mut data: Value = serde_json::from_reader(
-            fs::File::open(path).with_context(|| path.display().to_string())?,
-        )?;
+    let (pack, strict_archive) = if let Some(path) = archive {
+        let (mut data, legacy) = read_linear_archive(&cfg, path)?;
         if data["coin"] != coin || data["days"] != days {
             bail!("archive does not match requested coin and days");
         }
 
         data["_cache"] = json!(path.display().to_string());
         data["_refreshed"] = json!(false);
-        data
+        (data, !legacy)
     } else {
-        load_pack(&cfg, &coin, days, refresh)?
+        (load_pack(&cfg, &coin, days, refresh)?, false)
     };
-    let (okx, hl) = funding_events(&pack, archive.is_some());
+    let (okx, hl) = funding_events(&pack, strict_archive);
     let (interval_h, interval_source) =
         infer_okx_interval_hours(&okx.iter().map(|(t, _)| *t).collect::<Vec<_>>());
     let bars = build_bars(&pack);
-    let invalid_archive = if archive.is_some() {
+    let invalid_archive = if strict_archive {
         let start = pack["start_ms"].as_i64().context("missing archive start")?;
         let end = pack["end_ms"].as_i64().context("missing archive end")?;
         let okx_times: Vec<_> = okx.iter().map(|row| row.0).collect();

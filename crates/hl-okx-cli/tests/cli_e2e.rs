@@ -743,6 +743,7 @@ fn root_help_lists_documented_core_commands() {
         "paper",
         "accept",
         "backtest",
+        "backtest-compare",
         "download",
     ] {
         assert!(
@@ -929,4 +930,72 @@ fn snapshots_pack_refuses_invalid_inputs_without_artifacts() {
         assert!(!out_dir.exists());
     }
     assert_eq!(tmp.0.read_dir().unwrap().count(), 3);
+}
+
+#[test]
+fn backtest_compare_writes_unified_frozen_btc_report() {
+    let tmp = Temp::new();
+    let archive = repo().join("backtest/data/btc_30d.json");
+    let bytes = fs::read(&archive).unwrap();
+    let reports = tmp.0.canonicalize().unwrap().join("reports");
+    let doc = report(
+        run(cli()
+            .args(["backtest-compare", "--archive"])
+            .arg(&archive)
+            .arg("--reports-dir")
+            .arg(&reports)),
+        "backtest_compare",
+        &reports,
+    );
+    let rows = doc["runs"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (row, name) in rows
+        .iter()
+        .zip(["hl_okx_basis", "funding_carry", "patient_funding_carry"])
+    {
+        assert_eq!(row["strategy"], name);
+        assert_eq!(row["coin"], "BTC");
+        assert_eq!(row["trades"], 0);
+        assert_eq!(row["net_pnl"], 0.);
+    }
+    assert_eq!(fs::read(archive).unwrap(), bytes);
+}
+
+#[test]
+fn backtest_compare_refuses_invalid_requests_before_writing() {
+    let tmp = Temp::new();
+    let archive = repo().join("backtest/data/btc_30d.json");
+    let corrupt = tmp.write("corrupt.json", "{");
+    let missing = tmp.0.join("missing.json");
+    let reports = tmp.0.join("never-created");
+    for (input, flags, error) in [
+        (&archive, &["--strategy", "unknown"][..], "unknown strategy"),
+        (
+            &archive,
+            &["--strategy", "cross_venue_basis"][..],
+            "does not support linear",
+        ),
+        (&archive, &["--days", "0"][..], "days must be positive"),
+        (&archive, &["--days", "1"][..], "must match the full"),
+        (&missing, &[][..], "read archive"),
+        (&corrupt, &[][..], "parse archive"),
+    ] {
+        refusal(
+            &run(cli()
+                .args(["backtest-compare", "--archive"])
+                .arg(input)
+                .args(flags)
+                .arg("--reports-dir")
+                .arg(&reports)),
+            error,
+        );
+        assert!(!reports.exists());
+    }
+    refusal(
+        &run(cli()
+            .args(["backtest-compare", "--archive"])
+            .arg(archive)
+            .args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
 }
