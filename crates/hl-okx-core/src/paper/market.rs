@@ -72,6 +72,59 @@ pub struct Market {
     pub hl_oracle_ms: Option<i64>,
 }
 pub type Markets = BTreeMap<String, Market>;
+fn price(value: &Value, field: &str) -> Result<f64> {
+    number(value)
+        .filter(|p| *p > 0.0)
+        .with_context(|| format!("invalid {field}"))
+}
+
+fn rate(value: &Value, field: &str) -> Result<Option<f64>> {
+    if value.is_null() || value.as_str() == Some("") {
+        return Ok(None);
+    }
+    Ok(Some(
+        number(value).with_context(|| format!("invalid {field}"))?,
+    ))
+}
+
+fn timestamp(value: &Value, now: i64, past: i64, future: i64, field: &str) -> Result<Option<i64>> {
+    if value.is_null() || value.as_str() == Some("") {
+        return Ok(None);
+    }
+    let ts = integer(value).with_context(|| format!("invalid {field}"))?;
+    ensure!(
+        (now.saturating_sub(past)..=now.saturating_add(future)).contains(&ts),
+        "{field} out of range"
+    );
+    Ok(Some(ts))
+}
+
+fn validate_meta(
+    sample: &Sample,
+    symbols: impl IntoIterator<Item = impl AsRef<str>>,
+) -> Result<()> {
+    let universe = sample.raw[0]["universe"]
+        .as_array()
+        .context("missing HL universe")?;
+    let contexts = sample.raw[1].as_array().context("missing HL contexts")?;
+    ensure!(
+        !universe.is_empty() && universe.len() == contexts.len(),
+        "incomplete HL metadata"
+    );
+    for symbol in symbols {
+        let symbol = symbol.as_ref();
+        let index = universe
+            .iter()
+            .position(|item| item["name"] == symbol)
+            .with_context(|| format!("missing HL metadata for {symbol}"))?;
+        let context = &contexts[index];
+        price(&context["oraclePx"], "HL oracle")?;
+        price(&context["markPx"], "HL mark")?;
+        rate(&context["funding"], "HL funding rate")?;
+    }
+    Ok(())
+}
+
 fn book(data: &Value, okx: bool, ct: f64, sent: i64) -> Result<Book> {
     let sides = if okx {
         [&data["data"][0]["bids"], &data["data"][0]["asks"]]
@@ -90,7 +143,10 @@ fn book(data: &Value, okx: bool, ct: f64, sent: i64) -> Result<Book> {
                 };
                 let px = number(p).context("bad price")?;
                 let sz_base = number(q).context("bad size")? * ct;
-                ensure!(px > 0.0 && sz_base > 0.0, "invalid level");
+                ensure!(
+                    px > 0.0 && sz_base > 0.0 && sz_base.is_finite(),
+                    "invalid level"
+                );
                 Ok(Level { px, sz_base })
             })
             .collect()
@@ -98,11 +154,20 @@ fn book(data: &Value, okx: bool, ct: f64, sent: i64) -> Result<Book> {
     let b = Book {
         bids: levels(sides[0])?,
         asks: levels(sides[1])?,
-        ts_ms: integer(if okx {
-            &data["data"][0]["ts"]
-        } else {
-            &data["time"]
-        }),
+        ts_ms: Some(
+            timestamp(
+                if okx {
+                    &data["data"][0]["ts"]
+                } else {
+                    &data["time"]
+                },
+                sent,
+                60_000,
+                5_000,
+                "book timestamp",
+            )?
+            .context("missing book timestamp")?,
+        ),
         request_sent_ms: Some(sent),
     };
     ensure!(
@@ -153,13 +218,15 @@ fn assemble(
     let row =
         |k: &str| -> Result<&Value> { get(k)?.raw["data"].get(0).context("empty OKX response") };
     let fr = row("funding")?;
-    let ft = integer(&fr["fundingTime"]);
+    let schedule = |field: &str| timestamp(&fr[field], now, 7 * 86_400_000, 86_400_000, field);
+    let ft = schedule("fundingTime")?;
+    let next = schedule("nextFundingTime")?;
+    let previous = schedule("prevFundingTime")?;
     let interval = ft
         .and_then(|ft| {
-            integer(&fr["nextFundingTime"])
-                .map(|n| n - ft)
+            next.map(|n| n - ft)
                 .filter(|d| *d > 0)
-                .or_else(|| integer(&fr["prevFundingTime"]).map(|p| ft - p))
+                .or_else(|| previous.map(|p| ft - p))
         })
         .filter(|d| *d > 0)
         .map(|d| d as f64 / 3600000.);
@@ -174,33 +241,39 @@ fn assemble(
         ts_ms: now,
         okx_bid,
         okx_ask,
-        okx_mid: (okx_bid + okx_ask) / 2.,
+        okx_mid: okx_bid / 2. + okx_ask / 2.,
         hl_bid,
         hl_ask,
-        hl_mid: (hl_bid + hl_ask) / 2.,
+        hl_mid: hl_bid / 2. + hl_ask / 2.,
         okx_book: ob,
         hl_book: hb,
-        okx_index: number(&row("index")?["idxPx"]),
-        okx_mark: number(&row("mark")?["markPx"]).filter(|p| *p > 0.),
-        hl_oracle: number(&ctx["oraclePx"]),
-        hl_mark: number(&ctx["markPx"]),
-        okx_funding_rate: number(&fr["fundingRate"]),
+        okx_index: Some(price(&row("index")?["idxPx"], "OKX index")?),
+        okx_mark: Some(price(&row("mark")?["markPx"], "OKX mark")?),
+        hl_oracle: Some(price(&ctx["oraclePx"], "HL oracle")?),
+        hl_mark: Some(price(&ctx["markPx"], "HL mark")?),
+        okx_funding_rate: rate(&fr["fundingRate"], "OKX funding rate")?,
         okx_funding_time_ms: ft,
         okx_interval_hours: interval,
-        hl_funding_hourly: number(&ctx["funding"]),
+        hl_funding_hourly: rate(&ctx["funding"], "HL funding rate")?,
         usdc_usdt_mid: Some(fx),
     };
     Ok(Market {
         snap,
-        previous_okx_time: integer(&fr["prevFundingTime"]),
-        okx_mark_ms: integer(&row("mark")?["ts"]),
+        previous_okx_time: previous,
+        okx_mark_ms: timestamp(
+            &row("mark")?["ts"],
+            now,
+            60_000,
+            5_000,
+            "OKX mark timestamp",
+        )?,
         hl_oracle_ms: Some(meta.sent),
         settled_okx: {
             let mut rates = BTreeMap::new();
             if fr["settState"] == "settled" {
                 if let (Some(t), Some(r)) = (
-                    integer(&fr["prevFundingTime"]),
-                    number(&fr["settFundingRate"]),
+                    previous,
+                    rate(&fr["settFundingRate"], "OKX settled funding rate")?,
                 ) {
                     rates.insert(t, r);
                 }
@@ -273,7 +346,6 @@ impl MarketCache {
                 String::new(),
                 Request::hl("meta", json!({"type":"metaAndAssetCtxs"})),
             ));
-            self.meta = None;
             meta_refreshed = true;
         }
         let coins: Vec<_> = active_coins(cfg)
@@ -286,6 +358,12 @@ impl MarketCache {
                 })
             })
             .collect();
+        let validate_market_meta = |sample: &Sample| {
+            validate_meta(
+                sample,
+                coins.iter().map(|coin| cfg.specs[coin].hl_coin.as_str()),
+            )
+        };
         for coin in &coins {
             let spec = cfg.specs.get(coin).context("missing symbol spec")?;
             let inst = &spec.okx_inst_id;
@@ -358,7 +436,10 @@ impl MarketCache {
             };
             pending.remove(&(coin.clone(), name.clone()));
             match res {
-                Ok(s) if name == "meta" => self.meta = Some(s),
+                Ok(s) if name == "meta" => match validate_market_meta(&s) {
+                    Ok(()) => self.meta = Some(s),
+                    Err(error) => errors.push(format!("meta: {error:#}")),
+                },
                 Ok(s) if name == "tiers" => {
                     self.tiers.insert(coin, s);
                 }
@@ -377,7 +458,7 @@ impl MarketCache {
             let r = &s.raw["data"][0];
             let b = number(&r["bidPx"])?;
             let a = number(&r["askPx"])?;
-            (a >= b && b > 0.).then_some((a + b) / 2.)
+            (a >= b && b > 0.).then_some(a / 2. + b / 2.)
         });
         let assemble_all = |meta: Option<&Sample>,
                             tiers: &BTreeMap<String, Sample>,
@@ -405,7 +486,14 @@ impl MarketCache {
             }
             out
         };
-        let mut markets = assemble_all(self.meta.as_ref(), &self.tiers, &mut errors, "");
+        let mut markets = assemble_all(
+            self.meta
+                .as_ref()
+                .filter(|s| now - s.sent < cfg.risk.hl_meta_refresh_ms),
+            &self.tiers,
+            &mut errors,
+            "",
+        );
         // When spot moves > mark_mid_diverge_halt_bps within the 60s meta cache window, refresh
         // metaAndAssetCtxs on demand so fresh l2Book mids are checked against a fresh HL mark.
         if !meta_refreshed && hl_mark_mid_diverged(&markets, cfg.risk.mark_mid_diverge_halt_bps) {
@@ -415,13 +503,28 @@ impl MarketCache {
                 match Request::hl("meta", json!({"type":"metaAndAssetCtxs"})).send(http, remaining)
                 {
                     Ok(raw) => {
-                        self.meta = Some(Sample { raw, sent });
-                        markets = assemble_all(
-                            self.meta.as_ref(),
-                            &self.tiers,
-                            &mut errors,
-                            " (meta_refresh)",
-                        );
+                        let candidate = Sample { raw, sent };
+                        match validate_market_meta(&candidate) {
+                            Ok(()) => {
+                                let updated = assemble_all(
+                                    Some(&candidate),
+                                    &self.tiers,
+                                    &mut errors,
+                                    " (meta_refresh)",
+                                );
+                                if !updated.is_empty()
+                                    && markets.keys().all(|coin| updated.contains_key(coin))
+                                {
+                                    self.meta = Some(candidate);
+                                    markets = updated;
+                                } else {
+                                    errors.push(
+                                        "meta_refresh: incomplete replacement snapshots".into(),
+                                    );
+                                }
+                            }
+                            Err(error) => errors.push(format!("meta_refresh: {error:#}")),
+                        }
                     }
                     Err(e) => errors.push(format!(" meta_refresh: {e:#}")),
                 }
@@ -478,6 +581,48 @@ mod tests {
             okx_tiers: vec![],
             hl_tiers: vec![],
         }
+    }
+
+    #[test]
+    fn invalid_levels_prices_and_exchange_times_fail_closed() {
+        let now = 1_800_000_000_000i64;
+        for value in [json!("NaN"), json!("abc"), json!(0), json!(-1)] {
+            assert!(price(&value, "mark").is_err());
+            assert!(book(
+                &json!({"data":[{"ts":now,"bids":[[value,1]],"asks":[[101,1]]}]}),
+                true,
+                1.,
+                now
+            )
+            .is_err());
+            assert!(book(
+                &json!({"time":now,"levels":[[{"px":99,"sz":value}],[{"px":101,"sz":1}]]}),
+                false,
+                1.,
+                now
+            )
+            .is_err());
+        }
+        assert!(book(&json!({"data":[]}), true, 1., now).is_err());
+        assert!(book(&json!({"time":now,"levels":[[],[]]}), false, 1., now).is_err());
+        for ts in [i64::MIN, i64::MAX, now - 60001, now + 5001] {
+            let raw = json!({"time":ts,"levels":[[{"px":99,"sz":1}],[{"px":101,"sz":1}]]});
+            assert!(book(&raw, false, 1., now)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("out of range"));
+        }
+        assert!(rate(&json!("NaN"), "funding").is_err());
+        assert_eq!(rate(&Value::Null, "funding").unwrap(), None);
+        assert!(validate_meta(
+            &Sample {
+                raw: json!([{"universe":[{"name":"BTC"}]},[]]),
+                sent: now
+            },
+            ["BTC"]
+        )
+        .is_err());
     }
 
     #[test]
