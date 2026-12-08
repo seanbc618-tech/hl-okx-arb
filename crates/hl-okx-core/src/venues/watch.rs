@@ -345,7 +345,7 @@ struct LogSample {
 }
 
 #[derive(Default)]
-struct HourStats {
+struct SampleStats {
     ok: usize,
     failed: usize,
     pairs: usize,
@@ -354,17 +354,58 @@ struct HourStats {
     best: Option<(f64, String, String)>,
 }
 
+impl SampleStats {
+    fn record(&mut self, ok: bool, legacy: bool, pairs: &[ScoredPair]) {
+        if !ok {
+            self.failed += 1;
+            return;
+        }
+        self.ok += 1;
+        self.legacy += usize::from(legacy);
+        self.pairs += pairs.len();
+        for p in pairs {
+            self.clears += usize::from(p.cleared);
+            if let Some(edge) = p.net_edge_bps {
+                if self.best.as_ref().is_none_or(|(old, coin, pair)| {
+                    edge > *old || (edge == *old && (&p.coin, &p.pair) < (coin, pair))
+                }) {
+                    self.best = Some((edge, p.coin.clone(), p.pair.clone()));
+                }
+            }
+        }
+    }
+
+    fn summary(&self) -> Value {
+        json!({
+            "samples_ok":self.ok,"samples_failed":self.failed,
+            "pairs_scored_avg":(self.ok>0 && self.legacy==0).then(||self.pairs as f64/self.ok as f64),
+            "clearing_observations":(self.legacy==0).then_some(self.clears),
+            "legacy_samples_without_scored_pairs":self.legacy,
+            "max_net_edge_bps":self.best.as_ref().map(|v|v.0),
+            "best_pair":self.best.as_ref().map(|(_,coin,pair)|json!({"coin":coin,"pair":pair}))
+        })
+    }
+}
+
+fn gap_seconds(start: i64, end: i64) -> f64 {
+    (i128::from(end) - i128::from(start)) as f64 / 1000.0
+}
+
 pub fn summarize_watch_logs(cfg: &Config, inputs: &[PathBuf], reports_dir: &Path) -> Result<Value> {
     ensure!(!inputs.is_empty(), "at least one watch log is required");
     let mut agg = WatchAggregator::default();
-    let mut hours: BTreeMap<i64, HourStats> = BTreeMap::new();
+    let mut hours: BTreeMap<i64, SampleStats> = BTreeMap::new();
     let mut legacy_samples = 0;
+    let mut sessions_summary = Vec::new();
     for path in inputs {
         for state in agg.pairs.values_mut() {
             state.last_clear = 0;
         }
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
         let mut previous = None;
+        let mut start = None;
+        let mut max_gap: Option<f64> = None;
+        let mut session = SampleStats::default();
         for (index, line) in BufReader::new(file).lines().enumerate() {
             (|| -> Result<()> {
                 let row: LogSample = serde_json::from_str(&line?)?;
@@ -372,13 +413,17 @@ pub fn summarize_watch_logs(cfg: &Config, inputs: &[PathBuf], reports_dir: &Path
                     previous.is_none_or(|ts| row.ts_ms > ts),
                     "non-increasing timestamp"
                 );
+                start.get_or_insert(row.ts_ms);
+                if let Some(ts) = previous {
+                    let gap = gap_seconds(ts, row.ts_ms);
+                    max_gap = Some(max_gap.map_or(gap, |old| old.max(gap)));
+                }
                 previous = Some(row.ts_ms);
                 let hour = row
                     .ts_ms
                     .div_euclid(crate::timeutil::HOUR_MS)
                     .checked_mul(crate::timeutil::HOUR_MS)
                     .context("hour timestamp overflow")?;
-                let stats = hours.entry(hour).or_default();
                 let mut unique = std::collections::BTreeSet::new();
                 let legacy = row.scored_pairs.is_none();
                 let mut pairs = row.scored_pairs.unwrap_or_default();
@@ -391,47 +436,65 @@ pub fn summarize_watch_logs(cfg: &Config, inputs: &[PathBuf], reports_dir: &Path
                         "missing or duplicate scored pair"
                     );
                 }
-                if row.ok {
-                    stats.ok += 1;
-                    stats.legacy += usize::from(legacy);
-                    legacy_samples += usize::from(legacy);
-                    stats.pairs += pairs.len();
-                    for p in &pairs {
-                        stats.clears += usize::from(p.cleared);
-                        if let Some(edge) = p.net_edge_bps {
-                            if stats.best.as_ref().is_none_or(|(old, coin, pair)| {
-                                edge > *old || (edge == *old && (&p.coin, &p.pair) < (coin, pair))
-                            }) {
-                                stats.best = Some((edge, p.coin.clone(), p.pair.clone()));
-                            }
-                        }
-                    }
-                } else {
-                    ensure!(pairs.is_empty(), "failed sample contains scored pairs");
-                    stats.failed += 1;
-                }
+                ensure!(
+                    row.ok || pairs.is_empty(),
+                    "failed sample contains scored pairs"
+                );
+                hours
+                    .entry(hour)
+                    .or_default()
+                    .record(row.ok, legacy, &pairs);
+                session.record(row.ok, legacy, &pairs);
                 agg.record(row.ts_ms, row.ok, &pairs);
                 Ok(())
             })()
             .with_context(|| format!("{} line {}", path.display(), index + 1))?;
         }
-        ensure!(previous.is_some(), "empty watch log {}", path.display());
+        let (start, end) = start
+            .zip(previous)
+            .with_context(|| format!("empty watch log {}", path.display()))?;
+        let bjt = |ts| -> Result<String> {
+            let utc = chrono::DateTime::<Utc>::from_timestamp_millis(ts)
+                .with_context(|| format!("invalid timestamp in {}", path.display()))?;
+            Ok(utc
+                .with_timezone(&crate::timeutil::bjt())
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string())
+        };
+        let mut summary = session.summary();
+        summary["path"] = serde_json::to_value(path)?;
+        summary["start_ts_ms"] = json!(start);
+        summary["end_ts_ms"] = json!(end);
+        summary["start_bjt"] = json!(bjt(start)?);
+        summary["end_bjt"] = json!(bjt(end)?);
+        summary["duration_seconds"] = json!(gap_seconds(start, end));
+        summary["max_gap_seconds"] = json!(max_gap);
+        summary["samples_total"] = json!(session.ok + session.failed);
+        sessions_summary.push(summary);
+        legacy_samples += session.legacy;
     }
     let total = agg.total;
     let failed = agg.failed;
     let pairs = agg.ranked();
-    let hourly=hours.into_iter().map(|(ts,h)| {
-        let utc=chrono::DateTime::<Utc>::from_timestamp_millis(ts).context("invalid hour timestamp")?;
-        Ok(json!({"hour_start_ts_ms":ts,"utc_hour":utc.format("%Y-%m-%d %H:%M UTC").to_string(),
-            "bjt_hour":utc.with_timezone(&crate::timeutil::bjt()).format("%Y-%m-%d %H:%M").to_string(),
-            "samples_ok":h.ok,"samples_failed":h.failed,"pairs_scored_avg":(h.ok>0 && h.legacy==0).then(||h.pairs as f64/h.ok as f64),
-            "clearing_observations":(h.legacy==0).then_some(h.clears),"legacy_samples_without_scored_pairs":h.legacy,
-            "max_net_edge_bps":h.best.as_ref().map(|v|v.0),"best_pair":h.best.map(|(_,coin,pair)|json!({"coin":coin,"pair":pair}))}))
-    }).collect::<Result<Vec<_>>>()?;
+    let hourly = hours
+        .into_iter()
+        .map(|(ts, h)| {
+            let utc = chrono::DateTime::<Utc>::from_timestamp_millis(ts)
+                .context("invalid hour timestamp")?;
+            let mut summary = h.summary();
+            summary["hour_start_ts_ms"] = json!(ts);
+            summary["utc_hour"] = json!(utc.format("%Y-%m-%d %H:%M UTC").to_string());
+            summary["bjt_hour"] = json!(utc
+                .with_timezone(&crate::timeutil::bjt())
+                .format("%Y-%m-%d %H:%M")
+                .to_string());
+            Ok(summary)
+        })
+        .collect::<Result<Vec<_>>>()?;
     let report_dir = report_directory(reports_dir)?;
     let doc = json!({"report_dir":report_dir,"orders_submitted":false,"input_files":inputs,"sessions":inputs.len(),
         "samples_total":total,"samples_ok":total-failed,"samples_failed":failed,
-        "legacy_samples_without_scored_pairs":legacy_samples,"pairs":pairs,"hourly":hourly});
+        "legacy_samples_without_scored_pairs":legacy_samples,"pairs":pairs,"hourly":hourly,"sessions_summary":sessions_summary});
     let mut md=format!("# Watch log report\n\n{} sessions, {total} samples, {} successful, {failed} failed. Successful legacy samples without pair detail: {legacy_samples}.\n\n## Pair persistence\n\n| Coin | Pair | Seen | Clears | Episodes | Longest streak | P95 spread bps | Max net bps |\n|---|---|---:|---:|---:|---:|---:|---:|\n",inputs.len(),total-failed);
     use std::fmt::Write as _;
     let fmt = |v: Option<f64>| v.map_or_else(|| "—".into(), |x| format!("{x:.2}"));
@@ -469,6 +532,35 @@ pub fn summarize_watch_logs(cfg: &Config, inputs: &[PathBuf], reports_dir: &Path
                 .as_u64()
                 .map_or_else(|| "—".into(), |n| n.to_string()),
             fmt(h["max_net_edge_bps"].as_f64())
+        )?;
+    }
+    md.push_str("\n## Sessions\n\n| File | BJT window | Duration s | OK/Total | Failed | Max Gap s | Avg Scored | Clears | Max Net bps | Best Pair |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---|\n");
+    let sanitize = |value: &str| value.replace(['\r', '\n'], " ").replace('|', "&#124;");
+    for s in &sessions_summary {
+        let best = &s["best_pair"];
+        let best = best["coin"]
+            .as_str()
+            .zip(best["pair"].as_str())
+            .map_or_else(
+                || "—".into(),
+                |(coin, pair)| sanitize(&format!("{coin} {pair}")),
+            );
+        writeln!(
+            md,
+            "| {} | {} – {} | {} | {}/{} | {} | {} | {} | {} | {} | {best} |",
+            sanitize(s["path"].as_str().unwrap_or_default()),
+            s["start_bjt"].as_str().unwrap_or_default(),
+            s["end_bjt"].as_str().unwrap_or_default(),
+            fmt(s["duration_seconds"].as_f64()),
+            s["samples_ok"],
+            s["samples_total"],
+            s["samples_failed"],
+            fmt(s["max_gap_seconds"].as_f64()),
+            fmt(s["pairs_scored_avg"].as_f64()),
+            s["clearing_observations"]
+                .as_u64()
+                .map_or_else(|| "—".into(), |n| n.to_string()),
+            fmt(s["max_net_edge_bps"].as_f64())
         )?;
     }
     fs::write(
@@ -568,8 +660,29 @@ mod tests {
         assert_eq!(doc["hourly"][1]["pairs_scored_avg"], 1.0);
         assert_eq!(doc["hourly"][1]["best_pair"]["coin"], "SOL");
         assert_eq!(doc["orders_submitted"], false);
+        let summaries = doc["sessions_summary"].as_array().unwrap();
+        assert_eq!(summaries.len(), 2);
+        let first = &summaries[0];
+        assert_eq!(first["start_ts_ms"], 3_598_000);
+        assert_eq!(first["end_ts_ms"], 3_599_000);
+        assert_eq!(first["start_bjt"], "1970-01-01 08:59:58");
+        assert_eq!(first["end_bjt"], "1970-01-01 08:59:59");
+        assert_eq!(first["duration_seconds"], 1.0);
+        assert_eq!(first["max_gap_seconds"], 1.0);
+        assert_eq!(first["samples_ok"], 2);
+        assert_eq!(first["samples_failed"], 0);
+        assert_eq!(first["pairs_scored_avg"], 1.0);
+        assert_eq!(first["clearing_observations"], 2);
+        assert_eq!(first["best_pair"], doc["hourly"][0]["best_pair"]);
+        assert_eq!(
+            first["max_net_edge_bps"],
+            doc["hourly"][0]["max_net_edge_bps"]
+        );
+        assert_eq!(summaries[1]["max_gap_seconds"], 2.0);
         let dir = Path::new(doc["report_dir"].as_str().unwrap());
-        assert!(dir.join("watch_report.md").is_file());
+        let markdown = fs::read_to_string(dir.join("watch_report.md"))?;
+        assert!(markdown.contains("## Sessions"));
+        assert!(markdown.contains("first.jsonl | 1970-01-01 08:59:58 – 1970-01-01 08:59:59 | 1.00 | 2/2 | 0 | 1.00 | 1.00 | 2 |"));
         let invalid = temp.0.join("invalid.jsonl");
         let rejected = temp.0.join("rejected");
         assert!(summarize_watch_logs(&cfg, &[], &rejected).is_err());
@@ -588,6 +701,57 @@ mod tests {
         let legacy = summarize_watch_logs(&cfg, &[invalid], &output)?;
         assert_eq!(legacy["legacy_samples_without_scored_pairs"], 1);
         assert!(legacy["hourly"][0]["pairs_scored_avg"].is_null());
+        let legacy_session = &legacy["sessions_summary"][0];
+        for key in [
+            "pairs_scored_avg",
+            "clearing_observations",
+            "max_gap_seconds",
+            "best_pair",
+            "max_net_edge_bps",
+        ] {
+            assert!(legacy_session[key].is_null(), "{key}");
+        }
+        assert_eq!(legacy_session["legacy_samples_without_scored_pairs"], 1);
+
+        let mixed = temp.0.join("mixed|line\nname.jsonl");
+        let pair = |coin, pair, edge| {
+            json!({"coin":coin,"pair":pair,"hurdle_bps":20.0,
+            "exec_spread_bps":25.0,"net_edge_bps":edge,"cleared":true})
+        };
+        let mut file = File::create(&mixed)?;
+        writeln!(
+            file,
+            "{}",
+            json!({"ts_ms":1000,"ok":true,"scored_pairs":[
+                pair("SOL","z",5.0), pair("BTC","z",5.0), pair("BTC","a",5.0),
+                pair("SKHYNIX","a",99.0), pair("SKHX","a",99.0), pair("SKHY","a",99.0)
+            ]})
+        )?;
+        writeln!(
+            file,
+            "{}",
+            json!({"ts_ms":2000,"ok":false,"scored_pairs":[]})
+        )?;
+        writeln!(
+            file,
+            "{}",
+            json!({"ts_ms":6000,"ok":true,"scored_pairs":[]})
+        )?;
+        let doc = summarize_watch_logs(&cfg, &[mixed], &output)?;
+        let s = &doc["sessions_summary"][0];
+        assert_eq!(s["samples_total"], 3);
+        assert_eq!(s["samples_failed"], 1);
+        assert_eq!(s["samples_ok"], 2);
+        assert_eq!(s["max_gap_seconds"], 4.0);
+        assert_eq!(s["duration_seconds"], 5.0);
+        assert_eq!(s["pairs_scored_avg"], 1.5);
+        assert_eq!(s["clearing_observations"], 3);
+        assert_eq!(s["max_net_edge_bps"], 5.0);
+        assert_eq!(s["best_pair"], json!({"coin":"BTC","pair":"a"}));
+        let markdown = fs::read_to_string(
+            Path::new(doc["report_dir"].as_str().unwrap()).join("watch_report.md"),
+        )?;
+        assert!(markdown.contains("mixed&#124;line name.jsonl"));
         Ok(())
     }
 

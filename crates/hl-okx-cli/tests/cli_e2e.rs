@@ -412,6 +412,25 @@ fn watch_report_merges_inputs_and_guards_reports_dir() {
     assert_eq!(doc["sessions"], 2);
     assert_eq!(doc["samples_total"], 2);
     assert_eq!(doc["samples_failed"], 1);
+    let sessions = doc["sessions_summary"].as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[0]["path"], serde_json::json!(a));
+    assert_eq!(sessions[0]["start_ts_ms"], 1000);
+    assert_eq!(sessions[0]["end_ts_ms"], 1000);
+    assert_eq!(sessions[0]["start_bjt"], "1970-01-01 08:00:01");
+    assert_eq!(sessions[0]["duration_seconds"], 0.0);
+    assert!(sessions[0]["max_gap_seconds"].is_null());
+    assert_eq!(sessions[0]["pairs_scored_avg"], 0.0);
+    assert_eq!(sessions[1]["path"], serde_json::json!(b));
+    assert_eq!(sessions[1]["samples_failed"], 1);
+    assert_eq!(sessions[1]["clearing_observations"], 0);
+    assert!(sessions[1]["best_pair"].is_null());
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    let markdown = fs::read_to_string(dir.join("watch_report.md")).unwrap();
+    assert!(markdown.contains("## Sessions"));
+    assert!(
+        markdown.contains("b.jsonl | 1970-01-01 08:00:01 – 1970-01-01 08:00:01 | 0.00 | 0/1 | 1 |")
+    );
     refusal(
         &run(cli()
             .args(["watch-report", "--input"])
