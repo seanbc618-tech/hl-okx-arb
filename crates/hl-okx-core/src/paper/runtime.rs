@@ -334,6 +334,13 @@ pub fn run(
         "duration and interval must be positive"
     );
     let interval = Duration::try_from_secs_f64(interval)?;
+    ensure!(
+        !interval.is_zero(),
+        "interval-seconds is below clock resolution"
+    );
+    let until = Instant::now()
+        .checked_add(Duration::from_secs(duration))
+        .context("duration too long")?;
     let logs = run_dir
         .map(Path::to_owned)
         .unwrap_or_else(|| cfg.repo_root.join("paper/logs"));
@@ -358,9 +365,6 @@ pub fn run(
             now(),
         )?;
     }
-    let until = Instant::now()
-        .checked_add(Duration::from_secs(duration))
-        .context("duration too long")?;
     event(
         &events,
         json!({"type":"paper_start","strategy":e.cfg.strategy,"duration_seconds":duration,"interval_seconds":interval.as_secs_f64(),"wall_clock":true,"record_books":record_books}),

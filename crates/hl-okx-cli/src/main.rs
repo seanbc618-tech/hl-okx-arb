@@ -4,7 +4,7 @@
 //! send orders. Paper execution is simulated against public books. New reports go under
 //! `paper/reports/rust/` so already-landed Python reports stay untouched.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use clap::{Parser, Subcommand};
 use hl_okx_core::config::load_config;
 use hl_okx_core::expiry::run_expiry_backtest;
@@ -128,7 +128,7 @@ enum Cmd {
     Download {
         #[arg(long, default_value = "BTC")]
         coin: String,
-        #[arg(long, default_value_t = 30)]
+        #[arg(long, default_value_t = 30, allow_negative_numbers = true)]
         days: i64,
         #[arg(long)]
         output_dir: PathBuf,
@@ -139,18 +139,18 @@ enum Cmd {
         venue: String,
         #[arg(long)]
         coin: String,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true)]
         start_ms: i64,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true)]
         end_ms: i64,
         #[arg(long)]
         output_dir: PathBuf,
     },
     /// Archive public Kraken USDT/USD and USDC/USD hourly close data.
     DownloadFx {
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true)]
         start_ms: i64,
-        #[arg(long)]
+        #[arg(long, allow_negative_numbers = true)]
         end_ms: i64,
         #[arg(long)]
         output_dir: PathBuf,
@@ -168,7 +168,7 @@ enum Cmd {
     },
     /// Run the BTC backtest against the frozen cache.
     BacktestBtc {
-        #[arg(long, default_value_t = 30)]
+        #[arg(long, default_value_t = 30, allow_negative_numbers = true)]
         days: i64,
         #[arg(long)]
         strategy: Option<String>,
@@ -179,9 +179,14 @@ enum Cmd {
     Scan {
         #[arg(long)]
         watch: bool,
-        #[arg(long, default_value_t = 300)]
+        #[arg(long, default_value_t = 300, requires = "watch")]
         duration_seconds: u64,
-        #[arg(long, default_value_t = 15.0)]
+        #[arg(
+            long,
+            default_value_t = 15.0,
+            allow_negative_numbers = true,
+            requires = "watch"
+        )]
         interval_seconds: f64,
         #[arg(long)]
         reports_dir: Option<PathBuf>,
@@ -190,7 +195,7 @@ enum Cmd {
     Backtest {
         #[arg(long)]
         strategy: Option<String>,
-        #[arg(long, default_value_t = 30)]
+        #[arg(long, default_value_t = 30, allow_negative_numbers = true)]
         days: i64,
         #[arg(long, default_value = "BTC")]
         coin: String,
@@ -212,7 +217,7 @@ enum Cmd {
     },
     /// Every cached linear pair. Writes under paper/reports/rust, not over MULTI_PAIR.
     BacktestUniverse {
-        #[arg(long, default_value_t = 30)]
+        #[arg(long, default_value_t = 30, allow_negative_numbers = true)]
         days: i64,
         #[arg(long)]
         reports_dir: Option<PathBuf>,
@@ -244,7 +249,7 @@ enum Cmd {
     Paper {
         #[arg(long, default_value_t = 120)]
         duration_seconds: u64,
-        #[arg(long, default_value_t = 10.0)]
+        #[arg(long, default_value_t = 10.0, allow_negative_numbers = true)]
         interval_seconds: f64,
         #[arg(long)]
         strategy: Option<String>,
@@ -284,10 +289,12 @@ fn main() -> Result<()> {
     if let Some(dir) = destination {
         validate_report_dir(dir)?;
     }
-    let output = || -> Result<PathBuf> {
+    let output = |destination: Option<&std::path::Path>| -> Result<PathBuf> {
         let cfg = load_config(None)?;
         let default = hl_okx_core::sim::default_reports(&cfg);
-        hl_okx_core::download::report_directory(destination.unwrap_or(&default))
+        let dir = hl_okx_core::download::report_directory(destination.unwrap_or(&default))?;
+        println!("reports {}", dir.display());
+        Ok(dir)
     };
     let report_dir = match &cli.cmd {
         Cmd::ListStrategies
@@ -307,12 +314,11 @@ fn main() -> Result<()> {
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
         | Cmd::Accept
-        | Cmd::Backtest { refresh: true, .. } => None,
-        _ => Some(output()?),
+        | Cmd::Backtest { .. }
+        | Cmd::BacktestBtc { .. }
+        | Cmd::BacktestUniverse { .. } => None,
+        _ => Some(output(destination)?),
     };
-    if let Some(dir) = &report_dir {
-        println!("reports {}", dir.display());
-    }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
         Cmd::Doctor { reports_dir } => {
@@ -582,11 +588,15 @@ fn main() -> Result<()> {
         Cmd::BacktestBtc {
             days,
             strategy,
-            reports_dir: _,
+            reports_dir,
         } => {
+            ensure!(days > 0, "days must be positive");
+            let cfg = load_config(None)?;
+            let strategy = resolve_strategy_name(&cfg, strategy.as_deref())?;
+            let report_dir = Some(output(reports_dir.as_deref())?);
             let report = run_backtest(
-                &load_config(None)?,
-                strategy.as_deref(),
+                &cfg,
+                Some(&strategy),
                 days,
                 false,
                 report_dir.as_deref(),
@@ -644,13 +654,35 @@ fn main() -> Result<()> {
             venue_archive_dir,
             left,
             right,
-            reports_dir: _,
+            reports_dir,
         } => {
             if refresh {
                 bail!("refusing --refresh: locked caches are read-only in this port");
             }
             let mut cfg = load_config(None)?;
             let name = resolve_strategy_name(&cfg, strategy.as_deref())?;
+            ensure!(days > 0, "days must be positive");
+            ensure!(
+                !hl_okx_core::universe::is_banned_from_cfg(&coin, &cfg),
+                "blacklisted coin {coin}"
+            );
+            let cross_venue = matches!(name.as_str(), "cross_venue_basis" | "cross_venue_funding");
+            ensure!(
+                venue_archive_dir.is_none() || cross_venue,
+                "--venue-archive-dir requires a cross-venue strategy"
+            );
+            ensure!(
+                (left.is_none() && right.is_none()) || cross_venue,
+                "--left and --right require a cross-venue strategy"
+            );
+            ensure!(
+                archive.is_none() || !(cross_venue || name == "okx_perp_vs_expiry"),
+                "this archive format is for Hyperliquid/OKX linear perpetuals"
+            );
+            for venue in [left.as_deref(), right.as_deref()].into_iter().flatten() {
+                hl_okx_core::venues::registry::get_venue(venue)?;
+            }
+            let report_dir = Some(output(reports_dir.as_deref())?);
             cfg.strategy = name.clone();
             if name.starts_with("cross_venue") {
                 let params = cfg.params_mut(&name);
@@ -665,9 +697,6 @@ fn main() -> Result<()> {
                 }
             }
             let report = if let Some(directory) = venue_archive_dir.as_deref() {
-                if !matches!(name.as_str(), "cross_venue_basis" | "cross_venue_funding") {
-                    bail!("--venue-archive-dir requires a cross-venue strategy");
-                }
                 hl_okx_core::venues::cross_sim::run_cross_backtest_from_archive(
                     &cfg,
                     &name,
@@ -709,7 +738,9 @@ fn main() -> Result<()> {
             }
             0
         }
-        Cmd::BacktestUniverse { days, .. } => {
+        Cmd::BacktestUniverse { days, reports_dir } => {
+            ensure!(days > 0, "days must be positive");
+            let report_dir = Some(output(reports_dir.as_deref())?);
             let cfg = load_config(None)?;
             run_universe(&cfg, days, true, report_dir.as_deref())?
         }

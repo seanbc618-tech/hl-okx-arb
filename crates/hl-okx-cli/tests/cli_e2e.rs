@@ -999,3 +999,215 @@ fn backtest_compare_refuses_invalid_requests_before_writing() {
         "historical artifacts",
     );
 }
+
+#[test]
+fn invalid_cli_arguments_fail_closed_without_creating_outputs() {
+    let temp = Temp::new();
+    let recording = temp.recording();
+    type Case = (
+        &'static [&'static str],
+        &'static [&'static str],
+        &'static str,
+        &'static str,
+    );
+    let cases: &[Case] = &[
+        (
+            &[
+                "backtest",
+                "backtest-btc",
+                "backtest-universe",
+                "backtest-compare",
+            ],
+            &["--days", "0"],
+            "--reports-dir",
+            "days must be positive",
+        ),
+        (
+            &[
+                "backtest",
+                "backtest-btc",
+                "backtest-universe",
+                "backtest-compare",
+            ],
+            &["--days", "-5"],
+            "--reports-dir",
+            "days must be positive",
+        ),
+        (
+            &["download"],
+            &["--days", "0"],
+            "--output-dir",
+            "days must be between",
+        ),
+        (
+            &["download"],
+            &["--days", "-5"],
+            "--output-dir",
+            "days must be between",
+        ),
+        (
+            &["backtest", "backtest-btc", "replay-l2", "backtest-compare"],
+            &["--strategy", "bogus_strat"],
+            "--reports-dir",
+            "unknown strategy",
+        ),
+        (
+            &["paper"],
+            &["--strategy", "bogus_strat"],
+            "--run-dir",
+            "unknown strategy",
+        ),
+        (
+            &["download-venue", "download-fx"],
+            &["--start-ms", "90000000", "--end-ms", "90000000"],
+            "--output-dir",
+            "aligned window",
+        ),
+        (
+            &["download-venue", "download-fx"],
+            &["--start-ms", "93600000", "--end-ms", "90000000"],
+            "--output-dir",
+            "aligned window",
+        ),
+        (
+            &["download-venue"],
+            &[
+                "--start-ms",
+                "90000000",
+                "--end-ms",
+                "93600000",
+                "--venue",
+                "bogus_venue",
+            ],
+            "--output-dir",
+            "unknown venue",
+        ),
+        (
+            &["download"],
+            &["--coin", "SKHYNIX"],
+            "--output-dir",
+            "blacklisted",
+        ),
+        (
+            &["download-venue"],
+            &[
+                "--start-ms",
+                "90000000",
+                "--end-ms",
+                "93600000",
+                "--coin",
+                "SKHYNIX",
+            ],
+            "--output-dir",
+            "blacklisted",
+        ),
+        (
+            &["backtest"],
+            &["--coin", "SKHYNIX"],
+            "--reports-dir",
+            "blacklisted",
+        ),
+        (
+            &["backtest"],
+            &["--venue-archive-dir", "."],
+            "--reports-dir",
+            "requires a cross-venue strategy",
+        ),
+        (
+            &["backtest"],
+            &["--strategy", "cross_venue_basis", "--left", "bogus_venue"],
+            "--reports-dir",
+            "unknown venue",
+        ),
+        (
+            &["paper"],
+            &["--duration-seconds", "18446744073709551615"],
+            "--run-dir",
+            "duration too long",
+        ),
+        (
+            &["paper"],
+            &["--interval-seconds", "0.00000000001"],
+            "--run-dir",
+            "below clock resolution",
+        ),
+    ];
+    let check = |name, args: &[&str], flag, error| {
+        let output_dir = temp.0.join("never-created");
+        let mut command = cli();
+        command.arg(name).args(args).arg(flag).arg(&output_dir);
+        match name {
+            "backtest-compare" => {
+                command.args(["--archive", "backtest/data/btc_30d.json"]);
+            }
+            "replay-l2" => {
+                command.arg("--input").arg(&recording);
+            }
+            "scan" => {
+                command.arg("--watch");
+            }
+            "download-venue" => {
+                if !args.contains(&"--venue") {
+                    command.args(["--venue", "okx"]);
+                }
+                if !args.contains(&"--coin") {
+                    command.args(["--coin", "BTC"]);
+                }
+            }
+            _ => {}
+        }
+        refusal(&run(&mut command), error);
+        assert!(
+            !output_dir.exists(),
+            "{name} {args:?} created an output directory"
+        );
+    };
+    for &(names, args, flag, error) in cases {
+        for &name in names {
+            check(name, args, flag, error);
+        }
+    }
+    for (name, output, duration_error, interval_error) in [
+        (
+            "paper",
+            "--run-dir",
+            "duration and interval",
+            "duration and interval",
+        ),
+        (
+            "scan",
+            "--reports-dir",
+            "duration-seconds",
+            "interval-seconds",
+        ),
+    ] {
+        check(name, &["--duration-seconds", "0"], output, duration_error);
+        for interval in ["0", "NaN", "-1"] {
+            check(
+                name,
+                &["--interval-seconds", interval],
+                output,
+                interval_error,
+            );
+        }
+    }
+}
+
+#[test]
+fn every_subcommand_help_succeeds() {
+    let root = run(cli().arg("--help"));
+    success(&root);
+    let help = String::from_utf8(root.stdout).unwrap();
+    let commands = help.split_once("Commands:\n").unwrap().1;
+    let mut count = 0;
+    for row in commands.lines().take_while(|row| !row.is_empty()) {
+        let name = row.split_whitespace().next().unwrap();
+        if name == "help" {
+            success(&run(cli().arg("help")));
+        } else {
+            success(&run(cli().args([name, "--help"])));
+        }
+        count += 1;
+    }
+    assert!(count >= 26, "incomplete command list");
+}
