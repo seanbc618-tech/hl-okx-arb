@@ -13,7 +13,7 @@ Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` 
 | `stress-l2` | Optional `--reports-dir <DIR>`. Drives six deterministic offline scenarios through the paper engine. Prints JSON and exits nonzero if a scenario fails. |
 | `accept` | None. Runs the deterministic paper acceptance scenario and prints JSON. |
 | `paper` | `--duration-seconds <N>` (120), `--interval-seconds <N>` (10), `--strategy <NAME>`, `--run-dir <DIR>`, `--record-books`. By default logs go to `paper/logs` and state to `paper/state`. An explicit run directory holds both. |
-| `replay-l2` | Required `--input <PATH>`. Optional `--strategy <NAME>`, `--compare-strategies`, `--entry-bps-grid <CSV>`, `--reports-dir <DIR>`. Compare conflicts with an explicit strategy and runs `hl_okx_basis`, `funding_carry`, and `patient_funding_carry`. Grid values must be finite and can only tighten the active floors. |
+| `replay-l2` | Repeatable required `--input <PATH>`. Optional inclusive `--start-ms <i64>` and `--end-ms <i64>` (Unix milliseconds). Optional `--strategy <NAME>`, `--compare-strategies`, `--entry-bps-grid <CSV>`, `--reports-dir <DIR>`. Compare conflicts with an explicit strategy and runs `hl_okx_basis`, `funding_carry`, and `patient_funding_carry`. Grid values must be finite and can only tighten the active floors. |
 | `paper-report` | Required `--run-dir <DIR>`. Repeatable `--compare-dir <DIR>` enables multi-run comparison. Optional `--reports-dir <DIR>`. |
 | `scan` | `--watch`, `--duration-seconds <N>` (300), `--interval-seconds <N>` (15), `--reports-dir <DIR>`. Duration and interval apply to watch mode. Without watch it takes a single public scan. |
 | `watch-report` | Required repeatable `--input <PATH>`. Optional `--reports-dir <DIR>`. Each file is a separate session. |
@@ -29,6 +29,7 @@ cp paper/config.yaml "$demo/config.yaml"
 ./paper/run.sh config-check --config "$demo/config.yaml"
 ./paper/run.sh paper --duration-seconds 25 --interval-seconds 10 --record-books --run-dir "$demo/paper"
 ./paper/run.sh replay-l2 --input "$demo/paper/snapshots.jsonl" --compare-strategies --entry-bps-grid 32,36,40 --reports-dir "$demo/reports"
+./paper/run.sh replay-l2 --input /tmp/session-a/snapshots.jsonl --input /tmp/session-b/snapshots.jsonl --start-ms 1796083200000 --end-ms 1796086800000 --reports-dir "$demo/reports"
 ./paper/run.sh paper-report --run-dir "$demo/paper" --reports-dir "$demo/reports"
 ./paper/run.sh scan --watch --duration-seconds 25 --interval-seconds 10 --reports-dir "$demo/watch"
 ./paper/run.sh watch-report --input "$demo"/watch/run_*/scan_watch_samples.jsonl --reports-dir "$demo/reports"
@@ -78,3 +79,5 @@ start=$(( end - 7 * 86400000 ))
 ./paper/run.sh rtt --reports-dir "$demo/reports"
 ./paper/run.sh help backtest
 ```
+
+Pass replay sessions in chronological order without overlap. Every frame is validated, including frames outside the inclusive window. Each session starts with a fresh entry confirmation while portfolio and risk state carry over. The same input and window options apply to comparison and grid runs.

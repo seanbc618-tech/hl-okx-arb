@@ -471,3 +471,97 @@ fn stress_l2_stdout_reports_and_protected_paths() {
     assert!(!refused.status.success());
     assert!(refused.stdout.is_empty());
 }
+
+#[test]
+fn replay_multiple_inputs_and_window_in_all_modes() {
+    let tmp = Temp::new();
+    let a = tmp.recording();
+    let b = tmp.write("b.jsonl", "{\"schema_version\":1,\"ts_ms\":2000,\"markets\":{}}\n{\"schema_version\":1,\"ts_ms\":3000,\"markets\":{}}\n");
+    for flags in [
+        &[][..],
+        &["--compare-strategies"][..],
+        &["--entry-bps-grid", "32,36"][..],
+    ] {
+        let output = run(cli()
+            .args(["replay-l2", "--input"])
+            .arg(&a)
+            .arg("--input")
+            .arg(&b)
+            .args(["--start-ms", "1000", "--end-ms", "2000", "--reports-dir"])
+            .arg(tmp.0.join("reports"))
+            .args(flags));
+        success(&output);
+        let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(doc["sessions"], 2);
+        assert_eq!(doc["input_path"], serde_json::json!(a));
+        assert_eq!(doc["input_paths"], serde_json::json!([a, b]));
+        assert_eq!(doc["window_start_ms"], 1000);
+        assert_eq!(doc["window_end_ms"], 2000);
+        if let Some(runs) = doc["runs"].as_array() {
+            assert_eq!(runs.len(), if flags.len() == 1 { 3 } else { 2 });
+            for outcome in runs {
+                assert_eq!(outcome["frames"], 2);
+            }
+        } else {
+            assert_eq!(doc["frames"], 2);
+            assert_eq!(doc["net_pnl"], 0.);
+        }
+    }
+}
+
+#[test]
+fn replay_window_validation_does_not_create_reports() {
+    let tmp = Temp::new();
+    let a = tmp.recording();
+    let b = tmp.write(
+        "b.jsonl",
+        "{\"schema_version\":1,\"ts_ms\":2000,\"markets\":{}}\n",
+    );
+    let overlap = tmp.write(
+        "overlap.jsonl",
+        "{\"schema_version\":1,\"ts_ms\":1000,\"markets\":{}}\n",
+    );
+    let corrupt = tmp.write(
+        "corrupt.jsonl",
+        "{\"schema_version\":1,\"ts_ms\":2000,\"markets\":{}}\n{broken\n",
+    );
+    let schema = tmp.write(
+        "schema.jsonl",
+        "{\"schema_version\":99,\"ts_ms\":2000,\"markets\":{}}\n",
+    );
+    let reversed=tmp.write("reversed.jsonl","{\"schema_version\":1,\"ts_ms\":3000,\"markets\":{}}\n{\"schema_version\":1,\"ts_ms\":2000,\"markets\":{}}\n");
+    let reports = tmp.0.join("never-created");
+    for (left, right, start, end, error) in [
+        (&a, &b, "2000", "1000", "start-ms cannot exceed end-ms"),
+        (&b, &a, "1000", "2000", "out of chronological order"),
+        (&a, &overlap, "1000", "1000", "sessions overlap"),
+        (
+            &a,
+            &b,
+            "4000",
+            "5000",
+            "recording contains 0 frames in selected window",
+        ),
+        (&a, &corrupt, "1000", "1000", "market frame line 2"),
+        (
+            &a,
+            &schema,
+            "1000",
+            "1000",
+            "unsupported market frame schema_version",
+        ),
+        (&a, &reversed, "1000", "1000", "non-increasing timestamp"),
+    ] {
+        refusal(
+            &run(cli()
+                .args(["replay-l2", "--input"])
+                .arg(left)
+                .arg("--input")
+                .arg(right)
+                .args(["--start-ms", start, "--end-ms", end, "--reports-dir"])
+                .arg(&reports)),
+            error,
+        );
+        assert!(!reports.exists());
+    }
+}

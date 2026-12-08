@@ -730,6 +730,47 @@ mod replay_tests {
     }
 
     #[test]
+    fn multi_session_confirmation_and_inclusive_slice() -> Result<()> {
+        use crate::paper::replay::replay_many;
+        let dir = TempDir::new("multi-session")?;
+        let inputs = [dir.0.join("a.jsonl"), dir.0.join("b.jsonl")];
+        let cfg = crate::config::load_config(None)?;
+        for (ts, price, session) in [
+            (55_000, 100., 0),
+            (60_000, 99.5, 0),
+            (65_000, 99.5, 1),
+            (70_000, 99.5, 1),
+            (75_000, 100., 1),
+        ] {
+            append_frame(&inputs[session], ts, &fixture(ts, price, 100.))?;
+        }
+        let boundary = replay_many(cfg.clone(), &inputs, &dir.0, Some(60_000), Some(65_000))?;
+        assert_eq!(
+            (
+                boundary.frames,
+                boundary.sessions,
+                boundary.open_positions_at_end,
+                boundary.net_pnl
+            ),
+            (2, 2, 0, Some(0.))
+        );
+        let sliced = replay_many(cfg.clone(), &inputs, &dir.0, Some(65_000), Some(75_000))?;
+        let standalone = replay(cfg, &inputs[1], &dir.0)?;
+        assert_eq!(
+            (
+                sliced.frames,
+                sliced.start_ts_ms,
+                sliced.end_ts_ms,
+                sliced.closed_trades
+            ),
+            (3, 65_000, 75_000, 1)
+        );
+        assert_eq!(sliced.net_pnl, standalone.net_pnl);
+        assert!(sliced.net_pnl.is_some_and(|pnl| pnl != 0.));
+        Ok(())
+    }
+
+    #[test]
     fn flat_replay_writes_reports() -> Result<()> {
         let dir = TempDir::new("flat")?;
         let input = dir.0.join("frames.jsonl");

@@ -69,8 +69,12 @@ enum Cmd {
     },
     /// Replay recorded public L2 frames offline.
     ReplayL2 {
-        #[arg(long)]
-        input: PathBuf,
+        #[arg(long, required = true)]
+        input: Vec<PathBuf>,
+        #[arg(long, allow_negative_numbers = true)]
+        start_ms: Option<i64>,
+        #[arg(long, allow_negative_numbers = true)]
+        end_ms: Option<i64>,
         #[arg(long)]
         strategy: Option<String>,
         #[arg(long, conflicts_with = "strategy")]
@@ -354,6 +358,8 @@ fn main() -> Result<()> {
         }
         Cmd::ReplayL2 {
             input,
+            start_ms,
+            end_ms,
             strategy,
             compare_strategies,
             entry_bps_grid,
@@ -365,18 +371,22 @@ fn main() -> Result<()> {
             let destination = reports_dir.as_deref().unwrap_or(&default);
             validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
             let summary = if compare_strategies || entry_bps_grid.is_some() {
-                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay_batch(
+                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay_batch_many(
                     cfg,
                     &input,
                     destination,
                     compare_strategies,
                     entry_bps_grid.as_deref(),
+                    start_ms,
+                    end_ms,
                 )?)?
             } else {
-                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay(
+                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay_many(
                     cfg,
                     &input,
                     destination,
+                    start_ms,
+                    end_ms,
                 )?)?
             };
             println!("{summary}");

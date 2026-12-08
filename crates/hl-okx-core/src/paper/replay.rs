@@ -1,5 +1,8 @@
 //! Offline replay through the same engine used by paper mode.
-use super::{engine::Engine, record::read_frames};
+use super::{
+    engine::Engine,
+    record::{read_frames, RecordedFrame},
+};
 use crate::{download::report_directory, universe::is_banned_from_cfg, Config};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -26,6 +29,10 @@ pub struct CoinReplayStats {
 #[derive(Serialize)]
 pub struct ReplaySummary {
     pub input_path: PathBuf,
+    pub input_paths: Vec<PathBuf>,
+    pub sessions: usize,
+    pub window_start_ms: Option<i64>,
+    pub window_end_ms: Option<i64>,
     pub report_dir: PathBuf,
     pub strategy: String,
     pub schema_version: u32,
@@ -69,7 +76,18 @@ fn maximum(target: &mut Option<f64>, value: Option<f64>) {
 }
 
 pub fn replay(cfg: Config, input: &Path, reports_dir: &Path) -> Result<ReplaySummary> {
-    let mut summary = evaluate_recording(cfg, input)?;
+    replay_many(cfg, &[input.to_owned()], reports_dir, None, None)
+}
+
+pub fn replay_many(
+    cfg: Config,
+    inputs: &[PathBuf],
+    reports_dir: &Path,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+) -> Result<ReplaySummary> {
+    let recording = Recording::read(inputs, start_ms, end_ms)?;
+    let mut summary = evaluate_recording(cfg, &recording)?;
     summary.report_dir = report_directory(reports_dir)?;
     fs::write(
         summary.report_dir.join("replay_l2.json"),
@@ -79,10 +97,75 @@ pub fn replay(cfg: Config, input: &Path, reports_dir: &Path) -> Result<ReplaySum
     Ok(summary)
 }
 
-fn evaluate_recording(cfg: Config, input: &Path) -> Result<ReplaySummary> {
-    let file = File::open(input).with_context(|| format!("open recording {}", input.display()))?;
-    let mut frames = read_frames(BufReader::new(file));
-    let first = frames.next().context("recording contains 0 frames")??;
+struct Recording<'a> {
+    inputs: &'a [PathBuf],
+    window_start_ms: Option<i64>,
+    window_end_ms: Option<i64>,
+    frames: Vec<(usize, RecordedFrame)>,
+}
+
+impl<'a> Recording<'a> {
+    fn read(inputs: &'a [PathBuf], start_ms: Option<i64>, end_ms: Option<i64>) -> Result<Self> {
+        ensure!(
+            !inputs.is_empty(),
+            "at least one recording input is required"
+        );
+        ensure!(
+            start_ms.zip(end_ms).is_none_or(|(start, end)| start <= end),
+            "start-ms cannot exceed end-ms"
+        );
+        let mut frames = Vec::new();
+        let mut previous = None;
+        for (session, input) in inputs.iter().enumerate() {
+            let file =
+                File::open(input).with_context(|| format!("open recording {}", input.display()))?;
+            let mut has_frames = false;
+            for (index, frame) in read_frames(BufReader::new(file)).enumerate() {
+                let frame = frame.with_context(|| format!("read recording {}", input.display()))?;
+                ensure!(
+                    previous.is_none_or(|ts| frame.ts_ms > ts),
+                    "non-increasing timestamp at frame {} in {}: {}{}",
+                    index + 1,
+                    input.display(),
+                    frame.ts_ms,
+                    if index == 0 {
+                        " (input sessions overlap or are out of chronological order)"
+                    } else {
+                        ""
+                    }
+                );
+                has_frames = true;
+                previous = Some(frame.ts_ms);
+                if start_ms.is_none_or(|start| frame.ts_ms >= start)
+                    && end_ms.is_none_or(|end| frame.ts_ms <= end)
+                {
+                    frames.push((session, frame));
+                }
+            }
+            ensure!(
+                has_frames,
+                "recording contains 0 frames: {}",
+                input.display()
+            );
+        }
+        ensure!(
+            !frames.is_empty(),
+            "recording contains 0 frames in selected window"
+        );
+        Ok(Self {
+            inputs,
+            window_start_ms: start_ms,
+            window_end_ms: end_ms,
+            frames,
+        })
+    }
+}
+
+fn evaluate_recording(cfg: Config, recording: &Recording<'_>) -> Result<ReplaySummary> {
+    let (_, first) = recording
+        .frames
+        .first()
+        .context("recording contains 0 frames")?;
     let start_ts_ms = first.ts_ms;
     let schema_version = first.schema_version;
     let mut engine = Engine::new(cfg, None, start_ts_ms)?;
@@ -98,14 +181,12 @@ fn evaluate_recording(cfg: Config, input: &Path) -> Result<ReplaySummary> {
     let mut signal_action_counts = Counts::new();
     let mut signal_reason_counts = Counts::new();
     let mut event_type_counts = Counts::new();
-    for (index, frame) in std::iter::once(Ok(first)).chain(frames).enumerate() {
-        let frame = frame?;
-        ensure!(
-            previous.is_none_or(|ts| frame.ts_ms > ts),
-            "non-increasing timestamp at frame {}: {}",
-            index + 1,
-            frame.ts_ms
-        );
+    let mut current_session = None;
+    for (index, (session, frame)) in recording.frames.iter().enumerate() {
+        if current_session != Some(*session) {
+            engine.clear_confirmation();
+            current_session = Some(*session);
+        }
         previous = Some(frame.ts_ms);
         frame_count += 1;
         if frame.markets.is_empty() {
@@ -172,7 +253,11 @@ fn evaluate_recording(cfg: Config, input: &Path) -> Result<ReplaySummary> {
     let risk = &engine.state.risk;
     let net_pnl = end_equity.map(|equity| equity - start_equity);
     Ok(ReplaySummary {
-        input_path: input.into(),
+        input_path: recording.inputs[0].clone(),
+        input_paths: recording.inputs.to_vec(),
+        sessions: recording.inputs.len(),
+        window_start_ms: recording.window_start_ms,
+        window_end_ms: recording.window_end_ms,
         report_dir: PathBuf::new(),
         strategy: engine.cfg.strategy.clone(),
         schema_version,
@@ -207,12 +292,28 @@ fn evaluate_recording(cfg: Config, input: &Path) -> Result<ReplaySummary> {
     })
 }
 
+fn input_header(inputs: &[PathBuf], start: Option<i64>, end: Option<i64>) -> String {
+    let bound = |value: Option<i64>| value.map_or_else(|| "unbounded".into(), |ms| ms.to_string());
+    let mut out = format!(
+        "Sessions: {}\n\nInclusive window (ms): {} to {}\n\nInputs:\n",
+        inputs.len(),
+        bound(start),
+        bound(end)
+    );
+    for path in inputs {
+        let _ = writeln!(out, "- `{}`", path.display());
+    }
+    out.push('\n');
+    out
+}
+
 impl ReplaySummary {
     fn markdown(&self) -> String {
         let value = |x: Option<f64>| x.map_or_else(|| "unknown".into(), |v| format!("{v:.6}"));
         let mut out = format!(
-            "# Offline L2 replay\n\nStrategy `{}`\n\n| KPI | Value |\n|---|---:|\n",
-            self.strategy
+            "# Offline L2 replay\n\nStrategy `{}`\n\n{}| KPI | Value |\n|---|---:|\n",
+            self.strategy,
+            input_header(&self.input_paths, self.window_start_ms, self.window_end_ms)
         );
         for (key, val) in [
             ("Frames", self.frames.to_string()),
@@ -268,6 +369,10 @@ const BATCH_STRATEGIES: &[&str] = &["hl_okx_basis", "funding_carry", "patient_fu
 pub struct ReplayBatchSummary {
     pub report_dir: PathBuf,
     pub input_path: PathBuf,
+    pub input_paths: Vec<PathBuf>,
+    pub sessions: usize,
+    pub window_start_ms: Option<i64>,
+    pub window_end_ms: Option<i64>,
     pub runs: Vec<ReplayBatchRun>,
 }
 
@@ -285,6 +390,26 @@ pub fn replay_batch(
     reports_dir: &Path,
     compare_strategies: bool,
     grid: Option<&str>,
+) -> Result<ReplayBatchSummary> {
+    replay_batch_many(
+        cfg,
+        &[input.to_owned()],
+        reports_dir,
+        compare_strategies,
+        grid,
+        None,
+        None,
+    )
+}
+
+pub fn replay_batch_many(
+    cfg: Config,
+    inputs: &[PathBuf],
+    reports_dir: &Path,
+    compare_strategies: bool,
+    grid: Option<&str>,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
 ) -> Result<ReplayBatchSummary> {
     use crate::{
         config::param_f64,
@@ -356,14 +481,13 @@ pub fn replay_batch(
             setups.push((tuned, *gate, alt));
         }
     }
-    // Each run streams its own recording through the same engine. Publish
-    // only after every run validates and finishes.
+    let recording = Recording::read(inputs, start_ms, end_ms)?;
     let mut runs = Vec::new();
     for (tuned, entry_gate_bps, alt_entry_gate_bps) in setups {
         runs.push(ReplayBatchRun {
             entry_gate_bps,
             alt_entry_gate_bps,
-            outcome: evaluate_recording(tuned, input)?,
+            outcome: evaluate_recording(tuned, &recording)?,
         });
     }
     let report_dir = report_directory(reports_dir)?;
@@ -372,10 +496,14 @@ pub fn replay_batch(
     }
     let batch = ReplayBatchSummary {
         report_dir,
-        input_path: input.into(),
+        input_path: recording.inputs[0].clone(),
+        input_paths: recording.inputs.to_vec(),
+        sessions: recording.inputs.len(),
+        window_start_ms: recording.window_start_ms,
+        window_end_ms: recording.window_end_ms,
         runs,
     };
-    let mut md=String::from("# Offline L2 strategy comparison\n\n| Strategy | Entry Gate bps | End Equity | Net PnL | Return % | Max DD % | Trades | Open | Fees | Funding | Realized | Halts |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n");
+    let mut md=format!("# Offline L2 strategy comparison\n\n{}| Strategy | Entry Gate bps | End Equity | Net PnL | Return % | Max DD % | Trades | Open | Fees | Funding | Realized | Halts |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",input_header(&batch.input_paths,batch.window_start_ms,batch.window_end_ms));
     let number = |x: Option<f64>| x.map_or_else(|| "—".into(), |v| format!("{v:.6}"));
     for run in &batch.runs {
         let s = &run.outcome;
