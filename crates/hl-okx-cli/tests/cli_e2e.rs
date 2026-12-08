@@ -292,3 +292,38 @@ fn scan_watch_validates_before_creating_reports() {
         "contains historical artifacts",
     );
 }
+
+#[test]
+fn replay_compare_and_grid_validate_offline() {
+    let temp = Temp::new();
+    let input = temp.recording();
+    let reports = temp.0.join("reports");
+    let output = run(cli()
+        .args(["replay-l2", "--compare-strategies", "--input"])
+        .arg(&input)
+        .arg("--reports-dir")
+        .arg(&reports));
+    let doc = report(output, "replay_l2_compare", &reports);
+    assert_eq!(doc["runs"].as_array().unwrap().len(), 3);
+    let rejected = temp.0.join("rejected");
+    let output = run(cli()
+        .args(["replay-l2", "--entry-bps-grid", "10", "--input"])
+        .arg(&input)
+        .arg("--reports-dir")
+        .arg(&rejected));
+    refusal(&output, "below locked floor");
+    assert!(!rejected.exists());
+    let output = run(cli()
+        .args([
+            "replay-l2",
+            "--compare-strategies",
+            "--strategy",
+            "hl_okx_basis",
+            "--input",
+        ])
+        .arg(&input)
+        .arg("--reports-dir")
+        .arg(&rejected));
+    refusal(&output, "cannot be used with");
+    assert!(!rejected.exists());
+}

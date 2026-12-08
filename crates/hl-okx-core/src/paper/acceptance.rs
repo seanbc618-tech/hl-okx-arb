@@ -592,6 +592,92 @@ mod replay_tests {
     }
 
     #[test]
+    fn batch_compares_neutral_strategies_and_tightens_basis_entry() -> Result<()> {
+        use crate::paper::replay::replay_batch;
+        let dir = TempDir::new("compare")?;
+        let input = dir.0.join("frames.jsonl");
+        let cfg = crate::config::load_config(None)?;
+        for (ts, px) in [(60_000, 99.5), (65_000, 99.5), (70_000, 100.0)] {
+            append_frame(&input, ts, &fixture(ts, px, 100.0))?;
+        }
+        let baseline = replay(cfg.clone(), &input, &dir.0)?;
+        let batch = replay_batch(cfg.clone(), &input, &dir.0, true, None)?;
+        assert_eq!(
+            batch
+                .runs
+                .iter()
+                .map(|r| (
+                    r.outcome.strategy.as_str(),
+                    r.outcome.closed_trades,
+                    r.outcome.net_pnl
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                ("hl_okx_basis", 1, baseline.net_pnl),
+                ("funding_carry", 0, Some(0.)),
+                ("patient_funding_carry", 0, Some(0.))
+            ]
+        );
+        let json: Value =
+            serde_json::from_slice(&fs::read(batch.report_dir.join("replay_l2_compare.json"))?)?;
+        assert_eq!(json, serde_json::to_value(&batch)?);
+        assert!(
+            fs::read_to_string(batch.report_dir.join("replay_l2_compare.md"))?
+                .contains("Entry Gate bps")
+        );
+        let sweep = replay_batch(cfg.clone(), &input, &dir.0, false, Some("60,32,45,32"))?;
+        assert_eq!(
+            sweep
+                .runs
+                .iter()
+                .map(|r| (
+                    r.entry_gate_bps,
+                    r.alt_entry_gate_bps,
+                    r.outcome.closed_trades
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (32., Some(40.), 1),
+                (45., Some(45.), 1),
+                (60., Some(60.), 0)
+            ]
+        );
+        assert_eq!(sweep.runs[0].outcome.net_pnl, baseline.net_pnl);
+        let both = replay_batch(cfg, &input, &dir.0, true, Some("32,45"))?;
+        assert_eq!(both.runs.len(), 6);
+        Ok(())
+    }
+
+    #[test]
+    fn batch_validates_entire_grid_and_stream_before_creating_reports() -> Result<()> {
+        use crate::paper::replay::replay_batch;
+        let dir = TempDir::new("grid-invalid")?;
+        let input = dir.0.join("frames.jsonl");
+        append_frame(&input, 60_000, &fixture(60_000, 100., 100.))?;
+        let out = dir.0.join("reports");
+        let cfg = crate::config::load_config(None)?;
+        for grid in ["20", "32,20", "NaN", "inf", "abc", "", "32,", "32,,36"] {
+            assert!(
+                replay_batch(cfg.clone(), &input, &out, false, Some(grid)).is_err(),
+                "{grid}"
+            );
+            assert!(!out.exists());
+        }
+        let mut carry = cfg.clone();
+        carry.strategy = "funding_carry".into();
+        assert!(replay_batch(carry.clone(), &input, &out, false, Some("25")).is_err());
+        carry
+            .params_mut("funding_carry")
+            .insert("min_cover_bps".into(), serde_json::json!(35.));
+        assert!(replay_batch(carry, &input, &out, true, Some("34")).is_err());
+        assert!(!out.exists());
+        fs::write(&input, "{")?;
+        assert!(replay_batch(cfg, &input, &out, true, None).is_err());
+        assert!(!out.exists());
+        Ok(())
+    }
+
+    #[test]
     fn flat_replay_writes_reports() -> Result<()> {
         let dir = TempDir::new("flat")?;
         let input = dir.0.join("frames.jsonl");

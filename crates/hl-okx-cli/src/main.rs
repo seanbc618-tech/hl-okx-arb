@@ -45,6 +45,10 @@ enum Cmd {
         input: PathBuf,
         #[arg(long)]
         strategy: Option<String>,
+        #[arg(long, conflicts_with = "strategy")]
+        compare_strategies: bool,
+        #[arg(long)]
+        entry_bps_grid: Option<String>,
         #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
@@ -245,6 +249,8 @@ fn main() -> Result<()> {
         Cmd::ReplayL2 {
             input,
             strategy,
+            compare_strategies,
+            entry_bps_grid,
             reports_dir,
         } => {
             let mut cfg = load_config(None)?;
@@ -252,8 +258,22 @@ fn main() -> Result<()> {
             let default = hl_okx_core::sim::default_reports(&cfg);
             let destination = reports_dir.as_deref().unwrap_or(&default);
             validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
-            let summary = hl_okx_core::paper::replay::replay(cfg, &input, destination)?;
-            println!("{}", serde_json::to_string_pretty(&summary)?);
+            let summary = if compare_strategies || entry_bps_grid.is_some() {
+                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay_batch(
+                    cfg,
+                    &input,
+                    destination,
+                    compare_strategies,
+                    entry_bps_grid.as_deref(),
+                )?)?
+            } else {
+                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay(
+                    cfg,
+                    &input,
+                    destination,
+                )?)?
+            };
+            println!("{summary}");
             0
         }
         Cmd::Download {

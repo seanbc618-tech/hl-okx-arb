@@ -90,6 +90,9 @@ caffeinate -i paper/run.sh paper --duration-seconds 86400 --interval-seconds 10 
 
 `replay-l2` 从初始纸面资本离线重跑录制帧，沿用当前配置及纸面引擎。可用 `--strategy NAME` 选择支持纸面运行的策略。默认在 `paper/reports/rust/run_*` 写入 `replay_l2.json` 和 `replay_l2.md`，并向标准输出打印 JSON 摘要。结束权益使用最近一个非空帧，若该帧缺少所持标的的快照则显示未知。期末持仓按当时盘口盯市。已实现损益为已实现价差加已结算资金费减已付费用。每币资金费差为两所公布费率的原始差值，两个费率各自对应其结算周期。软熔断由回撤触发，日亏损熔断为硬熔断。
 
+
+`replay-l2 --compare-strategies` 对照运行 `hl_okx_basis`、`funding_carry` 和 `patient_funding_carry`。可加 `--entry-bps-grid 32,36,40` 扫描各策略的门槛，也可用 `--strategy NAME --entry-bps-grid ...` 单独扫描一个策略。网格值必须达到适用的锁定下限，只可收紧门槛。价差门槛主力至少 32 bps，次级保留至少 40 bps，并随更高的网格值收紧。资金费门槛至少 27 bps，同时受策略自身更高配置约束。比较和扫描生成 `replay_l2_compare.json` 和 `replay_l2_compare.md`。价差扫描沿用引擎规则，资金费反转退出也会使用调整后主力门槛的一半。
+
 `paper-report` 离线读取事件、权益和信号日志，以及可选的最终状态。它将 `paper_report.json` 和 `paper_report.md` 写入新的 `run_*` 目录，并向标准输出打印 JSON。报告根目录默认是 `paper/reports/rust`，可以用 `--reports-dir` 指定独立目录。
 
 
