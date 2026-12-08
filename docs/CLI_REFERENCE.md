@@ -101,3 +101,24 @@ Pass replay sessions in chronological order without overlap. Every frame is vali
 ```bash
 ./paper/run.sh global-scan --asset NVDA --asset BTC --notional-usd 1000 --verify-top 5
 ```
+
+## `global-carry`
+
+Evaluate settled historical funding on constant USD notional. Live mode supports
+`ondo_spot` (long only), `ondo_perp`, `hl_hip3`, `hl_perp`, `aster`,
+`bitget_perp`, and `gate_perp`. The window is 1–90 days (default 14).
+Use `--hip3-dex` (default `xyz`) or `--long-symbol` and `--short-symbol`
+to select non-default exchange tickers.
+
+```sh
+./paper/run.sh global-carry --asset NVDA --long-venue ondo_spot --short-venue aster --days 14 --reports-dir /tmp/carry --save-archive
+./paper/run.sh global-carry --archive /tmp/carry/run_EXAMPLE/global_carry_archive.json --notional-usd 10000 --extra-slip-bps 0
+```
+
+The default notional is $10,000. Extra slippage is a round-trip cost in bps
+(default 0). With `--reports-dir`, each run writes `global_carry.json`,
+`global_carry.md`, and `global_carry_archive.json` in a new run directory.
+`--save-archive` requires `--reports-dir`. With no report directory, the
+command prints JSON to stdout and writes no files. Archive replay is offline.
+Returns include settled funding, round-trip taker fees, and specified slippage.
+APR is simple annualization of carry and excludes price-basis mark-to-market.

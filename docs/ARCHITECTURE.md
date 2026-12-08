@@ -99,3 +99,11 @@ The default registry covers sixteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`,
 Kraken Futures contributes USD-quoted linear perpetuals. The adapter preserves Kraken's relative hourly funding rate, canonicalizes XBT and XDG aliases, and sorts depth before truncation. Repeating `--hip3-dex` on the scan or watch command expands the HIP-3 registry entry into separate concurrent adapters. Each builder has its own venue identity for health, opportunity matching, and depth caching.
 
 Deribit contributes active USDC linear perpetuals. The adapter uses published per-instrument commissions, the reported 8-hour funding rate, and base-coin depth quantities.
+
+### Historical global carry
+
+`global/carry.rs` owns public historical funding retrieval, replayable
+archives, and a pure fixed-notional evaluator. The evaluator merges the two
+settlement streams in UTC, applies signed leg payments, and charges round-trip
+costs upfront. Missing settlements are never filled. The CLI can replay an
+archive through the same evaluator without constructing an HTTP client.

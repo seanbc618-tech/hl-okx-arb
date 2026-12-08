@@ -335,3 +335,64 @@ pub(crate) fn rtt(reports_dir: Option<PathBuf>) -> Result<i32> {
         Ok(2)
     }
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalCarryArgs {
+    /// Replay a saved funding archive without network access.
+    #[arg(long, conflicts_with_all = ["asset", "long_venue", "short_venue", "hip3_dex", "long_symbol", "short_symbol", "days"])]
+    archive: Option<PathBuf>,
+    #[arg(long, required_unless_present = "archive")]
+    asset: Option<String>,
+    #[arg(long, required_unless_present = "archive")]
+    long_venue: Option<String>,
+    #[arg(long, required_unless_present = "archive")]
+    short_venue: Option<String>,
+    #[arg(long, default_value = "xyz")]
+    hip3_dex: String,
+    #[arg(long)]
+    long_symbol: Option<String>,
+    #[arg(long)]
+    short_symbol: Option<String>,
+    #[arg(long, default_value_t = 14)]
+    days: u32,
+    #[arg(long, default_value_t = 10_000.0, allow_negative_numbers = true)]
+    notional_usd: f64,
+    #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+    /// Save the replayable archive in the report directory (included with every report).
+    #[arg(long, requires = "reports_dir")]
+    save_archive: bool,
+}
+
+pub(crate) fn global_carry(args: GlobalCarryArgs) -> Result<i32> {
+    use hl_okx_core::global::carry::{run_carry, CarryEvalConfig, CarryRequest, CarrySource};
+    let cfg = load_config(None)?;
+    let live;
+    let source = if let Some(path) = args.archive.as_deref() {
+        CarrySource::Archive(path)
+    } else {
+        live = CarryRequest {
+            asset: args.asset.context("missing --asset")?,
+            long_venue: args.long_venue.context("missing --long-venue")?,
+            short_venue: args.short_venue.context("missing --short-venue")?,
+            hip3_dex: args.hip3_dex,
+            long_symbol: args.long_symbol,
+            short_symbol: args.short_symbol,
+            days: args.days,
+        };
+        CarrySource::Live(&live)
+    };
+    let report = run_carry(
+        &cfg,
+        source,
+        &CarryEvalConfig {
+            notional_usd: args.notional_usd,
+            extra_slip_bps: args.extra_slip_bps,
+        },
+        args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}

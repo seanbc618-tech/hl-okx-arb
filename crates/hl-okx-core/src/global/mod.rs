@@ -1,5 +1,6 @@
 //! Public global market data, scoring, and scan reports.
 
+pub mod carry;
 pub mod model;
 pub mod report;
 pub mod risk;

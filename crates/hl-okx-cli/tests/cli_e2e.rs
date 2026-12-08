@@ -776,6 +776,7 @@ fn root_help_lists_documented_core_commands() {
         "global-scan",
         "global-watch",
         "global-watch-report",
+        "global-carry",
         "scan",
         "paper",
         "accept",
@@ -1626,4 +1627,64 @@ fn global_watch_report_aggregates_two_sessions_offline() {
             .args(["--reports-dir", "paper/reports"])),
         "historical artifacts",
     );
+}
+
+#[test]
+fn global_carry_replays_archive_offline_and_rejects_invalid_options() {
+    let temp = Temp::new();
+    let archive = temp.write(
+        "carry.json",
+        r#"{"canonical_asset":"NVDA","long_venue":"ondo_spot","short_venue":"aster",
+        "long_symbol":"NVDA-USDC","short_symbol":"NVDAUSDT","start_ms":0,"end_ms":86400000,
+        "days":1,"long_taker_bps":6,"short_taker_bps":4,"long_funding":[],
+        "short_funding":[{"ts_ms":3600000,"rate":0.003}]}"#,
+    );
+    let reports = temp.0.join("reports");
+    let out = run(cli()
+        .args(["global-carry", "--archive"])
+        .arg(&archive)
+        .arg("--reports-dir")
+        .arg(&reports));
+    success(&out);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["net_carry_usd"], 10.0);
+    assert_eq!(doc["first_breakeven_hours"], 1.0);
+    assert_eq!(doc["orders_submitted"], false);
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    assert!(dir.starts_with(reports.canonicalize().unwrap()));
+    assert!(dir.join("global_carry_archive.json").is_file());
+    assert!(fs::read_to_string(dir.join("global_carry.md"))
+        .unwrap()
+        .contains("## Daily Breakdown"));
+    let saved: Value =
+        serde_json::from_slice(&fs::read(dir.join("global_carry.json")).unwrap()).unwrap();
+    assert_eq!(saved, doc);
+
+    let rejected = temp.0.join("rejected");
+    for (asset, short, message) in [
+        ("NVDA", "ondo_spot", "cannot be shorted"),
+        ("SKHYNIX", "aster", "blacklisted"),
+    ] {
+        refusal(
+            &run(cli()
+                .args([
+                    "global-carry",
+                    "--asset",
+                    asset,
+                    "--long-venue",
+                    "ondo_perp",
+                    "--short-venue",
+                    short,
+                    "--reports-dir",
+                ])
+                .arg(&rejected)),
+            message,
+        );
+        assert!(!rejected.exists());
+    }
+    let protected = run(cli()
+        .args(["global-carry", "--archive"])
+        .arg(&archive)
+        .args(["--reports-dir", "paper/reports"]));
+    assert!(!protected.status.success());
 }

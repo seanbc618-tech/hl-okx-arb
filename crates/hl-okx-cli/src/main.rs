@@ -26,6 +26,8 @@ struct Cli {
 enum Cmd {
     /// Rank public global spreads and verify top candidates with L2 depth.
     GlobalScan(venues::GlobalScanArgs),
+    /// Evaluate historical settled global funding carry.
+    GlobalCarry(venues::GlobalCarryArgs),
     /// Monitor the persistence of public global L2 opportunities.
     GlobalWatch(venues::GlobalWatchArgs),
     /// Aggregate recorded global watch sessions offline.
@@ -172,6 +174,7 @@ enum Cmd {
 fn main() -> Result<()> {
     let code = match Cli::parse().cmd {
         Cmd::GlobalScan(args) => venues::global_scan(args),
+        Cmd::GlobalCarry(args) => venues::global_carry(args),
         Cmd::GlobalWatch(args) => venues::global_watch(args),
         Cmd::GlobalWatchReport(args) => venues::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),
