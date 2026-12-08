@@ -37,6 +37,8 @@ enum Cmd {
         #[arg(long)]
         run_dir: PathBuf,
         #[arg(long)]
+        compare_dir: Vec<PathBuf>,
+        #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
     /// Replay recorded public L2 frames offline.
@@ -236,14 +238,26 @@ fn main() -> Result<()> {
         Cmd::ListStrategies => cmd_list(),
         Cmd::PaperReport {
             run_dir,
+            compare_dir,
             reports_dir,
         } => {
             let cfg = load_config(None)?;
             let default = hl_okx_core::sim::default_reports(&cfg);
             let destination = reports_dir.as_deref().unwrap_or(&default);
             validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
-            let report = hl_okx_core::paper::report::summarize_run(&run_dir, destination)?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            let summary = if compare_dir.is_empty() {
+                serde_json::to_string_pretty(&hl_okx_core::paper::report::summarize_run(
+                    &run_dir,
+                    destination,
+                )?)?
+            } else {
+                let dirs: Vec<_> = std::iter::once(run_dir).chain(compare_dir).collect();
+                serde_json::to_string_pretty(&hl_okx_core::paper::report::compare_runs(
+                    &dirs,
+                    destination,
+                )?)?
+            };
+            println!("{summary}");
             0
         }
         Cmd::ReplayL2 {

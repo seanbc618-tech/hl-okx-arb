@@ -95,6 +95,8 @@ caffeinate -i paper/run.sh paper --duration-seconds 86400 --interval-seconds 10 
 
 `paper-report` 离线读取事件、权益和信号日志，以及可选的最终状态。它将 `paper_report.json` 和 `paper_report.md` 写入新的 `run_*` 目录，并向标准输出打印 JSON。报告根目录默认是 `paper/reports/rust`，可以用 `--reports-dir` 指定独立目录。
 
+单次报告包含按 UTC 整点聚合的轮询、延迟与信号诊断，每行同时显示北京时间。用 `paper-report --run-dir /tmp/run-a --compare-dir /tmp/run-b --reports-dir /tmp/comparison` 对照多个运行。可重复传入 `--compare-dir`。全部日志通过解析后，程序生成 `paper_report_compare.json` 和 `paper_report_compare.md`。
+
 
 - **节拍与停机**：默认每 `10 秒` 启动一轮（抓取与处理计入该周期），落在 `3–15 秒` 确认窗口内。支持 `Ctrl+C`（`SIGINT`）和 `kill -TERM`（`SIGTERM`）优雅停机——自动写入 `paper_stop` 并删除 `paper.lock`；若历史进程异常强杀遗留失效锁文件，启动时会自动检测 PID 存活状态并回收死锁。停机路径默认**不清仓**，退出后以 `state.json` 与 `events.jsonl` 为准。
 - **结构化日志**：

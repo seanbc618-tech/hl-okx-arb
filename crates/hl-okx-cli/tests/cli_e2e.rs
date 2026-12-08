@@ -327,3 +327,25 @@ fn replay_compare_and_grid_validate_offline() {
     refusal(&output, "cannot be used with");
     assert!(!rejected.exists());
 }
+
+#[test]
+fn paper_report_compares_run_directories_offline() {
+    let first = Temp::new();
+    let second = Temp::new();
+    for dir in [&first, &second] {
+        dir.write("events.jsonl","{\"type\":\"paper_start\",\"ts_ms\":1000}\n{\"type\":\"paper_stop\",\"ts_ms\":3600000}\n");
+        dir.write("equity.csv","ts_ms,equity,fees,funding,spread_pnl,unrealized,usdc_usdt,n_positions,soft_circuit,hard_circuit,okx_usdt,hl_usdc\n1000,10000,0,0,0,0,1,0,false,false,5000,5000\n");
+        dir.write("signals.csv","ts_ms,coin,action,reason,exec_losh_bps,exec_lhso_bps,edge_losh_bps,edge_lhso_bps,threshold_bps,details_json\n");
+    }
+    let reports = first.0.join("reports");
+    let output = run(cli()
+        .args(["paper-report", "--run-dir"])
+        .arg(&first.0)
+        .arg("--compare-dir")
+        .arg(&second.0)
+        .arg("--reports-dir")
+        .arg(&reports));
+    let doc = report(output, "paper_report_compare", &reports);
+    assert_eq!(doc["runs"].as_array().unwrap().len(), 2);
+    assert_eq!(doc["runs"][0]["hourly"].as_array().unwrap().len(), 2);
+}

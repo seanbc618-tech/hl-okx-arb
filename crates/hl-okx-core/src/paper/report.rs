@@ -92,6 +92,41 @@ struct SignalStats {
     per_coin: BTreeMap<String, CoinRunStats>,
 }
 
+#[derive(Default, Serialize)]
+pub struct HourlyBucket {
+    pub hour_start_ts_ms: i64,
+    pub utc_hour: String,
+    pub bjt_hour: String,
+    pub poll_ends: usize,
+    pub poll_empty: usize,
+    pub fetch_errors: u64,
+    pub fetch_ms_p95: Option<f64>,
+    pub fetch_ms_max: Option<f64>,
+    pub signal_rows: usize,
+    pub reject_rows: usize,
+    pub top_reject_reason: Option<String>,
+    pub best_edge_bps: Option<f64>,
+    pub best_edge_coin: Option<String>,
+    pub opens: usize,
+    pub closes: usize,
+}
+
+#[derive(Default)]
+struct HourAccumulator {
+    bucket: HourlyBucket,
+    fetch: Vec<f64>,
+    rejects: Counts,
+}
+
+fn hour(hours: &mut BTreeMap<i64, HourAccumulator>, ts: i64) -> Result<&mut HourAccumulator> {
+    use crate::timeutil::HOUR_MS;
+    let start = ts
+        .div_euclid(HOUR_MS)
+        .checked_mul(HOUR_MS)
+        .context("hour timestamp out of range")?;
+    Ok(hours.entry(start).or_default())
+}
+
 #[derive(Serialize)]
 pub struct PaperRunReport {
     run_dir: PathBuf,
@@ -126,6 +161,7 @@ pub struct PaperRunReport {
     funding_gap_count: usize,
     #[serde(flatten)]
     signals: SignalStats,
+    pub hourly: Vec<HourlyBucket>,
 }
 
 fn count(counts: &mut Counts, key: &str) {
@@ -309,7 +345,7 @@ fn equity(path: &Path, state: Option<&State>) -> Result<EquityStats> {
     Ok(stats)
 }
 
-fn signals(path: &Path) -> Result<SignalStats> {
+fn signals(path: &Path, hours: &mut BTreeMap<i64, HourAccumulator>) -> Result<SignalStats> {
     let mut stats = SignalStats::default();
     csv(
         path,
@@ -326,7 +362,7 @@ fn signals(path: &Path) -> Result<SignalStats> {
             "details_json",
         ],
         |row| {
-            row[0].parse::<i64>()?;
+            let ts = row[0].parse::<i64>()?;
             let [coin, action, reason] = [row[1], row[2], row[3]];
             ensure!(
                 !coin.is_empty() && !action.is_empty() && !reason.is_empty(),
@@ -338,27 +374,43 @@ fn signals(path: &Path) -> Result<SignalStats> {
             stats.signal_rows += 1;
             count(&mut stats.signal_action_counts, action);
             count(&mut stats.signal_reason_counts, reason);
-            let coin = stats.per_coin.entry(coin.into()).or_default();
-            coin.rows += 1;
-            count(&mut coin.reason_counts, reason);
+            let coin_stats = stats.per_coin.entry(coin.into()).or_default();
+            coin_stats.rows += 1;
+            count(&mut coin_stats.reason_counts, reason);
             let long = number(row[6])?;
             let short = number(row[7])?;
             let best = long.into_iter().chain(short).reduce(f64::max);
+            let hourly = hour(hours, ts)?;
+            hourly.bucket.signal_rows += 1;
+            if action == "reject" {
+                hourly.bucket.reject_rows += 1;
+                count(&mut hourly.rejects, reason);
+            }
+            if let Some(edge) = best {
+                let b = &mut hourly.bucket;
+                if b.best_edge_bps.is_none_or(|old| edge > old)
+                    || (b.best_edge_bps == Some(edge)
+                        && b.best_edge_coin.as_deref().is_some_and(|old| coin < old))
+                {
+                    b.best_edge_bps = Some(edge);
+                    b.best_edge_coin = Some(coin.into());
+                }
+            }
             for (slot, next) in [
-                (&mut coin.max_exec_losh_bps, number(row[4])?),
-                (&mut coin.max_exec_lhso_bps, number(row[5])?),
-                (&mut coin.max_edge_losh_bps, long),
-                (&mut coin.max_edge_lhso_bps, short),
-                (&mut coin.best_edge_bps, best),
+                (&mut coin_stats.max_exec_losh_bps, number(row[4])?),
+                (&mut coin_stats.max_exec_lhso_bps, number(row[5])?),
+                (&mut coin_stats.max_edge_losh_bps, long),
+                (&mut coin_stats.max_edge_lhso_bps, short),
+                (&mut coin_stats.best_edge_bps, best),
             ] {
                 if let Some(next) = next {
                     max(slot, next);
                 }
             }
             if let Some(threshold) = number(row[8])? {
-                min(&mut coin.threshold_bps_min, threshold);
-                max(&mut coin.threshold_bps_max, threshold);
-                coin.above_threshold_count +=
+                min(&mut coin_stats.threshold_bps_min, threshold);
+                max(&mut coin_stats.threshold_bps_max, threshold);
+                coin_stats.above_threshold_count +=
                     usize::from(best.is_some_and(|edge| edge >= threshold));
             }
             Ok(())
@@ -368,11 +420,23 @@ fn signals(path: &Path) -> Result<SignalStats> {
 }
 
 pub fn summarize_run(run_dir: &Path, reports_dir: &Path) -> Result<PaperRunReport> {
+    let mut report = parse_run(run_dir)?;
+    report.report_dir = report_directory(reports_dir)?;
+    fs::write(
+        report.report_dir.join("paper_report.json"),
+        serde_json::to_vec_pretty(&report)?,
+    )?;
+    fs::write(report.report_dir.join("paper_report.md"), report.markdown())?;
+    Ok(report)
+}
+
+fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
     ensure!(
         run_dir.is_dir(),
         "paper run directory does not exist: {}",
         run_dir.display()
     );
+    let mut hours = BTreeMap::new();
     let mut event_type_counts = Counts::new();
     let mut first = None;
     let mut last = None;
@@ -393,6 +457,7 @@ pub fn summarize_run(run_dir: &Path, reports_dir: &Path) -> Result<PaperRunRepor
                 .context("missing event type")?;
             let ts = event["ts_ms"].as_i64().context("missing event ts_ms")?;
             count(&mut event_type_counts, kind);
+            let hourly = hour(&mut hours, ts)?;
             let stamp = || {
                 (
                     ts,
@@ -410,7 +475,22 @@ pub fn summarize_run(run_dir: &Path, reports_dir: &Path) -> Result<PaperRunRepor
                 "paper_start" if start.is_none() => start = Some((stamp(), event)),
                 "paper_stop" => stop = Some(stamp()),
                 "heartbeat" => heartbeat.push(ts),
+                "poll_empty" => hourly.bucket.poll_empty += 1,
+                "open" => hourly.bucket.opens += 1,
+                "close" => hourly.bucket.closes += 1,
                 "poll_end" => {
+                    hourly.bucket.poll_ends += 1;
+                    let errors = event["errors"]
+                        .as_u64()
+                        .context("invalid poll error count")?;
+                    hourly.bucket.fetch_errors = hourly
+                        .bucket
+                        .fetch_errors
+                        .checked_add(errors)
+                        .context("hourly fetch error count overflow")?;
+                    if let Some(ms) = event["fetch_ms"].as_f64() {
+                        hourly.fetch.push(ms);
+                    }
                     poll_ends.push(ts);
                     total_fetch_errors = total_fetch_errors
                         .checked_add(
@@ -456,7 +536,7 @@ pub fn summarize_run(run_dir: &Path, reports_dir: &Path) -> Result<PaperRunRepor
         Err(err) => return Err(err).context("open state.json"),
     };
     let mut equity = equity(&run_dir.join("equity.csv"), state.as_ref())?;
-    let signals = signals(&run_dir.join("signals.csv"))?;
+    let signals = signals(&run_dir.join("signals.csv"), &mut hours)?;
     let count = |key: &str| event_type_counts.get(key).copied().unwrap_or(0);
     equity.soft_circuit_triggered |= count("soft_circuit") != 0;
     equity.hard_circuit_triggered |=
@@ -465,9 +545,34 @@ pub fn summarize_run(run_dir: &Path, reports_dir: &Path) -> Result<PaperRunRepor
         .join("paper.lock")
         .try_exists()
         .context("check paper.lock")?;
-    let report = PaperRunReport {
+    let hourly = hours
+        .into_iter()
+        .map(|(ts, accumulator)| {
+            use chrono::{DateTime, Utc};
+            let mut bucket = accumulator.bucket;
+            let utc =
+                DateTime::<Utc>::from_timestamp_millis(ts).context("invalid hour timestamp")?;
+            bucket.hour_start_ts_ms = ts;
+            bucket.utc_hour = utc.format("%Y-%m-%d %H:%M UTC").to_string();
+            bucket.bjt_hour = utc
+                .with_timezone(&crate::timeutil::bjt())
+                .format("%Y-%m-%d %H:%M")
+                .to_string();
+            let stats = Stats::compute(accumulator.fetch);
+            bucket.fetch_ms_p95 = stats.p95;
+            bucket.fetch_ms_max = stats.max;
+            bucket.top_reject_reason = accumulator
+                .rejects
+                .into_iter()
+                .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                .map(|(reason, _)| reason);
+            Ok(bucket)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(PaperRunReport {
         run_dir: run_dir.into(),
-        report_dir: report_directory(reports_dir)?,
+        report_dir: PathBuf::new(),
+        hourly,
         strategy: meta["strategy"]
             .as_str()
             .map(str::to_owned)
@@ -499,13 +604,7 @@ pub fn summarize_run(run_dir: &Path, reports_dir: &Path) -> Result<PaperRunRepor
         funding_hl_count: count("funding_hl"),
         funding_gap_count: count("funding_gap"),
         event_type_counts,
-    };
-    fs::write(
-        report.report_dir.join("paper_report.json"),
-        serde_json::to_vec_pretty(&report)?,
-    )?;
-    fs::write(report.report_dir.join("paper_report.md"), report.markdown())?;
-    Ok(report)
+    })
 }
 
 impl PaperRunReport {
@@ -562,6 +661,27 @@ impl PaperRunReport {
                 number(stats.mean)
             );
         }
+        out.push_str("\n## Hourly breakdown\n\n| UTC hour | BJT hour | Polls | Empty | Errors | Fetch p95 / max ms | Signals | Rejects | Top reject reason | Best edge bps | Coin | Opens / closes |\n|---|---|---:|---:|---:|---:|---:|---:|---|---:|---|---:|\n");
+        for b in &self.hourly {
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | {} | {} | {} / {} | {} | {} | {} | {} | {} | {} / {} |",
+                b.utc_hour,
+                b.bjt_hour,
+                b.poll_ends,
+                b.poll_empty,
+                b.fetch_errors,
+                number(b.fetch_ms_p95),
+                number(b.fetch_ms_max),
+                b.signal_rows,
+                b.reject_rows,
+                b.top_reject_reason.as_deref().unwrap_or("—"),
+                number(b.best_edge_bps),
+                b.best_edge_coin.as_deref().unwrap_or("—"),
+                b.opens,
+                b.closes
+            );
+        }
         out.push_str("\n## Per coin\n\n| Coin | Rows | Long OKX edge bps | Short OKX edge bps | Best bps | Threshold min–max bps | Rows at threshold or above |\n|---|---:|---:|---:|---:|---:|---:|\n");
         for (coin, stats) in &self.signals.per_coin {
             let _ = writeln!(
@@ -588,6 +708,64 @@ impl PaperRunReport {
         }
         out
     }
+}
+
+#[derive(Serialize)]
+pub struct PaperRunComparison {
+    pub report_dir: PathBuf,
+    pub runs: Vec<PaperRunReport>,
+}
+
+pub fn compare_runs(run_dirs: &[PathBuf], reports_dir: &Path) -> Result<PaperRunComparison> {
+    ensure!(
+        run_dirs.len() >= 2,
+        "at least two paper run directories are required"
+    );
+    let mut runs = run_dirs
+        .iter()
+        .map(|dir| parse_run(dir).with_context(|| format!("summarize {}", dir.display())))
+        .collect::<Result<Vec<_>>>()?;
+    let report_dir = report_directory(reports_dir)?;
+    let mut md=String::from("# Paper run comparison\n\n| Run | Window (BJT) | Clean Stop | Polls | Empty | Fetch Errs | Fetch p95 ms | Net PnL | Max DD % | Opens/Closes | Rejects | Best Edge bps |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    let number = |value: Option<f64>| value.map_or_else(|| "—".into(), |x| format!("{x:.4}"));
+    for run in &mut runs {
+        run.report_dir = report_dir.clone();
+        let best = run
+            .hourly
+            .iter()
+            .filter_map(|hour| hour.best_edge_bps)
+            .reduce(f64::max);
+        let rejects: usize = run.hourly.iter().map(|hour| hour.reject_rows).sum();
+        let name = run
+            .run_dir
+            .display()
+            .to_string()
+            .replace('|', "\\|")
+            .replace(['\r', '\n'], " ");
+        writeln!(
+            md,
+            "| {name} | {} → {} | {} | {} | {} | {} | {} | {} | {} | {}/{} | {rejects} | {} |",
+            run.start_bjt,
+            run.end_bjt,
+            run.clean_stop,
+            run.poll_ends,
+            run.poll_empty_count,
+            run.total_fetch_errors,
+            number(run.fetch_ms.p95),
+            number(run.equity.net_pnl),
+            number(run.equity.max_drawdown_pct),
+            run.open_count,
+            run.close_count,
+            number(best)
+        )?;
+    }
+    let comparison = PaperRunComparison { report_dir, runs };
+    fs::write(
+        comparison.report_dir.join("paper_report_compare.json"),
+        serde_json::to_vec_pretty(&comparison)?,
+    )?;
+    fs::write(comparison.report_dir.join("paper_report_compare.md"), md)?;
+    Ok(comparison)
 }
 
 #[cfg(test)]
@@ -642,6 +820,60 @@ mod tests {
         ] {
             fs::write(dir.join(name), contents)?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn hourly_diagnostics_and_comparison() -> Result<()> {
+        let dir = Temp::new("hourly")?;
+        let other = Temp::new("other")?;
+        sample(&dir.0)?;
+        fs::write(dir.0.join("events.jsonl"),format!("{EVENTS}{{\"type\":\"poll_end\",\"ts_ms\":3600000,\"errors\":4,\"fetch_ms\":40}}\n"))?;
+        fs::write(dir.0.join("signals.csv"),format!("{SIGNALS}3600000,ETH,reject,stale,1,2,7,9,32,{{}}\r\n3600001,BTC,reject,stale,1,2,5,8,32,{{}}\r\n3600002,SOL,reject,depth,1,2,5,6,32,{{}}\r\n"))?;
+        let output = dir.0.join("compare");
+        let inputs = [dir.0.clone(), other.0.clone()];
+        assert!(compare_runs(&inputs, &output).is_err());
+        assert!(!output.exists());
+        sample(&other.0)?;
+        let comparison = compare_runs(&inputs, &output)?;
+        let hours = &comparison.runs[0].hourly;
+        assert_eq!(hours.len(), 2);
+        assert_eq!(
+            (
+                hours[0].poll_ends,
+                hours[0].poll_empty,
+                hours[0].fetch_ms_p95
+            ),
+            (2, 1, Some(290.))
+        );
+        let second = &hours[1];
+        assert_eq!(second.hour_start_ts_ms, 3600000);
+        assert_eq!(second.utc_hour, "1970-01-01 01:00 UTC");
+        assert_eq!(second.bjt_hour, "1970-01-01 09:00");
+        assert_eq!(
+            (second.poll_ends, second.fetch_errors, second.fetch_ms_p95),
+            (1, 4, Some(40.))
+        );
+        assert_eq!(
+            (
+                second.signal_rows,
+                second.reject_rows,
+                second.top_reject_reason.as_deref()
+            ),
+            (3, 3, Some("stale"))
+        );
+        assert_eq!(
+            (second.best_edge_coin.as_deref(), second.best_edge_bps),
+            (Some("ETH"), Some(9.))
+        );
+        let json: Value = serde_json::from_slice(&fs::read(
+            comparison.report_dir.join("paper_report_compare.json"),
+        )?)?;
+        assert_eq!(json, serde_json::to_value(&comparison)?);
+        assert!(
+            fs::read_to_string(comparison.report_dir.join("paper_report_compare.md"))?
+                .contains("Fetch p95 ms")
+        );
         Ok(())
     }
 
