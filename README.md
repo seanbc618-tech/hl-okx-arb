@@ -29,6 +29,7 @@ paper/run.sh backtest-venues
 paper/run.sh stress-alt-basis
 paper/run.sh stress-alt-intrabar
 paper/run.sh scan
+paper/run.sh scan --watch --duration-seconds 300 --interval-seconds 15 --reports-dir /tmp/hl-okx-watch
 paper/run.sh edge-search
 paper/run.sh rtt
 
@@ -37,6 +38,8 @@ paper/run.sh download --coin BTC --days 30 --output-dir /tmp/hl-okx-archives
 paper/run.sh research-snapshot
 paper/run.sh research-snapshot --detailed
 ```
+
+`scan --watch` 定时读取公开 L2 盘口，沿用逐档成交量、门槛和新鲜度规则。失败、缺对或未达标的采样都会中断连续达标记录。JSON 和 Markdown 汇总及逐轮 JSONL 写入新的 `run_*` 目录。按 Ctrl+C 或发送 SIGTERM 后，程序会保存已收集的采样。
 
 ---
 

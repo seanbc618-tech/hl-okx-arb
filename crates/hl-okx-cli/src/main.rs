@@ -101,6 +101,12 @@ enum Cmd {
     /// Analysis-only public scan. No orders and no keys.
     Scan {
         #[arg(long)]
+        watch: bool,
+        #[arg(long, default_value_t = 300)]
+        duration_seconds: u64,
+        #[arg(long, default_value_t = 15.0)]
+        interval_seconds: f64,
+        #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
     /// Hourly-close backtest against an existing cache. Does not rewrite the cache.
@@ -189,7 +195,11 @@ fn main() -> Result<()> {
         | Cmd::BacktestVenues { reports_dir }
         | Cmd::EdgeSearch { reports_dir }
         | Cmd::Rtt { reports_dir }
-        | Cmd::Scan { reports_dir }
+        | Cmd::Scan {
+            reports_dir,
+            watch: false,
+            ..
+        }
         | Cmd::StressAltBasis { reports_dir }
         | Cmd::StressAltIntrabar { reports_dir, .. } => reports_dir.as_deref(),
         _ => None,
@@ -205,6 +215,7 @@ fn main() -> Result<()> {
     let report_dir = match &cli.cmd {
         Cmd::ListStrategies
         | Cmd::Paper { .. }
+        | Cmd::Scan { watch: true, .. }
         | Cmd::ReplayL2 { .. }
         | Cmd::PaperReport { .. }
         | Cmd::Download { .. }
@@ -324,6 +335,25 @@ fn main() -> Result<()> {
                 "BTC",
             )?;
             println!("{}", report["performance"]);
+            0
+        }
+        Cmd::Scan {
+            watch: true,
+            duration_seconds,
+            interval_seconds,
+            reports_dir,
+        } => {
+            let cfg = load_config(None)?;
+            let default = hl_okx_core::sim::default_reports(&cfg);
+            let destination = reports_dir.as_deref().unwrap_or(&default);
+            validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
+            let doc = hl_okx_core::venues::watch::run_scan_watch(
+                &cfg,
+                duration_seconds,
+                interval_seconds,
+                destination,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&doc)?);
             0
         }
         Cmd::Scan { .. } => {

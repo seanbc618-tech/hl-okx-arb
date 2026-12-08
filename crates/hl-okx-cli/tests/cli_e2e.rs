@@ -271,3 +271,24 @@ fn paper_sigterm_graceful_stop_and_lock_cleanup() {
         .unwrap()
         .contains("\"type\":\"paper_stop\""));
 }
+
+#[test]
+fn scan_watch_validates_before_creating_reports() {
+    let temp = Temp::new();
+    let reports = temp.0.join("reports");
+    let output = run(cli()
+        .args([
+            "scan",
+            "--watch",
+            "--duration-seconds",
+            "0",
+            "--reports-dir",
+        ])
+        .arg(&reports));
+    refusal(&output, "duration-seconds must be positive");
+    assert!(!reports.exists());
+    refusal(
+        &run(cli().args(["scan", "--watch", "--reports-dir", "paper/reports"])),
+        "contains historical artifacts",
+    );
+}

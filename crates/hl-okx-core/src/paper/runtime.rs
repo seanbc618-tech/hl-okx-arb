@@ -21,6 +21,14 @@ use std::{
 
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn install_stop_handlers() {
+    os_support::install_signal_handlers();
+}
+
+pub(crate) fn stop_requested() -> bool {
+    STOP_REQUESTED.load(Ordering::SeqCst)
+}
+
 #[cfg(unix)]
 mod os_support {
     use super::STOP_REQUESTED;

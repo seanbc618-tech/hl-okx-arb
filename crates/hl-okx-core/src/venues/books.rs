@@ -1053,18 +1053,7 @@ fn fetch_fx(http: &PublicClient) -> Value {
     Value::Object(out)
 }
 
-pub fn fetch_and_score(cfg: &Config, coins: &[String], now_ms: i64) -> Result<Value> {
-    let http = PublicClient::new()?;
-    let mut books = Map::new();
-    for coin in coins {
-        if is_banned_from_cfg(coin, cfg) {
-            continue;
-        }
-        for venue in ["okx", "bitget", "gate", "hl", "kraken", "dydx"] {
-            let book = fetch_one(&http, coin, venue);
-            books.insert(format!("{venue}|{coin}"), book);
-        }
-    }
+fn add_dydx_volume(http: &PublicClient, coins: &[String], books: &mut Map<String, Value>) {
     if let Ok(markets) = http.get_json(
         "https://indexer.dydx.trade/v4/perpetualMarkets",
         Duration::from_secs(20),
@@ -1097,6 +1086,60 @@ pub fn fetch_and_score(cfg: &Config, coins: &[String], now_ms: i64) -> Result<Va
             }
         }
     }
+}
+
+pub(super) fn watch_books(cfg: &Config, coins: &[String]) -> Result<Value> {
+    let http = PublicClient::new()?;
+    let coins: Vec<_> = coins
+        .iter()
+        .filter(|coin| !is_banned_from_cfg(coin, cfg))
+        .cloned()
+        .collect();
+    std::thread::scope(|scope| {
+        let fx = scope.spawn(|| fetch_fx(&http));
+        let mut jobs = Vec::new();
+        for coin in &coins {
+            for venue in ["okx", "bitget", "gate", "hl", "kraken", "dydx"] {
+                let client = &http;
+                jobs.push((
+                    format!("{venue}|{coin}"),
+                    scope.spawn(move || fetch_one(client, coin, venue)),
+                ));
+            }
+        }
+        let mut books = Map::new();
+        for (key, job) in jobs {
+            books.insert(
+                key,
+                job.join()
+                    .map_err(|_| anyhow::anyhow!("book worker panicked"))?,
+            );
+        }
+        add_dydx_volume(&http, &coins, &mut books);
+        score_books(
+            cfg,
+            &books,
+            &fx.join()
+                .map_err(|_| anyhow::anyhow!("FX worker panicked"))?,
+            chrono::Utc::now().timestamp_millis(),
+            &coins,
+        )
+    })
+}
+
+pub fn fetch_and_score(cfg: &Config, coins: &[String], now_ms: i64) -> Result<Value> {
+    let http = PublicClient::new()?;
+    let mut books = Map::new();
+    for coin in coins {
+        if is_banned_from_cfg(coin, cfg) {
+            continue;
+        }
+        for venue in ["okx", "bitget", "gate", "hl", "kraken", "dydx"] {
+            let book = fetch_one(&http, coin, venue);
+            books.insert(format!("{venue}|{coin}"), book);
+        }
+    }
+    add_dydx_volume(&http, coins, &mut books);
     let fx = fetch_fx(&http);
     let mut scored = score_books(cfg, &books, &fx, now_ms, coins)?;
     let probes = json!({

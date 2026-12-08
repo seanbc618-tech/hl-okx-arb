@@ -10,3 +10,4 @@ pub mod scan;
 pub mod spec;
 
 pub use registry::{get_venue, is_locked_hl_okx, list_venues, skipped_venues};
+pub mod watch;
