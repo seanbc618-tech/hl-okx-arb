@@ -138,7 +138,7 @@ pub fn vwap_fill_price(levels: &[Level], notional_usd: f64) -> Option<VwapFill> 
     if !notional_usd.is_finite() || notional_usd <= 0.0 {
         return None;
     }
-    let mut remaining = notional_usd;
+    let mut consumed_quote = 0.0;
     let mut base_quantity = 0.0;
     for level in levels {
         if !level.px.is_finite()
@@ -149,9 +149,12 @@ pub fn vwap_fill_price(levels: &[Level], notional_usd: f64) -> Option<VwapFill> 
             return None;
         }
         let available = level.px * level.sz_base;
-        let fill = remaining.min(available);
-        base_quantity += fill / level.px;
-        if fill == remaining {
+        // Compare against cumulative depth instead of repeatedly subtracting
+        // from the request. Use the same sum as reported dollar depth.
+        let cumulative_depth = consumed_quote + available;
+        if notional_usd <= cumulative_depth {
+            let fill = (notional_usd - consumed_quote).min(available);
+            base_quantity += fill / level.px;
             let average_price = notional_usd / base_quantity;
             return (average_price > 0.0 && average_price.is_finite()).then_some(VwapFill {
                 average_price,
@@ -159,7 +162,8 @@ pub fn vwap_fill_price(levels: &[Level], notional_usd: f64) -> Option<VwapFill> 
                 notional_usd,
             });
         }
-        remaining -= fill;
+        base_quantity += level.sz_base;
+        consumed_quote = cumulative_depth;
     }
     None
 }

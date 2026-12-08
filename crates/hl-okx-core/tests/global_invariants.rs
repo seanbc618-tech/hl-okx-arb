@@ -1,0 +1,600 @@
+//! Seeded offline invariants for the public global market engine.
+use anyhow::Result;
+use hl_okx_core::{
+    config::load_config,
+    global::{
+        canonical_asset_from_cfg, classify_asset,
+        risk::assess_opportunity,
+        scoring::{score_snapshots, verify_books, Opportunity, OpportunityKind},
+        venues::{build_adapter, util::vwap_fill_price, VENUES},
+        watch::{summarize_global_watch_logs, GlobalWatchObservation, GlobalWatchSample},
+        GlobalScanConfig, GlobalVenueId, InstrumentKind, MarketQuote, VenueSnapshot,
+    },
+    types::{Book, Level},
+    universe::is_banned_from_cfg,
+    Config,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{BufWriter, Write},
+    path::PathBuf,
+};
+
+const SEED: u64 = 0x87e5_33c2_48ab_a91f;
+
+struct SplitMix64(u64);
+impl SplitMix64 {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    fn range(&mut self, low: f64, high: f64) -> f64 {
+        low + (high - low) * (self.next() >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn choice(&mut self, count: u64) -> u64 {
+        self.next() % count
+    }
+}
+
+fn book(rng: &mut SplitMix64, mid: f64, size: f64) -> Book {
+    let count = 3 + rng.choice(12);
+    let mut bid = mid * 0.999;
+    let mut ask = mid * 1.001;
+    let mut bids = Vec::new();
+    let mut asks = Vec::new();
+    for _ in 0..count {
+        bids.push(Level {
+            px: bid,
+            sz_base: rng.range(0.1, 3.) * size,
+        });
+        asks.push(Level {
+            px: ask,
+            sz_base: rng.range(0.1, 3.) * size,
+        });
+        bid *= rng.range(0.995, 0.9999);
+        ask *= rng.range(1.0001, 1.005);
+    }
+    Book {
+        bids,
+        asks,
+        ts_ms: None,
+        request_sent_ms: None,
+    }
+}
+
+#[test]
+fn vwap_monotonicity_and_conservation() {
+    for path in 0..256 {
+        let seed = SEED + path;
+        let mut rng = SplitMix64(seed);
+        let mid = rng.range(0.02, 60_000.);
+        let size = rng.range(0.0001, 100.);
+        let b = book(&mut rng, mid, size);
+        for (levels, buy) in [(&b.asks, true), (&b.bids, false)] {
+            let depth: f64 = levels.iter().map(|l| l.px * l.sz_base).sum();
+            let small = depth * rng.range(0.05, 0.45);
+            let large = depth * rng.range(0.55, 0.98);
+            let a = vwap_fill_price(levels, small).unwrap();
+            let b = vwap_fill_price(levels, large).unwrap();
+            let tolerance = a.average_price * 1e-12;
+            assert!(
+                if buy {
+                    b.average_price + tolerance >= a.average_price
+                } else {
+                    b.average_price <= a.average_price + tolerance
+                },
+                "seed {seed:#x}, buy {buy}"
+            );
+            for (fill, notional) in [(a, small), (b, large)] {
+                assert!(
+                    (fill.average_price * fill.base_quantity - notional).abs() <= 1e-9 * notional,
+                    "seed {seed:#x}"
+                );
+            }
+            assert!(
+                vwap_fill_price(levels, depth).is_some(),
+                "exact depth, seed {seed:#x}, buy {buy}"
+            );
+            let above = f64::from_bits(depth.to_bits() + 1);
+            assert!(
+                vwap_fill_price(levels, above).is_none(),
+                "above depth, seed {seed:#x}, buy {buy}"
+            );
+        }
+    }
+}
+
+fn raw_symbol(id: GlobalVenueId, asset: &str) -> String {
+    use GlobalVenueId::*;
+    match id {
+        OndoPerp => format!("{asset}-USD.P"),
+        OndoSpot => format!("{asset}-USDC"),
+        HlHip3 => format!("xyz:{asset}"),
+        Aster | BybitPerp | BitgetPerp => format!("{asset}USDT"),
+        Paradex => format!("{asset}-USD-PERP"),
+        Ostium => format!("{asset}/USD"),
+        OkxPerp => format!("{asset}-USDT-SWAP"),
+        GatePerp => format!("{asset}_USDT"),
+        DydxPerp => format!("{asset}-USD"),
+        BackpackPerp => format!("{asset}_USDC_PERP"),
+        KrakenPerp => format!("PF_{asset}USD"),
+        HlPerp | Lighter => asset.into(),
+    }
+}
+
+fn quote(id: GlobalVenueId, asset: &str, mid: f64) -> MarketQuote {
+    use GlobalVenueId::*;
+    let kind = match id {
+        OndoSpot => InstrumentKind::Spot,
+        Ostium => InstrumentKind::Oracle,
+        _ => InstrumentKind::Perpetual,
+    };
+    let currency = match id {
+        OndoSpot | HlPerp | Lighter | DydxPerp | BackpackPerp => "USDC",
+        Aster | OkxPerp | BybitPerp | BitgetPerp | GatePerp => "USDT",
+        _ => "USD",
+    };
+    MarketQuote {
+        venue_id: id,
+        venue: build_adapter(id, "xyz").venue_name(),
+        raw_symbol: raw_symbol(id, asset),
+        canonical_asset: asset.into(),
+        quote_currency: currency.into(),
+        asset_class: classify_asset(asset),
+        instrument_kind: kind,
+        bid: mid * 0.999,
+        ask: mid * 1.001,
+        executable_top: !matches!(id, Ostium | HlHip3 | DydxPerp | BackpackPerp),
+        mark_price: Some(mid),
+        index_price: Some(mid),
+        funding_rate_period: Some(0.0001),
+        funding_interval_hours: Some(1.),
+        maker_bps: Some(1.),
+        taker_bps: Some(5.),
+        market_id: None,
+        market_open: Some(true),
+        has_l2_book: kind != InstrumentKind::Oracle,
+        ts_ms: None,
+        quote_volume_24h: None,
+        open_interest: None,
+    }
+}
+
+fn snapshot(quotes: Vec<MarketQuote>) -> Vec<VenueSnapshot> {
+    let mut venues = BTreeMap::<String, Vec<MarketQuote>>::new();
+    for q in quotes {
+        venues.entry(q.venue.clone()).or_default().push(q);
+    }
+    venues
+        .into_iter()
+        .map(|(venue, quotes)| VenueSnapshot { venue, quotes })
+        .collect()
+}
+
+fn one_opportunity(cfg: &Config) -> Opportunity {
+    let quotes = vec![
+        quote(GlobalVenueId::OndoPerp, "BTC", 100.),
+        quote(GlobalVenueId::HlHip3, "BTC", 101.),
+    ];
+    score_snapshots(cfg, &snapshot(quotes), &GlobalScanConfig::default(), 0)
+        .spread_opportunities
+        .remove(0)
+}
+
+#[test]
+fn scoring_directionality_fees_and_clean_only_invariants() -> Result<()> {
+    let cfg = load_config(None)?;
+    let mut cash_count = 0;
+    let mut clean_count = 0;
+    let mut warnings_count = 0;
+    let mut fee_cases = [0; 4];
+    for i in 0..128 {
+        let seed = SEED + 0x1000 + i;
+        let mut rng = SplitMix64(seed);
+        let mut quotes = Vec::new();
+        for id in VENUES {
+            for asset in ["BTC", "NVDA", "NATGAS", "OPENAI", "SKHYNIX", "SKHX", "SKHY"] {
+                let mut q = quote(id, asset, rng.range(90., 110.));
+                q.index_price = (rng.choice(7) != 0).then(|| {
+                    if asset == "BTC" {
+                        rng.range(99.9, 100.1)
+                    } else {
+                        rng.range(99., 105.)
+                    }
+                });
+                q.funding_rate_period = (rng.choice(6) != 0).then(|| rng.range(-0.001, 0.001));
+                q.funding_interval_hours = Some(if rng.choice(2) == 0 { 1. } else { 8. });
+                q.taker_bps = (rng.choice(5) != 0).then(|| rng.range(0., 8.));
+                match rng.choice(12) {
+                    0 => q.ask = q.bid / 2.,
+                    1 => q.bid = f64::NAN,
+                    2 => q.ask = f64::INFINITY,
+                    3 => q.bid = 0.,
+                    _ => {}
+                }
+                quotes.push(q);
+            }
+        }
+        let snapshots = snapshot(quotes);
+        let opts = GlobalScanConfig::default();
+        let ts = if rng.choice(2) == 0 {
+            0
+        } else {
+            2 * hl_okx_core::timeutil::DAY_MS
+        };
+        let all = score_snapshots(&cfg, &snapshots, &opts, ts);
+        let clean = score_snapshots(
+            &cfg,
+            &snapshots,
+            &GlobalScanConfig {
+                clean_only: true,
+                ..opts
+            },
+            ts,
+        );
+        cash_count += all.cash_and_carry_opportunities.len();
+        clean_count += clean.spread_opportunities.len();
+        for (stage, clean_only) in [(all, false), (clean, true)] {
+            for (list, expected_kind) in [
+                (&stage.spread_opportunities, None),
+                (
+                    &stage.cash_and_carry_opportunities,
+                    Some(OpportunityKind::CashAndCarry),
+                ),
+                (
+                    &stage.funding_opportunities,
+                    Some(OpportunityKind::PerpPerp),
+                ),
+            ] {
+                for o in list {
+                    assert!(
+                        expected_kind.is_none_or(|kind| o.kind == kind),
+                        "seed {seed:#x}"
+                    );
+                    for symbol in [
+                        &o.canonical_asset,
+                        &o.long_leg.raw_symbol,
+                        &o.short_leg.raw_symbol,
+                    ] {
+                        assert!(
+                            !is_banned_from_cfg(symbol, &cfg),
+                            "seed {seed:#x}: {symbol}"
+                        );
+                    }
+                    assert_ne!(o.long_venue, o.short_venue, "seed {seed:#x}");
+                    assert_ne!(
+                        o.short_leg.instrument_kind,
+                        InstrumentKind::Spot,
+                        "seed {seed:#x}"
+                    );
+                    if o.kind == OpportunityKind::CashAndCarry {
+                        assert_eq!(
+                            (o.long_leg.instrument_kind, o.short_leg.instrument_kind),
+                            (InstrumentKind::Spot, InstrumentKind::Perpetual)
+                        );
+                    }
+                    let hazard = o.comparability_warnings.iter().any(|w| {
+                        matches!(
+                            w.as_str(),
+                            "index_oracle_diverged"
+                                | "pre_ipo_contract"
+                                | "commodity_roll_risk"
+                                | "rwa_market_hours"
+                        )
+                    });
+                    warnings_count += usize::from(hazard);
+                    assert!(!clean_only || !hazard, "seed {seed:#x}");
+                    let fee = o
+                        .long_leg
+                        .taker_bps
+                        .zip(o.short_leg.taker_bps)
+                        .map(|(a, b)| 2. * (a + b));
+                    assert_eq!(o.round_trip_fee_bps, fee);
+                    assert_eq!(o.net_spread_bps, fee.map(|fee| o.raw_spread_bps - fee));
+                    let expected = match (o.net_spread_bps, o.funding_edge_per_hour_bps) {
+                        (Some(net), Some(funding)) if net >= 0. && funding > 0. => {
+                            fee_cases[0] += 1;
+                            Some(0.)
+                        }
+                        (Some(net), Some(funding)) if funding > 0. => {
+                            fee_cases[1] += 1;
+                            Some(-net / funding)
+                        }
+                        (_, Some(funding)) if funding <= 0. => {
+                            fee_cases[2] += 1;
+                            None
+                        }
+                        _ => {
+                            fee_cases[3] += 1;
+                            None
+                        }
+                    };
+                    assert_eq!(o.fee_breakeven_hours, expected, "seed {seed:#x}");
+                }
+            }
+        }
+    }
+    assert!(
+        cash_count > 0
+            && clean_count > 0
+            && warnings_count > 0
+            && fee_cases.into_iter().all(|n| n > 0)
+    );
+    Ok(())
+}
+
+#[test]
+fn l2_verification_monotonicity_across_notionals() -> Result<()> {
+    let cfg = load_config(None)?;
+    let opportunity = one_opportunity(&cfg);
+    let rates = BTreeMap::from([("USD".into(), 1.)]);
+    let mut verified = 0;
+    let mut insufficient = 0;
+    for i in 0..64 {
+        let seed = SEED + 0x2000 + i;
+        let mut rng = SplitMix64(seed);
+        let long_mid = rng.range(90., 110.);
+        let short_mid = rng.range(90., 110.);
+        let size = if i % 2 == 0 {
+            rng.range(30., 50.)
+        } else {
+            rng.range(0.1, 2.)
+        };
+        let long = book(&mut rng, long_mid, size);
+        let short = book(&mut rng, short_mid, size);
+        let small = verify_books(opportunity.clone(), Ok(&long), Ok(&short), &rates, 1000.);
+        let large = verify_books(opportunity.clone(), Ok(&long), Ok(&short), &rates, 10000.);
+        if large.l2_verified {
+            verified += 1;
+            assert!(small.l2_verified, "seed {seed:#x}");
+            assert!(
+                large.l2_exec_spread_bps.unwrap() <= small.l2_exec_spread_bps.unwrap() + 1e-9,
+                "seed {seed:#x}"
+            );
+            assert!(
+                large.l2_net_spread_bps.unwrap() <= small.l2_net_spread_bps.unwrap() + 1e-9,
+                "seed {seed:#x}"
+            );
+        } else {
+            insufficient += 1;
+            assert!(large.l2_issue.is_some(), "seed {seed:#x}");
+        }
+    }
+    assert!(verified > 0 && insufficient > 0);
+    Ok(())
+}
+
+struct Temp(PathBuf);
+impl Drop for Temp {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).expect("remove invariant fixture");
+    }
+}
+
+fn observation(verified: bool, spread: f64) -> GlobalWatchObservation {
+    GlobalWatchObservation {
+        canonical_asset: "NVDA".into(),
+        asset_class: classify_asset("NVDA"),
+        kind: OpportunityKind::CashAndCarry,
+        long_venue: "ondo_spot".into(),
+        short_venue: "lighter".into(),
+        l2_verified: verified,
+        l2_exec_spread_bps: verified.then_some(spread + 10.),
+        round_trip_fee_bps: Some(10.),
+        l2_net_spread_bps: verified.then_some(spread),
+        l2_long_depth_usd: Some(1200.),
+        l2_short_depth_usd: Some(1200.),
+        funding_edge_per_hour_bps: None,
+        indicative_funding_apr_pct: None,
+        market_hours_warning: false,
+        comparability_warnings: vec![],
+        index_divergence_bps: None,
+        fee_breakeven_hours: None,
+        l2_fee_breakeven_hours: None,
+    }
+}
+
+#[test]
+fn global_watch_persistence_and_session_boundary_invariants() -> Result<()> {
+    let cfg = load_config(None)?;
+    let root = Temp(hl_okx_core::download::report_directory(
+        &std::env::temp_dir(),
+    )?);
+    let mut boundary_cases = 0;
+    let mut failure_cases = 0;
+    for i in 0..64 {
+        let seed = SEED + 0x3000 + i;
+        let mut rng = SplitMix64(seed);
+        let sessions = 2 + rng.choice(2);
+        let mut paths = Vec::new();
+        let (
+            mut total,
+            mut successful,
+            mut seen,
+            mut verified,
+            mut positive,
+            mut episodes,
+            mut longest,
+        ) = (0, 0, 0, 0, 0, 0, 0);
+        let mut ts = 1000;
+        let mut previous_session_ended_positive = false;
+        let none_positive = i % 8 == 0;
+        for session in 0..sessions {
+            let path = root.0.join(format!("{i}-{session}.jsonl"));
+            let mut file = BufWriter::new(File::create(&path)?);
+            let count = 8 + rng.choice(12);
+            let mut streak = 0;
+            for poll in 0..count {
+                ts += 500 + rng.choice(5000) as i64;
+                let event = if !none_positive && matches!(poll, 0 | 1) {
+                    3
+                } else if !none_positive && poll == 2 {
+                    0
+                } else if !none_positive && (poll == 3 || poll + 1 == count) {
+                    3
+                } else {
+                    rng.choice(if none_positive { 3 } else { 6 })
+                };
+                let ok = event != 0;
+                let has_candidate = event >= 2;
+                let l2 = event >= 3 || event == 2 && none_positive;
+                let is_positive = l2 && !none_positive && matches!(event, 3 | 4);
+                let spread = if is_positive {
+                    rng.range(0.1, 100.)
+                } else {
+                    rng.range(-100., 0.)
+                };
+                let sample = GlobalWatchSample {
+                    ts_ms: ts,
+                    ok,
+                    error: (!ok).then(|| "synthetic failure".into()),
+                    venues_ok: if ok { 2 } else { 0 },
+                    venues_total: 2,
+                    verified: has_candidate
+                        .then(|| observation(l2, spread))
+                        .into_iter()
+                        .collect(),
+                };
+                serde_json::to_writer(&mut file, &sample)?;
+                writeln!(file)?;
+                total += 1;
+                successful += usize::from(ok);
+                seen += usize::from(has_candidate);
+                verified += usize::from(l2);
+                positive += usize::from(is_positive);
+                if is_positive {
+                    boundary_cases += usize::from(poll == 0 && previous_session_ended_positive);
+                    episodes += usize::from(streak == 0);
+                    streak += 1;
+                    longest = longest.max(streak);
+                } else {
+                    failure_cases += usize::from(!ok && streak > 0);
+                    streak = 0;
+                }
+            }
+            previous_session_ended_positive = streak > 0;
+            file.flush()?;
+            paths.push(path);
+        }
+        let report = summarize_global_watch_logs(&cfg, &paths, &root.0)?;
+        assert_eq!(
+            (report.samples_total, report.samples_ok),
+            (total, successful),
+            "seed {seed:#x}"
+        );
+        let doc = serde_json::to_value(&report)?;
+        let session_total: u64 = doc["sessions_summary"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["samples_total"].as_u64().unwrap())
+            .sum();
+        assert_eq!(session_total, total as u64);
+        if seen == 0 {
+            assert!(report.opportunities.is_empty());
+            continue;
+        }
+        let [row] = report.opportunities.as_slice() else {
+            panic!("seed {seed:#x}: expected one pair");
+        };
+        assert_eq!(
+            (
+                row.samples_seen,
+                row.l2_verified_samples,
+                row.positive_net_spread_samples,
+                row.episodes,
+                row.longest_positive_streak_samples
+            ),
+            (seen, verified, positive, episodes, longest),
+            "seed {seed:#x}"
+        );
+        assert!(
+            positive <= verified && verified <= seen && longest <= positive && episodes <= positive
+        );
+        assert_eq!(episodes == 0, positive == 0);
+    }
+    assert!(boundary_cases > 0 && failure_cases > 0);
+    Ok(())
+}
+
+#[test]
+fn all_15_venues_registered_and_blacklist_proof() -> Result<()> {
+    let cfg = load_config(None)?;
+    assert_eq!(VENUES.len(), 15);
+    let mut names = BTreeSet::new();
+    for id in VENUES {
+        assert!(names.insert(id.as_str()));
+        let adapter = build_adapter(id, "xyz");
+        assert_eq!(adapter.id(), id);
+        assert_eq!(
+            adapter.venue_name(),
+            if id == GlobalVenueId::HlHip3 {
+                "hl_hip3_xyz"
+            } else {
+                id.as_str()
+            }
+        );
+        for asset in ["SKHYNIX", "SKHYNIXTEST", "SKHX", "SKHY", "skhynix"] {
+            for raw in [asset.into(), raw_symbol(id, asset)] {
+                for name in [id.as_str(), &adapter.venue_name()] {
+                    assert!(
+                        canonical_asset_from_cfg(&raw, name, &cfg).is_none(),
+                        "{name}: {raw}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            canonical_asset_from_cfg(&raw_symbol(id, "BTC"), &adapter.venue_name(), &cfg)
+                .as_deref(),
+            Some("BTC")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn index_divergence_symmetry_and_threshold() -> Result<()> {
+    let cfg = load_config(None)?;
+    let mut opportunity = one_opportunity(&cfg);
+    let (mut flagged, mut clear) = (0, 0);
+    for i in 0..128 {
+        let seed = SEED + 0x4000 + i;
+        let mut rng = SplitMix64(seed);
+        let a = rng.range(0.01, 100_000.);
+        let b = a * rng.range(0.2, 3.0);
+        let threshold = rng.range(0., 15_000.);
+        opportunity.long_leg.index_price = Some(a);
+        opportunity.short_leg.index_price = Some(b);
+        let forward = assess_opportunity(&opportunity, threshold);
+        std::mem::swap(&mut opportunity.long_leg, &mut opportunity.short_leg);
+        let reverse = assess_opportunity(&opportunity, threshold);
+        let divergence = forward.index_divergence_bps.unwrap();
+        assert!(divergence >= 0. && divergence.is_finite(), "seed {seed:#x}");
+        assert_eq!(
+            reverse.index_divergence_bps,
+            Some(divergence),
+            "seed {seed:#x}"
+        );
+        assert_eq!(divergence, (a - b).abs() / (a / 2. + b / 2.) * 10_000.);
+        let warning = |risk: &hl_okx_core::global::risk::RiskAssessment| {
+            risk.warnings.iter().any(|w| w == "index_oracle_diverged")
+        };
+        assert_eq!(warning(&forward), divergence > threshold, "seed {seed:#x}");
+        assert_eq!(warning(&reverse), warning(&forward));
+        assert!(
+            !warning(&assess_opportunity(&opportunity, divergence)),
+            "seed {seed:#x}"
+        );
+        flagged += usize::from(warning(&forward));
+        clear += usize::from(!warning(&forward));
+    }
+    assert!(flagged > 0 && clear > 0);
+    Ok(())
+}
