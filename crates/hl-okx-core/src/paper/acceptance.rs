@@ -8,7 +8,7 @@ use crate::{
     types::{Book, Level},
     Config,
 };
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 
 pub(crate) fn fixture(ts: i64, okx: f64, hl: f64) -> Markets {
@@ -32,13 +32,13 @@ pub(crate) fn fixture(ts: i64, okx: f64, hl: f64) -> Markets {
             snap: Snapshot {
                 coin: "BTC".into(),
                 ts_ms: ts,
-                okx_bid: ob.bid().unwrap(),
-                okx_ask: ob.ask().unwrap(),
+                okx_bid: okx * 0.99998,
+                okx_ask: okx * 1.00002,
                 okx_mid: okx,
                 okx_index: Some(okx),
                 okx_mark: Some(okx),
-                hl_bid: hb.bid().unwrap(),
-                hl_ask: hb.ask().unwrap(),
+                hl_bid: hl * 0.99998,
+                hl_ask: hl * 1.00002,
                 hl_mid: hl,
                 hl_oracle: Some(hl),
                 hl_mark: Some(hl),
@@ -79,7 +79,7 @@ pub fn check(cfg: &Config) -> Result<Value> {
     );
     let ts = start + 120 * 5000;
     let edge = fixture(ts, 99.5, 100.);
-    let first = &edge["BTC"].snap;
+    let first = &edge.get("BTC").context("missing edge fixture")?.snap;
     ensure!(
         execute(first, true, 10., &cfg, 0, 0, false).hedged,
         "book fill failed"
@@ -99,8 +99,12 @@ pub fn check(cfg: &Config) -> Result<Value> {
         );
     }
     let mut thin = fixture(ts, 99.5, 100.);
-    let snap = &mut thin.get_mut("BTC").unwrap().snap;
-    snap.okx_book.asks[0].sz_base = 20.;
+    let snap = &mut thin.get_mut("BTC").context("missing BTC fixture")?.snap;
+    snap.okx_book
+        .asks
+        .first_mut()
+        .context("missing fixture ask")?
+        .sz_base = 20.;
     snap.okx_book.bids.clear();
     let outcome = execute(snap, true, 10., &cfg, 0, 0, true);
     ensure!(
@@ -121,7 +125,9 @@ pub fn check(cfg: &Config) -> Result<Value> {
     let mut concurrent = Engine::new(cfg.clone(), None, start)?;
     for at in [start, start + 10_000] {
         let mut markets = fixture(at, 99.5, 100.);
-        let mut eth = fixture(at, 99.5, 100.).remove("BTC").unwrap();
+        let mut eth = fixture(at, 99.5, 100.)
+            .remove("BTC")
+            .context("missing BTC fixture")?;
         eth.snap.coin = "ETH".into();
         markets.insert("ETH".into(), eth);
         concurrent.step(&markets, at)?;
@@ -149,7 +155,7 @@ pub fn check(cfg: &Config) -> Result<Value> {
     );
     let settlement = crate::timeutil::HOUR_MS;
     let mut settled = fixture(settlement, 99.5, 100.);
-    let funding_market = settled.get_mut("BTC").unwrap();
+    let funding_market = settled.get_mut("BTC").context("missing BTC fixture")?;
     funding_market.previous_okx_time = Some(settlement);
     funding_market.settled_okx.insert(settlement, 0.0001);
     funding_market.settled_hl.insert(settlement, 0.0002);
@@ -157,7 +163,13 @@ pub fn check(cfg: &Config) -> Result<Value> {
     snap.okx_funding_time_ms = Some(settlement + 8 * crate::timeutil::HOUR_MS);
     snap.okx_funding_rate = Some(0.009);
     snap.hl_funding_hourly = Some(0.009);
-    let qty = engine.state.portfolio.positions["BTC"].qty;
+    let qty = engine
+        .state
+        .portfolio
+        .positions
+        .get("BTC")
+        .context("missing confirmed BTC position")?
+        .qty;
     let expected = qty * (100. * 0.0002 - 99.5 * 0.0001);
     engine.step(&settled, settlement)?;
     engine.step(&settled, settlement)?;
@@ -190,7 +202,7 @@ pub fn check(cfg: &Config) -> Result<Value> {
         "circuit reset across day boundary"
     );
     let mut banned = fixture(ts, 99.5, 100.);
-    let snap = &mut banned.get_mut("BTC").unwrap().snap;
+    let snap = &mut banned.get_mut("BTC").context("missing BTC fixture")?.snap;
     snap.coin = "SKHYNIX".into();
     ensure!(
         crate::universe::is_banned_from_cfg(&snap.coin, &engine.cfg)
@@ -611,6 +623,23 @@ mod replay_tests {
             assert!(format!("{error:#}").contains("market frame line 2"));
             assert!(!output.exists());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn funding_replay_refuses_a_market_with_no_symbol_spec() -> Result<()> {
+        let dir = TempDir::new("missing-spec")?;
+        let input = dir.0.join("snapshots.jsonl");
+        let output = dir.0.join("reports");
+        let mut cfg = crate::config::load_config(None)?;
+        cfg.strategy = "funding_carry".into();
+        cfg.specs.remove("BTC");
+        append_frame(&input, 60_000, &fixture(60_000, 100., 100.))?;
+        let error = replay(cfg, &input, &output)
+            .err()
+            .context("replay accepted a market without a symbol spec")?;
+        assert!(format!("{error:#}").contains("missing symbol spec for BTC"));
+        assert!(!output.exists());
         Ok(())
     }
 

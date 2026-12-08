@@ -61,7 +61,7 @@ fn okx_history(
             .collect::<Result<Vec<_>>>()?
             .into_iter()
             .min()
-            .unwrap();
+            .context("empty OKX timestamp page")?;
         ensure!(cursor.is_none_or(|c| oldest < c), "OKX pagination stalled");
         all.extend_from_slice(batch);
         if oldest <= start {
@@ -333,6 +333,11 @@ pub fn venue_history(
                 .timestamp_millis(),
         )
     };
+    let seconds_to_ms = |row: &Value| -> Result<i64> {
+        ts(row)?
+            .checked_mul(1000)
+            .context("timestamp is out of range")
+    };
     let num = |v: &Value| crate::sim::json_f64(v).filter(|v| v.is_finite());
     let candle = |at, close: &Value, volume: Option<f64>| json!({"ts":at,"close":num(close),"quote_volume":volume});
     let rate = |at, raw: &Value| json!({"ts":at,"rate":num(raw)});
@@ -459,11 +464,11 @@ pub fn venue_history(
                 end / 1000
             ))?;
             for r in records(&raw)? {
-                candles.push(candle(ts(&r["t"])? * 1000, &r["c"], num(&r["sum"])));
+                candles.push(candle(seconds_to_ms(&r["t"])?, &r["c"], num(&r["sum"])));
             }
             let raw = get(&format!("{base}/funding_rate?contract={symbol}&limit=1000"))?;
             for r in records(&raw)? {
-                funding.push(rate(ts(&r["t"])? * 1000, &r["r"]));
+                funding.push(rate(seconds_to_ms(&r["t"])?, &r["r"]));
             }
         }
         "kraken" => {
@@ -545,7 +550,7 @@ pub fn venue_history(
                 }
             }
         }
-        _ => unreachable!(),
+        _ => anyhow::bail!("no verified public history adapter for {venue}"),
     }
     let candles = trim(candles, |r| &r["ts"], start, end)?;
     let funding = trim(funding, |r| &r["ts"], funding_start, end + 1)?;
@@ -608,7 +613,9 @@ pub fn fx_history(start: i64, end: i64, out: &Path) -> Result<PathBuf> {
             .context("missing Kraken FX series")?;
         let mut candles = Vec::new();
         for row in records(series)? {
-            let stamp = integer(&row[0]).context("invalid FX timestamp")? * 1000;
+            let stamp = integer(&row[0])
+                .and_then(|stamp| stamp.checked_mul(1000))
+                .context("invalid FX timestamp")?;
             let close = crate::sim::json_f64(&row[4])
                 .filter(|p| p.is_finite() && *p > 0.0)
                 .context("invalid FX close")?;

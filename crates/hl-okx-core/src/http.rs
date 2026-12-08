@@ -158,7 +158,7 @@ impl PublicClient {
             return serde_json::from_slice(&bytes)
                 .with_context(|| format!("HTTP {status} {method} {url}: invalid JSON"));
         }
-        unreachable!("last attempt returns a result")
+        bail!("HTTP {method} {url}: retry budget exhausted")
     }
 
     pub fn probe(&self, url: &str, timeout: Duration) -> Value {

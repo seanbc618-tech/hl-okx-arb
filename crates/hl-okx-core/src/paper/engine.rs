@@ -405,7 +405,10 @@ impl Engine {
         let c = &s.coin;
         let w = &self.state.portfolio;
         let qty = if closing {
-            w.positions[c].qty
+            w.positions
+                .get(c)
+                .with_context(|| format!("missing position for {c}"))?
+                .qty
         } else {
             if !self.state.risk.can_open().0
                 || w.positions.len() as i64 >= self.cfg.risk.max_concurrent_symbols
@@ -516,12 +519,19 @@ impl Engine {
         }
         Ok(())
     }
-    fn context(&self, markets: &Markets, now: i64) -> StrategyContext {
-        let mut ctx = StrategyContext::empty(now, self.equity(markets).unwrap_or(0.));
+    fn context(&self, markets: &Markets, now: i64) -> Result<StrategyContext> {
+        let mut ctx = StrategyContext::empty(
+            now,
+            self.equity(markets).context("missing strategy equity")?,
+        );
         ctx.fx = Some(self.fx);
         for (c, m) in markets {
             let s = &m.snap;
-            let spec = &self.cfg.specs[c];
+            let spec = self
+                .cfg
+                .specs
+                .get(c)
+                .with_context(|| format!("missing symbol spec for {c}"))?;
             for (venue, symbol, b, mark, index) in [
                 (
                     "okx",
@@ -577,7 +587,7 @@ impl Engine {
                 settlements: vec![],
             });
         }
-        ctx
+        Ok(ctx)
     }
     pub fn clear_confirmation(&mut self) {
         self.confirm.clear();
@@ -651,14 +661,18 @@ impl Engine {
                 decisions.insert(c.clone(), dec);
             }
         } else {
-            let ctx = self.context(markets, now);
+            let ctx = self.context(markets, now)?;
             if !self.started {
                 self.plugin.on_start(&ctx);
                 self.started = true
             }
             let intents = self.plugin.on_bar(&ctx);
             for c in markets.keys() {
-                let spec = &self.cfg.specs[c];
+                let spec = self
+                    .cfg
+                    .specs
+                    .get(c)
+                    .with_context(|| format!("missing symbol spec for {c}"))?;
                 let batch: Vec<_> = intents
                     .iter()
                     .filter(|i| i.symbol == spec.okx_inst_id || i.symbol == spec.hl_coin)
@@ -695,10 +709,17 @@ impl Engine {
         self.confirm.retain(|c, _| markets.contains_key(c));
         for (c, d) in &decisions {
             if d.action == "exit" {
-                let p = &self.state.portfolio.positions[c];
+                let p = self
+                    .state
+                    .portfolio
+                    .positions
+                    .get(c)
+                    .with_context(|| format!("missing exit position for {c}"))?;
                 self.trade(
                     markets,
-                    &markets[c],
+                    markets
+                        .get(c)
+                        .with_context(|| format!("missing exit market for {c}"))?,
                     p.direction != "losh",
                     true,
                     now,
@@ -708,7 +729,9 @@ impl Engine {
         }
         self.observe(markets, now);
         for (c, d) in decisions {
-            let m = &markets[&c];
+            let m = markets
+                .get(&c)
+                .with_context(|| format!("missing decision market for {c}"))?;
             if d.action.starts_with("enter_") && self.state.residuals.is_empty() {
                 let r = &self.cfg.risk;
                 let ts = m.snap.ts_ms;

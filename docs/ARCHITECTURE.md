@@ -1,0 +1,37 @@
+# Rust architecture
+
+`crates/hl-okx-core` contains the market adapters, strategy plugins, paper engine, simulators, and report readers. `crates/hl-okx-cli` builds the `hl-okx-arb` binary and owns argument parsing and output-path validation. `./paper/run.sh` runs the binary from the repository root with locked dependencies. Its `test` shortcut runs the locked workspace test suite.
+
+## Paper runtime
+
+1. `paper::runtime` takes an exclusive run lock, loads any saved state, and starts a finite polling loop. A corrupt state or a saved strategy mismatch stops startup.
+2. `paper::market::MarketCache` fetches public OKX and Hyperliquid L2 books, marks, funding and collateral metadata, plus USDC/USDT FX. It validates inputs and assembles market frames. An empty poll clears entry confirmation.
+3. `paper::engine::Engine` settles observed funding, marks the portfolio and applies circuit breakers. `signals` and the strategy plugins evaluate entries and exits, `margin` checks collateral and sizes the hedge, and `paper::execution` walks the L2 books to simulate fills. A failed second leg triggers a simulated flatten attempt, with unresolved exposure tracked explicitly.
+4. The runtime atomically replaces `state.json` through a synced same-directory temporary file. It writes `events.jsonl`, `equity.csv`, and `signals.csv`. With `--record-books`, it also appends versioned `snapshots.jsonl` frames at the engine input boundary. SIGINT and SIGTERM request orderly shutdown.
+
+## Replay and diagnostics
+
+| Input | Command | Result |
+|---|---|---|
+| `snapshots.jsonl` | `replay-l2` | The same engine replays frames in timestamp order. Strategy comparisons and tighter entry-gate sweeps use independent engine instances. |
+| Paper run directory | `paper-report` | Poll health, equity, signals, hourly diagnostics and optional multi-run comparison. |
+| Public scan samples from `scan --watch` | `watch-report` | Offline spread distributions and clear streaks. Streaks break on missing or failed observations and at session boundaries. |
+| Linear HL/OKX, cross-venue or FX archives | `archive-inspect` | Read-only coverage, schema and funding-cadence audit. |
+| Hourly archives | `backtest` | Hourly-close simulation with the selected strategy. L2 replay uses recorded books. |
+
+## Safety and risk
+
+Values below are from [paper/config.yaml](../paper/config.yaml) and the shared caps in [risk.rs](../crates/hl-okx-core/src/risk.rs).
+
+| Guard | Configuration or invariant |
+|---|---|
+| Capital, leverage, positions | USD 10,000 simulated starting capital, isolated margin, 2× default leverage, 3× hard cap, up to two concurrent symbols. |
+| Circuit breakers | Soft drawdown 5%, hard drawdown 8%, daily loss 4% of capital, single-trade loss 0.8% of capital. Circuits persist across day rollover. Soft reset requires explicit review and an inactive hard circuit. |
+| Holding limits | 24 h planned cap and 48 h hard cap. Patient funding carry has a separate review clock of up to 30 days and shares the capital and circuit limits. |
+| Entry costs and gates | OKX 5 bps and HL 4.5 bps taker fees per leg, 19 bps round-trip. Major/alt slip buffers are 8/16 bps with 5 bps extra, yielding 32/40 bps basis entry gates. The major funding floor is 27 bps, with any tighter strategy floor applied. |
+| Entry evidence | Two confirmations 3–15 s apart, 5 s quote/book freshness, 15 bps mark-to-mid divergence limit, 30 bps FX deviation limit, and OKX/HL funding blackouts of 30/5 s. Basis entry counts only the next known settlement on each venue if crossed by the planned hold, and rejects known OKX settlement intervals under 8 h. |
+| Collateral and execution | Margin buffer is additive (`1 / leverage + 3 × MMR`). General depth requires 2× notional. SOL requires 3× within 2 bps. Second-leg send/fill deadlines are 2/3 s. |
+| Strategy overrides | Shared caps constrain strategy parameters and refuse maker or risk-bypass options. Paper and L2 replay support the three neutral HL/OKX strategies. Replay grids can only tighten existing gates. |
+| Public HTTP | Public market adapters, blocked auth-header prefixes and known private routes or HL request types, redirects disabled, 32 MiB response cap, and at most three attempts for selected transient statuses within the request timeout. No order submission. |
+| Protected data | Frozen `backtest/data/`, `paper/reports/` historical artifacts, and `research/` are read-only. Generated Rust reports default to fresh directories under `paper/reports/rust/`. |
+| Trading universe | BTC, ETH and SOL are enabled for paper by default. The secondary list is empty. The case-insensitive blacklist blocks `SKHY`, `SKHX`, `SKHYNIX` and the `SKHYNIX*` prefix family. |

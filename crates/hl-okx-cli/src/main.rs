@@ -4,7 +4,7 @@
 //! send orders. Paper execution is simulated against public books. New reports go under
 //! `paper/reports/rust/` so already-landed Python reports stay untouched.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use hl_okx_core::config::load_config;
 use hl_okx_core::expiry::run_expiry_backtest;
@@ -389,12 +389,12 @@ fn main() -> Result<()> {
                 .as_millis()
                 .try_into()?;
             let snapshot = hl_okx_core::venues::scan::fetch_public_snapshot(&cfg, now)?;
-            hl_okx_core::download::write_new_json(
-                &report_dir.as_ref().unwrap().join("public_snapshot.json"),
-                &snapshot,
-            )?;
+            let dir = report_dir
+                .as_deref()
+                .context("missing research snapshot report directory")?;
+            hl_okx_core::download::write_new_json(&dir.join("public_snapshot.json"), &snapshot)?;
             if detailed {
-                hl_okx_core::research::collect(&cfg, report_dir.as_deref().unwrap())?;
+                hl_okx_core::research::collect(&cfg, dir)?;
             }
             0
         }
@@ -563,7 +563,12 @@ fn main() -> Result<()> {
         Cmd::StressAltIntrabar { fetch, .. } => {
             let cfg = load_config(None)?;
             let pack = if fetch {
-                hl_okx_core::download::intrabar(&cfg, report_dir.as_deref().unwrap())?
+                hl_okx_core::download::intrabar(
+                    &cfg,
+                    report_dir
+                        .as_deref()
+                        .context("missing intrabar report directory")?,
+                )?
             } else {
                 intrabar::load_pack(&cfg)?
             };

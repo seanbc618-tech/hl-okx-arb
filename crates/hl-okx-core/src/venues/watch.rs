@@ -270,9 +270,12 @@ pub fn run_scan_watch(
             if stop_requested() || Instant::now() >= next {
                 break Err(anyhow::anyhow!("poll interrupted or timed out"));
             }
-            match books.as_ref().unwrap().recv_timeout(
-                Duration::from_millis(50).min(next.saturating_duration_since(Instant::now())),
-            ) {
+            match books
+                .as_ref()
+                .context("missing L2 poll receiver")?
+                .recv_timeout(
+                    Duration::from_millis(50).min(next.saturating_duration_since(Instant::now())),
+                ) {
                 Ok(value) => {
                     books = None;
                     break value;
@@ -286,7 +289,11 @@ pub fn run_scan_watch(
             .as_ref()
             .is_some_and(std::thread::JoinHandle::is_finished)
         {
-            line["indicative_scan"] = match quotes.take().unwrap().join() {
+            line["indicative_scan"] = match quotes
+                .take()
+                .context("missing indicative quote worker")?
+                .join()
+            {
                 Ok(Ok(scan)) => json!({"ts_ms":scan["clock"]["unix_ms"],"counts":scan["counts"]}),
                 Ok(Err(error)) => json!({"error":format!("{error:#}")}),
                 Err(_) => json!({"error":"indicative quote scan worker panicked"}),

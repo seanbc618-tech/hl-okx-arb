@@ -1,0 +1,74 @@
+# Rust CLI reference
+
+Run from the repository root. All commands support `-h, --help`; use `./paper/run.sh help <command>` to display command help. The wrapper also supports `./paper/run.sh test` and forwards any remaining arguments to `cargo test --workspace --locked`.
+
+Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`, except for `archive-inspect`, which writes only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
+
+## Paper, replay and reports
+
+| Command | Arguments |
+|---|---|
+| `list-strategies` | None. Lists registered plugins. |
+| `accept` | None. Runs the deterministic paper acceptance scenario and prints JSON. |
+| `paper` | `--duration-seconds <N>` (120), `--interval-seconds <N>` (10), `--strategy <NAME>`, `--run-dir <DIR>`, `--record-books`. By default logs go to `paper/logs` and state to `paper/state`. An explicit run directory holds both. |
+| `replay-l2` | Required `--input <PATH>`. Optional `--strategy <NAME>`, `--compare-strategies`, `--entry-bps-grid <CSV>`, `--reports-dir <DIR>`. Compare conflicts with an explicit strategy and runs `hl_okx_basis`, `funding_carry`, and `patient_funding_carry`. Grid values must be finite and can only tighten the active floors. |
+| `paper-report` | Required `--run-dir <DIR>`. Repeatable `--compare-dir <DIR>` enables multi-run comparison. Optional `--reports-dir <DIR>`. |
+| `scan` | `--watch`, `--duration-seconds <N>` (300), `--interval-seconds <N>` (15), `--reports-dir <DIR>`. Duration and interval apply to watch mode. Without watch it takes a single public scan. |
+| `watch-report` | Required repeatable `--input <PATH>`. Optional `--reports-dir <DIR>`. Each file is a separate session. |
+| `archive-inspect` | Required `--path <PATH>` for one JSON archive or a directory. Optional `--strict` exits nonzero on an incomplete audit. Optional `--reports-dir <DIR>` enables JSON and Markdown artifacts on successful inspection. |
+
+```sh
+demo="$(mktemp -d /tmp/hl-okx-cli.XXXXXX)"
+./paper/run.sh list-strategies
+./paper/run.sh accept
+./paper/run.sh paper --duration-seconds 25 --interval-seconds 10 --record-books --run-dir "$demo/paper"
+./paper/run.sh replay-l2 --input "$demo/paper/snapshots.jsonl" --compare-strategies --entry-bps-grid 32,36,40 --reports-dir "$demo/reports"
+./paper/run.sh paper-report --run-dir "$demo/paper" --reports-dir "$demo/reports"
+./paper/run.sh scan --watch --duration-seconds 25 --interval-seconds 10 --reports-dir "$demo/watch"
+./paper/run.sh watch-report --input "$demo"/watch/run_*/scan_watch_samples.jsonl --reports-dir "$demo/reports"
+./paper/run.sh archive-inspect --path backtest/data/btc_30d.json --strict
+```
+
+## Archive downloads and historical simulation
+
+| Command | Arguments |
+|---|---|
+| `download` | Required `--output-dir <DIR>`. Optional `--coin <COIN>` (BTC), `--days <N>` (30). Downloads public HL/OKX hourly history. |
+| `download-venue` | Required `--venue <VENUE>`, `--coin <COIN>`, `--start-ms <MS>`, `--end-ms <MS>`, `--output-dir <DIR>`. Venue adapters include `okx`, `hl`, `bitget`, `gate`, `kraken`, and `dydx`. |
+| `download-fx` | Required `--start-ms <MS>`, `--end-ms <MS>`, `--output-dir <DIR>`. Archives public Kraken USDC/USD and USDT/USD hourly closes. |
+| `backtest` | `--strategy <NAME>`, `--days <N>` (30), `--coin <COIN>` (BTC), `--archive <PATH>`, `--venue-archive-dir <DIR>`, `--left <VENUE>`, `--right <VENUE>`, `--reports-dir <DIR>`. The two archive source options are mutually exclusive. The venue archive option requires a cross-venue strategy. When omitted, the left/right venues come from strategy configuration (`okx` / `bitget`). `--refresh` is refused. |
+| `backtest-btc` | `--days <N>` (30), `--strategy <NAME>`, `--reports-dir <DIR>`. Runs against the frozen BTC cache. |
+| `backtest-universe` | `--days <N>` (30), `--reports-dir <DIR>`. Runs across cached linear pairs. |
+| `backtest-venues` | `--reports-dir <DIR>`. Runs the frozen cross-venue shortlist. |
+
+```sh
+end=$(( $(date -u +%s) / 3600 * 3600000 ))
+start=$(( end - 7 * 86400000 ))
+./paper/run.sh download --coin BTC --days 10 --output-dir "$demo/linear"
+./paper/run.sh download-venue --venue okx --coin BTC --start-ms "$start" --end-ms "$end" --output-dir "$demo/venues"
+./paper/run.sh download-fx --start-ms "$start" --end-ms "$end" --output-dir "$demo/venues"
+./paper/run.sh backtest --coin BTC --days 30 --reports-dir "$demo/reports"
+./paper/run.sh backtest-btc --reports-dir "$demo/reports"
+./paper/run.sh backtest-universe --reports-dir "$demo/reports"
+./paper/run.sh backtest-venues --reports-dir "$demo/reports"
+```
+
+## Research and diagnostics
+
+| Command | Arguments |
+|---|---|
+| `research-snapshot` | `--reports-dir <DIR>`, `--detailed` for contract overlap, raw per-coin books and seven-day funding. |
+| `edge-search` | `--reports-dir <DIR>`. Combines an hourly-close shortlist and a public book snapshot. |
+| `stress-alt-basis` | `--reports-dir <DIR>`. Runs alt close-fill stress. |
+| `stress-alt-intrabar` | `--reports-dir <DIR>`, `--fetch` to archive a fresh public snapshot. Defaults to frozen data. |
+| `rtt` | `--reports-dir <DIR>`. Measures five samples per public endpoint. |
+| `help` | Optional command name. Prints root or command help. |
+
+```sh
+./paper/run.sh research-snapshot --reports-dir "$demo/reports"
+./paper/run.sh edge-search --reports-dir "$demo/reports"
+./paper/run.sh stress-alt-basis --reports-dir "$demo/reports"
+./paper/run.sh stress-alt-intrabar --reports-dir "$demo/reports"
+./paper/run.sh rtt --reports-dir "$demo/reports"
+./paper/run.sh help backtest
+```

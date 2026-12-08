@@ -117,7 +117,7 @@ fn validate_meta(
             .iter()
             .position(|item| item["name"] == symbol)
             .with_context(|| format!("missing HL metadata for {symbol}"))?;
-        let context = &contexts[index];
+        let context = contexts.get(index).context("missing HL asset context")?;
         price(&context["oraclePx"], "HL oracle")?;
         price(&context["markPx"], "HL mark")?;
         rate(&context["funding"], "HL funding rate")?;
@@ -231,10 +231,10 @@ fn assemble(
         .filter(|d| *d > 0)
         .map(|d| d as f64 / 3600000.);
     let (okx_bid, okx_ask, hl_bid, hl_ask) = (
-        ob.bid().unwrap(),
-        ob.ask().unwrap(),
-        hb.bid().unwrap(),
-        hb.ask().unwrap(),
+        ob.bid().context("missing OKX bid")?,
+        ob.ask().context("missing OKX ask")?,
+        hb.bid().context("missing HL bid")?,
+        hb.ask().context("missing HL ask")?,
     );
     let snap = Snapshot {
         coin: coin.into(),
@@ -361,7 +361,15 @@ impl MarketCache {
         let validate_market_meta = |sample: &Sample| {
             validate_meta(
                 sample,
-                coins.iter().map(|coin| cfg.specs[coin].hl_coin.as_str()),
+                coins
+                    .iter()
+                    .map(|coin| {
+                        cfg.specs
+                            .get(coin)
+                            .map(|spec| spec.hl_coin.as_str())
+                            .context("missing symbol spec")
+                    })
+                    .collect::<Result<Vec<_>>>()?,
             )
         };
         for coin in &coins {
@@ -469,7 +477,7 @@ impl MarketCache {
                 let parsed = (|| {
                     assemble(
                         coin,
-                        &cfg.specs[coin],
+                        cfg.specs.get(coin).context("missing symbol spec")?,
                         now,
                         &parts,
                         meta.context("missing meta")?,

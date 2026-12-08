@@ -6,6 +6,8 @@
 
 ---
 
+Rust 工程文档见 [架构与风控](docs/ARCHITECTURE.md) 和 [CLI 命令参考](docs/CLI_REFERENCE.md)。
+
 ## 1. 环境与快速开始
 
 需要 Rust **1.88 或更新**（本机已用 `rustc 1.100.1` 验证）和可访问 OKX / Hyperliquid 等公开接口的网络。日常命令可直接用 `cargo` 或封装脚本 [paper/run.sh](paper/run.sh) 执行。
