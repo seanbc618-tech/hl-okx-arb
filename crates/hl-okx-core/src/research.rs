@@ -28,6 +28,14 @@ fn archive(http: &PublicClient, request: Request, dir: &Path) -> Result<Value> {
     Ok(value)
 }
 
+fn hl_universe(meta: &Value) -> Result<&[Value]> {
+    meta.get(0)
+        .and_then(|head| head.get("universe"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .context("missing HL universe")
+}
+
 pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
     let http = PublicClient::new()?;
     let instruments = archive(
@@ -78,9 +86,7 @@ pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
         .filter_map(|row| row["instId"].as_str()?.strip_suffix("-USDT-SWAP"))
         .filter(|coin| !is_banned_from_cfg(coin, cfg))
         .collect();
-    let hl: BTreeSet<_> = meta[0]["universe"]
-        .as_array()
-        .context("missing HL universe")?
+    let hl: BTreeSet<_> = hl_universe(&meta)?
         .iter()
         .filter(|row| row["isDelisted"] != true)
         .filter_map(|row| row["name"].as_str())
@@ -192,7 +198,7 @@ pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
             let times: Vec<_> = times.into_iter().collect();
             let gaps: Vec<_> = times
                 .windows(2)
-                .map(|pair| (pair[1] - pair[0]) as f64 / 60_000.)
+                .map(|pair| pair[1].abs_diff(pair[0]) as f64 / 60_000.)
                 .collect();
             let rates: Vec<_> = samples
                 .iter()
@@ -224,4 +230,17 @@ pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
         write_new_json(&dir.join(name), &doc)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_hl_metadata_returns_an_error() {
+        for meta in [json!([]), json!([null]), json!([{"universe": {}}])] {
+            assert!(hl_universe(&meta).is_err());
+        }
+        assert!(hl_universe(&json!([{"universe": []}])).unwrap().is_empty());
+    }
 }

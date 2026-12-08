@@ -3,7 +3,7 @@
 //! A missing exchange timestamp may be marked fresh only because the response
 //! arrived in this scan, and that caveat stays in the report.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::Path;
@@ -237,12 +237,13 @@ fn scan_one(
     };
     let lq = quotes.get(&key(left, coin));
     let rq = quotes.get(&key(right, coin));
-    let bad = |q: Option<&Value>| {
-        q.is_none()
-            || q.unwrap().get("error").is_some_and(|e| !e.is_null())
-            || q.unwrap().get("price").and_then(json_f64).is_none()
+    let usable = |q: &&Value| {
+        q.get("error").is_none_or(Value::is_null)
+            && q.get("price")
+                .and_then(json_f64)
+                .is_some_and(|px| px.is_finite() && px > 0.)
     };
-    if bad(lq) {
+    let Some(lq) = lq.filter(usable) else {
         let detail = lq.and_then(|q| {
             q.get("error")
                 .cloned()
@@ -250,8 +251,8 @@ fn scan_one(
                 .or_else(|| q.get("freshness").cloned())
         });
         return skip(coin, left, right, "missing_left_quote", detail);
-    }
-    if bad(rq) {
+    };
+    let Some(rq) = rq.filter(usable) else {
         let detail = rq.and_then(|q| {
             q.get("error")
                 .cloned()
@@ -259,9 +260,7 @@ fn scan_one(
                 .or_else(|| q.get("freshness").cloned())
         });
         return skip(coin, left, right, "missing_right_quote", detail);
-    }
-    let lq = lq.unwrap();
-    let rq = rq.unwrap();
+    };
     if !lq.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false)
         || !rq.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false)
     {
@@ -424,12 +423,8 @@ fn scan_one(
         common.insert("hl_okx_basis_invoked".into(), json!(false));
         return row_base(common);
     }
-    let Ok(cost) = pair_cost(
-        get_venue(left).unwrap(),
-        get_venue(right).unwrap(),
-        None,
-        None,
-    ) else {
+    let Ok(cost) = get_venue(left).and_then(|left| pair_cost(left, get_venue(right)?, None, None))
+    else {
         return skip(coin, left, right, "error", Some(json!("pair_cost")));
     };
     let hurdle = cost["entry_hurdle_bps"].as_f64().unwrap_or(0.0);
@@ -1047,7 +1042,7 @@ pub fn fetch_public_snapshot(cfg: &Config, now_ms: i64) -> Result<Value> {
     let mut probes = probes;
     probes
         .as_object_mut()
-        .unwrap()
+        .context("venue probes must be an object")?
         .insert("binance".into(), binance);
     Ok(
         json!({"quotes": quotes, "fundings": fundings, "fx": fx, "probes": probes, "now_ms": now_ms, "coins": coins, "symbols": book}),
@@ -1595,11 +1590,13 @@ pub fn run_scan(
         payload.get("probes").unwrap_or(&Value::Null),
     );
     doc.as_object_mut()
-        .unwrap()
+        .context("scan report must be an object")?
         .insert("orders_submitted".into(), json!(false));
     if write {
         let wrote = write_scan_report(cfg, &doc, reports_dir)?;
-        doc.as_object_mut().unwrap().insert("wrote".into(), wrote);
+        doc.as_object_mut()
+            .context("scan report must be an object")?
+            .insert("wrote".into(), wrote);
     }
     Ok(doc)
 }

@@ -52,13 +52,16 @@ pub fn measure_paired(okx_bars: &[Value], hl_bars: &[Value]) -> Value {
             hl.insert(ts, c);
         }
     }
-    let stamps: Vec<i64> = okx.keys().filter(|t| hl.contains_key(t)).copied().collect();
-    if stamps.is_empty() {
+    let paired: Vec<_> = okx
+        .iter()
+        .filter_map(|(ts, op)| Some((*ts, *op, *hl.get(ts)?)))
+        .collect();
+    if paired.is_empty() {
         return json!({"measured": false, "reason": "no_overlapping_stamps", "n_paired": 0, "n_past_40": null, "longest_run_bars": null, "longest_run_minutes": null});
     }
-    let past: Vec<bool> = stamps
+    let past: Vec<bool> = paired
         .iter()
-        .map(|ts| close_spread(okx[ts], hl[ts]).is_some_and(|sp| sp.abs() >= 40.0))
+        .map(|(_, op, hp)| close_spread(*op, *hp).is_some_and(|sp| sp.abs() >= 40.0))
         .collect();
     let mut longest = 0i64;
     let mut run = 0i64;
@@ -70,12 +73,11 @@ pub fn measure_paired(okx_bars: &[Value], hl_bars: &[Value]) -> Value {
             run = 0;
         }
     }
-    let step = if stamps.len() > 1 {
-        stamps[1] - stamps[0]
-    } else {
-        60_000
+    let step = match paired.as_slice() {
+        [(first, ..), (second, ..), ..] => second.abs_diff(*first),
+        _ => 60_000,
     };
-    json!({"measured": true, "reason": "paired_closes", "n_paired": stamps.len(), "n_past_40": past.iter().filter(|f| **f).count(), "longest_run_bars": longest, "longest_run_minutes": longest as f64 * step as f64 / 60_000.0})
+    json!({"measured": true, "reason": "paired_closes", "n_paired": paired.len(), "n_past_40": past.iter().filter(|f| **f).count(), "longest_run_bars": longest, "longest_run_minutes": longest as f64 * step as f64 / 60_000.0})
 }
 
 fn hourly_citation(cfg: &Config) -> Result<std::collections::BTreeMap<(String, String), Value>> {

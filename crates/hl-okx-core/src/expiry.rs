@@ -19,12 +19,11 @@ const EXPIRY_ROUND_TRIP_BPS: f64 = 5.0 * 4.0 + 8.0;
 fn close_map(rows: &Value) -> BTreeMap<i64, f64> {
     let mut out = BTreeMap::new();
     for r in rows.as_array().into_iter().flatten() {
-        if let Some(arr) = r.as_array() {
-            if arr.len() >= 5 {
-                if let (Some(ts), Some(c)) = (json_i64(&arr[0]), json_f64(&arr[4])) {
-                    out.insert(ts, c);
-                }
-            }
+        let Some((ts, close)) = r.get(0).and_then(json_i64).zip(r.get(4).and_then(json_f64)) else {
+            continue;
+        };
+        if ts >= 0 && close.is_finite() && close > 0.0 {
+            out.insert(ts, close);
         }
     }
     out
@@ -76,11 +75,15 @@ pub fn run_expiry_backtest(cfg: &Config, reports_dir: Option<&Path>, write: bool
             continue;
         };
         let mid = (op + ep) / 2.0;
-        if mid == 0.0 {
+        if !mid.is_finite() || mid == 0.0 {
             continue;
         }
         bars.push((*ts, *op, *ep, (op - ep) / mid * 10000.0));
     }
+    anyhow::ensure!(
+        !bars.is_empty(),
+        "INVALID_DECLARED_GAP: no usable paired expiry candles"
+    );
     let spreads: Vec<f64> = bars.iter().map(|b| b.3).collect();
     let stats = json!({
         "n": spreads.len(),
@@ -271,4 +274,25 @@ pub fn run_expiry_backtest(cfg: &Config, reports_dir: Option<&Path>, write: bool
         fs::write(out_dir.join("backtest_okx_perp_vs_expiry.md"), format!("# Backtest `okx_perp_vs_expiry`\n\n{conclusion}\n\nThis sample is not a 30% annualized claim.\n"))?;
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_map_skips_malformed_candles() {
+        assert!(close_map(&json!([])).is_empty());
+        assert_eq!(
+            close_map(&json!([
+                {},
+                [1],
+                [2, 0, 0, 0, "NaN"],
+                [-1, 0, 0, 0, 20],
+                [3, 0, 0, 0, 0],
+                [4, 0, 0, 0, "20"]
+            ])),
+            BTreeMap::from([(4, 20.0)])
+        );
+    }
 }

@@ -163,9 +163,9 @@ impl BacktestHost {
         reason: &str,
         charge_directional_fee: bool,
     ) {
-        if legs.is_empty() {
+        let Some(first) = legs.first() else {
             return;
-        }
+        };
         let mut price_pnl = 0.0;
         let mut close_fee = 0.0;
         for leg in legs {
@@ -184,9 +184,9 @@ impl BacktestHost {
         venues.sort();
         venues.dedup();
         self.book.trades.push(json!({
-            "trade_id": legs[0].trade_id,
-            "coin": legs[0].coin,
-            "tag": legs[0].tag,
+            "trade_id": first.trade_id,
+            "coin": first.coin,
+            "tag": first.tag,
             "opened_ms": opened,
             "closed_ms": ts,
             "reason": reason,
@@ -706,10 +706,9 @@ impl BacktestHost {
             self.note_equity(ts, &prices);
             prev = ts;
         }
-        if !bars.is_empty() && !self.risk.hard_circuit {
+        if let Some(last) = bars.last().filter(|_| !self.risk.hard_circuit) {
             let stop_intents = self.strategy.on_stop(&last_ctx);
             let mut prices = BTreeMap::new();
-            let last = bars.last().unwrap();
             if let Some(px) = last.okx {
                 prices.insert(("okx".into(), self.coin.clone()), px);
             }
@@ -1148,11 +1147,10 @@ fn build_report(
     let pnl = end_eq - capital;
     let (taker, slip) = taker_leg_bps(cfg);
     let hurdle = round_trip_hurdle_bps(cfg, Some(&host.params())).unwrap_or(taker + slip);
-    let (start, end) = if !okx.is_empty() && !hl.is_empty() {
-        (
-            okx[0].0.min(hl[0].0),
-            okx.last().unwrap().0.max(hl.last().unwrap().0),
-        )
+    let (start, end) = if let (Some(oa), Some(ob), Some(ha), Some(hb)) =
+        (okx.first(), okx.last(), hl.first(), hl.last())
+    {
+        (oa.0.min(ha.0), ob.0.max(hb.0))
     } else if let (Some(a), Some(b)) = (bars.first(), bars.last()) {
         (a.ts, b.ts)
     } else {
@@ -1454,7 +1452,7 @@ fn attach_refresh(cfg: &Config, strategy_name: &str, report: &mut Value) -> Resu
         .map(|(_, e)| *e)
         .unwrap_or(cfg.capital_usd);
     let stats = spread_stats(&bars);
-    report.as_object_mut().unwrap().insert("comparison".into(), json!({
+    report.as_object_mut().context("backtest report must be an object")?.insert("comparison".into(), json!({
         "cache": "backtest/data/btc_30d_refresh.json",
         "start_ms": pack.get("start_ms").cloned().unwrap_or(Value::Null),
         "end_ms": pack.get("end_ms").cloned().unwrap_or(Value::Null),
@@ -1629,7 +1627,7 @@ pub fn run_backtest_from_archive(
         fs::write(&md, render_markdown(&report))?;
         report
             .as_object_mut()
-            .unwrap()
+            .context("backtest report must be an object")?
             .insert("_wrote".into(), Value::String(md.display().to_string()));
     }
     let _ = py_sig4;

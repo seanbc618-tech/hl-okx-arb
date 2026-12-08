@@ -41,8 +41,8 @@ fn pos(v: Option<&Value>) -> Option<f64> {
 }
 
 fn sort_book(mut bids: Vec<Level>, mut asks: Vec<Level>) -> (Vec<Level>, Vec<Level>) {
-    bids.sort_by(|a, b| b.px.partial_cmp(&a.px).unwrap_or(std::cmp::Ordering::Equal));
-    asks.sort_by(|a, b| a.px.partial_cmp(&b.px).unwrap_or(std::cmp::Ordering::Equal));
+    bids.sort_by(|a, b| b.px.total_cmp(&a.px));
+    asks.sort_by(|a, b| a.px.total_cmp(&b.px));
     (bids, asks)
 }
 
@@ -454,17 +454,16 @@ fn score_pair(
     let same = lq == rq;
     if !same || lq != "USD" {
         for quote in [lq, rq] {
-            if quote != "USD" && fx_of(fx, quote).is_none() {
-                return Ok(skip_row(
-                    coin,
-                    &left_name,
-                    &right_name,
-                    &format!("missing_{}_fx", quote.to_lowercase()),
-                    Some(hurdle),
-                ));
-            }
             if quote != "USD" {
-                let top = fx_of(fx, quote).unwrap();
+                let Some(top) = fx_of(fx, quote) else {
+                    return Ok(skip_row(
+                        coin,
+                        &left_name,
+                        &right_name,
+                        &format!("missing_{}_fx", quote.to_lowercase()),
+                        Some(hurdle),
+                    ));
+                };
                 let need = notional / top.bid;
                 if top.bid_size_quote + 1e-6 < need || top.ask_size_quote + 1e-6 < need {
                     return Ok(skip_row(
@@ -482,7 +481,9 @@ fn score_pair(
     let la = book_side(left, "asks");
     let rb = book_side(right, "bids");
     let ra = book_side(right, "asks");
-    if lb.is_empty() || la.is_empty() || rb.is_empty() || ra.is_empty() {
+    let (Some(lb_top), Some(la_top), Some(rb_top), Some(ra_top)) =
+        (lb.first(), la.first(), rb.first(), ra.first())
+    else {
         return Ok(skip_row(
             coin,
             &left_name,
@@ -490,8 +491,8 @@ fn score_pair(
             "empty_book",
             Some(hurdle),
         ));
-    }
-    if lb[0].px >= la[0].px || rb[0].px >= ra[0].px {
+    };
+    if lb_top.px >= la_top.px || rb_top.px >= ra_top.px {
         return Ok(skip_row(
             coin,
             &left_name,
@@ -630,10 +631,10 @@ fn score_pair(
         "fill_rule": "walk public asks on the buy leg and bids on the sell leg until the shared per-venue notional is filled; one snapshot, not a backtest",
         "left_symbol": left.get("symbol").cloned().unwrap_or(Value::Null),
         "right_symbol": right.get("symbol").cloned().unwrap_or(Value::Null),
-        "left_best_bid": lb[0].px,
-        "left_best_ask": la[0].px,
-        "right_best_bid": rb[0].px,
-        "right_best_ask": ra[0].px,
+        "left_best_bid": lb_top.px,
+        "left_best_ask": la_top.px,
+        "right_best_bid": rb_top.px,
+        "right_best_ask": ra_top.px,
         "left_levels": {"bids": lb.len(), "asks": la.len()},
         "right_levels": {"bids": rb.len(), "asks": ra.len()},
     });
@@ -1147,26 +1148,20 @@ pub fn fetch_and_score(cfg: &Config, coins: &[String], now_ms: i64) -> Result<Va
         "binance_book": http.probe("https://fapi.binance.com/fapi/v1/ticker/bookTicker?symbol=SOLUSDT", Duration::from_secs(12)),
         "binance_fee_page": http.probe("https://www.binance.com/en/fee/futureFee", Duration::from_secs(12)),
     });
-    scored.as_object_mut().unwrap().insert("fx".into(), fx);
-    scored
+    let fields = scored
         .as_object_mut()
-        .unwrap()
-        .insert("probes".into(), probes);
-    scored.as_object_mut().unwrap().insert(
+        .context("book score must be an object")?;
+    fields.insert("fx".into(), fx);
+    fields.insert("probes".into(), probes);
+    fields.insert(
         "skipped_venues".into(),
         json!(skipped_venues()
             .into_iter()
             .map(|(v, r)| json!({"venue": v, "reason": r}))
             .collect::<Vec<_>>()),
     );
-    scored
-        .as_object_mut()
-        .unwrap()
-        .insert("bybit".into(), json!("Bybit v5 was probed and was not scored. A 403 is not a zero book and not a zero funding rate."));
-    scored
-        .as_object_mut()
-        .unwrap()
-        .insert("clock".into(), clocks(now_ms));
+    fields.insert("bybit".into(), json!("Bybit v5 was probed and was not scored. A 403 is not a zero book and not a zero funding rate."));
+    fields.insert("clock".into(), clocks(now_ms));
     // Drop the raw books from the returned score; the rows carry the touch.
     // Keep a compact touch list so a reviewer can see the prices without the full ladder.
     let mut touches = Vec::new();
@@ -1185,10 +1180,7 @@ pub fn fetch_and_score(cfg: &Config, coins: &[String], now_ms: i64) -> Result<Va
             "source": book.get("source").cloned().unwrap_or(Value::Null),
         }));
     }
-    scored
-        .as_object_mut()
-        .unwrap()
-        .insert("touches".into(), json!(touches));
+    fields.insert("touches".into(), json!(touches));
     Ok(scored)
 }
 

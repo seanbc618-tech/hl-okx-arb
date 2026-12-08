@@ -170,9 +170,9 @@ impl CrossHost {
     }
 
     fn close(&mut self, legs: &[XLeg], prices: &BTreeMap<String, f64>, ts: i64, reason: &str) {
-        if legs.is_empty() {
+        let Some(first) = legs.first() else {
             return;
-        }
+        };
         let mut price_pnl = 0.0;
         for leg in legs {
             if let Some(px) = Self::px(prices, &leg.venue) {
@@ -187,7 +187,7 @@ impl CrossHost {
         venues.sort();
         venues.dedup();
         self.book.trades.push(json!({
-            "trade_id": legs[0].trade_id,
+            "trade_id": first.trade_id,
             "coin": self.coin,
             "opened_ms": legs.iter().map(|l| l.opened_ms).min().unwrap_or(ts),
             "closed_ms": ts,
@@ -322,9 +322,8 @@ impl CrossHost {
                             || (leg.side == "short" && intent.side == "buy")
                     })
             });
-        if closing {
-            let reason = intents[0].reason.clone();
-            self.close(&existing, prices, ts, &reason);
+        if let Some(first) = intents.first().filter(|_| closing) {
+            self.close(&existing, prices, ts, &first.reason);
             return;
         }
         if !existing.is_empty() {
@@ -781,16 +780,13 @@ fn build_pack_from(
     }
     let mut bars = Vec::new();
     let mut dropped_fx = 0i64;
-    let stamps: Vec<i64> = left_px
-        .keys()
-        .filter(|ts| right_px.contains_key(ts))
-        .copied()
-        .collect();
-    for ts in stamps {
-        let (Some(l_close), Some(r_close)) = (
-            json_f64(&left_px[&ts]["close"]),
-            json_f64(&right_px[&ts]["close"]),
-        ) else {
+    for (&ts, left_row) in &left_px {
+        let Some(right_row) = right_px.get(&ts) else {
+            continue;
+        };
+        let (Some(l_close), Some(r_close)) =
+            (json_f64(&left_row["close"]), json_f64(&right_row["close"]))
+        else {
             continue;
         };
         if !l_close.is_finite() || !r_close.is_finite() || l_close <= 0. || r_close <= 0. {
@@ -806,8 +802,8 @@ fn build_pack_from(
             "ts": ts,
             "left": l_usd,
             "right": r_usd,
-            "left_volume_usd": volume_usd(left_px[&ts].get("quote_volume").and_then(json_f64), left_spec.quote, &fx, ts),
-            "right_volume_usd": volume_usd(right_px[&ts].get("quote_volume").and_then(json_f64), right_spec.quote, &fx, ts),
+            "left_volume_usd": volume_usd(left_row.get("quote_volume").and_then(json_f64), left_spec.quote, &fx, ts),
+            "right_volume_usd": volume_usd(right_row.get("quote_volume").and_then(json_f64), right_spec.quote, &fx, ts),
         }));
     }
     let left_events = event_list(left_doc.get("funding"));
@@ -1050,10 +1046,7 @@ fn build_report(cfg: &Config, strategy_name: &str, pack: &Value, host: &CrossHos
         "trades": trades,
     });
     let text = conclusion(&report);
-    report
-        .as_object_mut()
-        .unwrap()
-        .insert("conclusion".into(), Value::String(text));
+    report["conclusion"] = Value::String(text);
     report
 }
 
@@ -1166,7 +1159,7 @@ pub fn run_cross_backtest_from_archive(
         )?;
         report
             .as_object_mut()
-            .unwrap()
+            .context("cross-venue report must be an object")?
             .insert("_wrote".into(), Value::String(md.display().to_string()));
     }
     Ok(report)

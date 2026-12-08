@@ -27,8 +27,11 @@ use crate::venues::costs::pair_cost;
 use crate::venues::registry::{get_venue, is_locked_hl_okx};
 
 fn mid_spread_bps(okx: f64, hl: f64) -> Option<f64> {
+    if !okx.is_finite() || !hl.is_finite() || okx <= 0.0 || hl <= 0.0 {
+        return None;
+    }
     let mid = (okx + hl) / 2.0;
-    if mid == 0.0 {
+    if !mid.is_finite() || mid == 0.0 {
         None
     } else {
         Some((okx - hl) / mid * 10000.0)
@@ -90,7 +93,7 @@ impl HlOkxBasis {
     }
 
     fn size(&self, px: f64) -> f64 {
-        if px <= 0.0 {
+        if !px.is_finite() || px <= 0.0 {
             0.0
         } else {
             per_venue_notional(&self.cfg, None).unwrap_or(0.0) / px
@@ -190,7 +193,7 @@ impl HlOkxBasis {
                 snap, &self.cfg, &direction, entry_exec, opened_ms, ctx.now_ms,
             );
             let (max_h, hard_h) = clamp_hold(&self.cfg);
-            let age_h = (ctx.now_ms - opened_ms) as f64 / HOUR_MS as f64;
+            let age_h = (ctx.now_ms.saturating_sub(opened_ms)) as f64 / HOUR_MS as f64;
             if dec.action == "exit" || age_h >= hard_h || age_h >= max_h {
                 let reason = if dec.action == "exit" {
                     dec.reason
@@ -268,7 +271,7 @@ impl HlOkxBasis {
                 entry - sp
             };
             let (max_h, hard_h) = clamp_hold(&self.cfg);
-            let age_h = (ctx.now_ms - opened_ms) as f64 / HOUR_MS as f64;
+            let age_h = (ctx.now_ms.saturating_sub(opened_ms)) as f64 / HOUR_MS as f64;
             let reason = if adverse >= stop_adverse_bps(&self.cfg, coin) {
                 Some("stop_adverse")
             } else if sp.abs() <= converge_bps(&self.cfg, coin) {
@@ -458,7 +461,9 @@ struct CarryState {
 impl CarryState {
     fn decision(&self, ctx: &StrategyContext, coin: &str) -> Result<Value> {
         let fund = funding_for(ctx, coin);
-        let interval = fund.and_then(|f| snap_okx_interval_hours(f.okx_interval_hours));
+        let interval = fund.and_then(|f| {
+            snap_okx_interval_hours(f.okx_interval_hours.filter(|hours| hours.is_finite()))
+        });
         let edge = known_edge_bps(
             ctx.now_ms,
             self.hold_ms(),
@@ -591,9 +596,9 @@ fn carry_on_bar(state: &mut CarryState, ctx: &StrategyContext) -> Vec<Intent> {
             state.opened.insert(coin.clone(), opened_ms);
             state.dir.insert(coin.clone(), direction.clone());
             let due = if state.patient {
-                ctx.now_ms - opened_ms >= (state.review_days * DAY_MS as f64) as i64
+                ctx.now_ms.saturating_sub(opened_ms) >= (state.review_days * DAY_MS as f64) as i64
             } else {
-                let age_h = (ctx.now_ms - opened_ms) as f64 / HOUR_MS as f64;
+                let age_h = (ctx.now_ms.saturating_sub(opened_ms)) as f64 / HOUR_MS as f64;
                 age_h >= state.planned_hold_h || age_h >= state.hard_hold_h
             };
             if !due {
@@ -643,7 +648,10 @@ fn carry_on_bar(state: &mut CarryState, ctx: &StrategyContext) -> Vec<Intent> {
                     &format!("{}:review_flat", state.name),
                 ));
             } else {
-                let age_h = (ctx.now_ms - *state.opened.get(&coin).unwrap_or(&ctx.now_ms)) as f64
+                let age_h = (ctx
+                    .now_ms
+                    .saturating_sub(*state.opened.get(&coin).unwrap_or(&ctx.now_ms)))
+                    as f64
                     / HOUR_MS as f64;
                 let reason = if age_h >= state.hard_hold_h {
                     "hard_hold_cap"
@@ -898,7 +906,7 @@ impl Strategy for Grid {
             return Vec::new();
         };
         let px = book.ask.map(|a| (bid + a) / 2.0).unwrap_or(bid);
-        if px <= 0.0 {
+        if !px.is_finite() || px <= 0.0 {
             return Vec::new();
         }
         let Some(anchor) = self.anchor else {
@@ -906,7 +914,7 @@ impl Strategy for Grid {
             return Vec::new();
         };
         let step = anchor * self.step_bps / 10000.0;
-        if step <= 0.0 {
+        if !step.is_finite() || step <= 0.0 {
             return Vec::new();
         }
         let mut desired = 0i64;
@@ -922,6 +930,9 @@ impl Strategy for Grid {
             Some(p) if p.side == "long" => p.size,
             _ => 0.0,
         };
+        if !have.is_finite() || have < 0.0 || !rung_size.is_finite() {
+            return Vec::new();
+        }
         let have_rungs = if rung_size > 0.0 {
             crate::timeutil::py_round_i64(have / rung_size)
         } else {
@@ -1024,18 +1035,28 @@ impl Strategy for MaTrend {
             return Vec::new();
         };
         let px = book.ask.map(|a| (bid + a) / 2.0).unwrap_or(bid);
-        if px <= 0.0 {
+        if !px.is_finite() || px <= 0.0 {
             return Vec::new();
         }
         let prior = self.closes.clone();
         self.closes.push(px);
-        if prior.len() < self.channel_bars.max(self.ma_bars) {
+        let Some(window) = prior
+            .len()
+            .checked_sub(self.channel_bars)
+            .and_then(|start| prior.get(start..))
+        else {
             return Vec::new();
-        }
-        let window = &prior[prior.len() - self.channel_bars..];
+        };
+        let Some(ma_window) = prior
+            .len()
+            .checked_sub(self.ma_bars)
+            .and_then(|start| prior.get(start..))
+        else {
+            return Vec::new();
+        };
         let hi = window.iter().copied().fold(f64::MIN, f64::max);
         let lo = window.iter().copied().fold(f64::MAX, f64::min);
-        let ma = prior[prior.len() - self.ma_bars..].iter().sum::<f64>() / self.ma_bars as f64;
+        let ma = ma_window.iter().sum::<f64>() / self.ma_bars as f64;
         let pos = single_position(ctx, &self.venue, &self.coin);
         let symbol =
             venue_symbol(&self.cfg, &self.coin, &self.venue).unwrap_or_else(|_| self.coin.clone());
@@ -1308,7 +1329,7 @@ impl CrossBase {
         opened: i64,
         decision: &Value,
     ) -> String {
-        if ctx.now_ms - opened >= self.hold_ms {
+        if ctx.now_ms.saturating_sub(opened) >= self.hold_ms {
             return "max_hold".into();
         }
         if self.funding {
@@ -1535,5 +1556,18 @@ impl Strategy for CrossVenueFunding {
     }
     fn diagnostics(&self) -> Option<Value> {
         Some(self.base.diagnostics.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spread_skips_invalid_plugin_prices() {
+        for price in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
+            assert_eq!(mid_spread_bps(price, 100.0), None);
+        }
+        assert_eq!(mid_spread_bps(100.0, 100.0), Some(0.0));
     }
 }

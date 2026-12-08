@@ -1,7 +1,7 @@
 //! Stress the recorded alt basis close fills. Reads caches. Does not download
 //! and does not rewrite locked reports or candle caches.
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
@@ -182,13 +182,12 @@ fn replay_close_trades(bars: &[Aligned]) -> Vec<Replay> {
         let Some(sp) = bar.sp_c else {
             continue;
         };
-        if pos.is_none() {
+        let Some((entry_i, entry, direction)) = pos.clone() else {
             if sp.abs() >= 40.0 {
                 pos = Some((i, sp, if sp < 0.0 { "losh" } else { "lhso" }.into()));
             }
             continue;
-        }
-        let (entry_i, entry, direction) = pos.as_ref().unwrap().clone();
+        };
         let adverse = if direction == "losh" {
             sp - entry
         } else {
@@ -239,7 +238,10 @@ fn published_funding(
     size: f64,
     direction: &str,
 ) -> f64 {
-    let mut prev = bars[0].ts - 1;
+    let Some(first) = bars.first() else {
+        return 0.0;
+    };
+    let mut prev = first.ts.saturating_sub(1);
     let mut total = 0.0;
     for (i, bar) in bars.iter().enumerate() {
         if entry_i < i && i <= exit_i {
@@ -315,8 +317,8 @@ pub fn build_document(cfg: &Config) -> Result<Value> {
             }),
         );
         for tr in replayed {
-            let entry = &bars[tr.entry_i];
-            let exit_bar = &bars[tr.exit_i];
+            let entry = bars.get(tr.entry_i).context("missing stress entry bar")?;
+            let exit_bar = bars.get(tr.exit_i).context("missing stress exit bar")?;
             let size = notional / ((entry.okx.c + entry.hl.c) / 2.0);
             let funding = published_funding(
                 &bars,
