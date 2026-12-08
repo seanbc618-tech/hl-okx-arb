@@ -165,8 +165,21 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
-        ("aster", "BB") => "BB.CRYPTO",
-        ("aster" | "lighter", "SPX") => "SPX.CRYPTO",
+        ("aster" | "bybit_perp" | "bitget_perp" | "gate_perp", "BB") => "BB.CRYPTO",
+        (
+            "aster" | "lighter" | "hl_perp" | "okx_perp" | "bybit_perp" | "bitget_perp"
+            | "gate_perp",
+            "SPX",
+        ) => "SPX.CRYPTO",
+        ("okx_perp" | "bybit_perp" | "bitget_perp" | "gate_perp", "CVX") => "CVX.CRYPTO",
+        ("hl_perp", "PURR") => "PURR.CRYPTO",
+        ("aster" | "gate_perp", "ON") => "ON.CRYPTO",
+        ("gate_perp", "KR200") => "GATE.KR200",
+        ("bitget_perp", "BP") => "BITGET.BP",
+        ("bybit_perp", "ANTA") => "BYBIT.ANTA",
+        ("okx_perp", "OPENAI") => "OKX.OPENAI",
+        ("okx_perp", "QNT") => "OKX.QNT",
+        ("okx_perp", "AI") => "OKX.AI",
         ("lighter", "PRL") => "LIGHTER.PRL",
         ("hl_hip3_xyz", "QNT") => "XYZ.QNT",
         _ => base,
@@ -196,9 +209,9 @@ pub fn classify_asset(asset: &str) -> AssetClass {
         }
         "XAU" | "XAG" | "GOLD" | "SILVER" | "WTI" | "BRENT" | "BRENTOIL" | "OIL" | "NATGAS"
         | "COPPER" => AssetClass::Commodity,
-        "BB.CRYPTO" | "SPX.CRYPTO" | "QNT" | "BTC" | "ETH" | "SOL" | "HYPE" | "AAVE" | "XRP"
-        | "BNB" | "DOGE" | "SUI" | "ADA" | "AVAX" | "LINK" | "LTC" | "ARB" | "OP" | "ONDO"
-        | "USDC" | "USDT" => AssetClass::Crypto,
+        "BB.CRYPTO" | "SPX.CRYPTO" | "CVX.CRYPTO" | "PURR.CRYPTO" | "ON.CRYPTO" | "QNT" | "BTC"
+        | "ETH" | "SOL" | "HYPE" | "AAVE" | "XRP" | "BNB" | "DOGE" | "SUI" | "ADA" | "AVAX"
+        | "LINK" | "LTC" | "ARB" | "OP" | "ONDO" | "USDC" | "USDT" => AssetClass::Crypto,
         pair if pair
             .split_at_checked(3)
             .is_some_and(|(base, quote)| currency(base) && currency(quote)) =>
@@ -268,5 +281,40 @@ impl GlobalScanConfig {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod live_identity_tests {
+    use super::*;
+
+    #[test]
+    fn audited_symbols_keep_distinct_identities_and_units() {
+        for (raw, venue, expected) in [
+            ("BBUSDT", "bybit_perp", "BB.CRYPTO"),
+            ("BBUSDT", "bitget_perp", "BB.CRYPTO"),
+            ("BB_USDT", "gate_perp", "BB.CRYPTO"),
+            ("BB-USDT-SWAP", "okx_perp", "BB"),
+            ("SPX-USDT-SWAP", "okx_perp", "SPX.CRYPTO"),
+            ("SPX", "hl_perp", "SPX.CRYPTO"),
+            ("SPX/USD", "ostium", "SPX"),
+            ("CVX_USDT", "gate_perp", "CVX.CRYPTO"),
+            ("xyz:CVX", "hl_hip3_xyz", "CVX"),
+            ("PURR", "hl_perp", "PURR.CRYPTO"),
+            ("PURR-USD.P", "ondo_perp", "PURR"),
+            ("ON_USDT", "gate_perp", "ON.CRYPTO"),
+            ("ONUSDT", "bybit_perp", "ON"),
+            ("KR200_USDT", "gate_perp", "GATE.KR200"),
+            ("KR200USDT", "bitget_perp", "KR200"),
+            ("BPUSDT", "bitget_perp", "BITGET.BP"),
+            ("ANTAUSDT", "bybit_perp", "BYBIT.ANTA"),
+            ("OPENAI-USDT-SWAP", "okx_perp", "OKX.OPENAI"),
+            ("QNT-USDT-SWAP", "okx_perp", "OKX.QNT"),
+            ("AI-USDT-SWAP", "okx_perp", "OKX.AI"),
+            ("1000PEPE_USDT", "gate_perp", "1000PEPE"),
+            ("PEPE_USDT", "gate_perp", "PEPE"),
+        ] {
+            assert_eq!(canonical_asset(raw, venue).as_deref(), Some(expected));
+        }
     }
 }
