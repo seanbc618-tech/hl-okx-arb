@@ -516,6 +516,7 @@ pub struct VenueHealth {
     pub venue: String,
     pub ok: bool,
     pub quote_count: usize,
+    pub canonical_assets: BTreeSet<String>,
     pub error: Option<String>,
 }
 #[derive(Debug, Serialize)]
@@ -639,6 +640,11 @@ pub fn run_global_scan(
                             venue,
                             ok: true,
                             quote_count: s.quotes.len(),
+                            canonical_assets: s
+                                .quotes
+                                .iter()
+                                .map(|quote| quote.canonical_asset.clone())
+                                .collect(),
                             error: None,
                         },
                         Some(s),
@@ -648,6 +654,7 @@ pub fn run_global_scan(
                             venue,
                             ok: false,
                             quote_count: 0,
+                            canonical_assets: BTreeSet::new(),
                             error: Some(format!("{e:#}")),
                         },
                         None,
@@ -961,6 +968,7 @@ mod tests {
                 venue: "bad|venue".into(),
                 ok: false,
                 quote_count: 0,
+                canonical_assets: BTreeSet::new(),
                 error: Some("bad\n|reply".into()),
             }],
             stage1: stage,

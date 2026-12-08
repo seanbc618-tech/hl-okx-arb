@@ -111,7 +111,7 @@ fn lighter_aggregates_resting_orders_and_uses_own_funding() -> Result<()> {
         &funding,
         &BTreeMap::from([(0, book.clone()), (1, book)]),
     );
-    assert_eq!(out.quotes.len(), 1);
+    assert_eq!(out.quotes.len(), 2);
     assert_eq!(out.quotes[0].market_id, Some(0));
     assert_eq!(out.quotes[0].taker_bps, Some(0.0));
     assert_eq!(out.quotes[0].funding_rate_period, Some(0.0001));
@@ -144,7 +144,7 @@ fn paradex_aster_and_ostium_filter_bad_quotes() -> Result<()> {
     );
     assert_eq!(out.quotes.len(), 1);
     assert_eq!(out.quotes[0].funding_rate_period, Some(-0.0001));
-    assert_eq!(out.quotes[0].funding_interval_hours, Some(8.0));
+    assert_eq!(out.quotes[0].funding_interval_hours, None);
     assert_eq!(out.quotes[0].mark_price, Some(100.5));
     let ostium = |base, open, closed| json!({"from":base,"to":"USD","bid":1.086,"mid":1.0863,"ask":1.0864,"isMarketOpen":open,"isDayTradingClosed":closed,"timestampSeconds":1796756752});
     let out = parse_ostium(
@@ -216,4 +216,71 @@ fn vwap_requires_full_notional_and_valid_levels() {
         1.0
     )
     .is_none());
+}
+
+#[test]
+fn live_ticker_collisions_do_not_share_a_canonical_asset() {
+    for (left, left_venue, right, right_venue) in [
+        ("BBUSDT", "aster", "xyz:BB", "hl_hip3_xyz"),
+        ("BBUSDT", "aster", "BB-USD.P", "ondo_perp"),
+        ("QNTUSDT", "aster", "xyz:QNT", "hl_hip3_xyz"),
+        ("SPXUSDT", "aster", "SPX/USD", "ostium"),
+        ("SPX", "lighter", "SPX/USD", "ostium"),
+        ("PRLUSDT", "aster", "PRL", "lighter"),
+    ] {
+        let left = canonical_asset(left, left_venue);
+        let right = canonical_asset(right, right_venue);
+        assert!(left.is_some() && right.is_some());
+        assert_ne!(left, right);
+    }
+}
+
+#[test]
+fn live_mark_fallback_and_published_funding_minutes() -> Result<()> {
+    let cfg = load_config(None)?;
+    let details = json!({"code":200,"order_book_details":[{"symbol":"EURUSD","market_id":96,
+        "market_type":"perp","status":"active","mark_price":"1.08706","index_price":"1.08651",
+        "last_trade_price":1.08696,"taker_fee":"0.0000"}]});
+    let out = parse_lighter(&cfg, &details, &Value::Null, &BTreeMap::new());
+    let q = &out.quotes[0];
+    assert_eq!((q.bid, q.ask), (1.08706, 1.08706));
+    assert!(!q.executable_top);
+    assert!(q.has_l2_book);
+    let payload = json!({"results":[{"symbol":"AAPL-USD-PERP","bid":"174.3","ask":"1045.83",
+        "funding_rate":"0.000049968759","funding_interval_minutes":480}]});
+    let result = parse_paradex(&cfg, &payload);
+    assert_eq!(result.quotes[0].funding_interval_hours, Some(8.));
+    let mut payload = payload;
+    payload["results"][0]["funding_interval_minutes"] = json!(240);
+    assert_eq!(
+        parse_paradex(&cfg, &payload).quotes[0].funding_interval_hours,
+        Some(4.)
+    );
+    Ok(())
+}
+
+#[test]
+fn live_aster_publishes_per_symbol_cadence() -> Result<()> {
+    let cfg = load_config(None)?;
+    let premium = json!([{"symbol":"TSLAUSDT","lastFundingRate":"0.0001"},
+        {"symbol":"SLXUSDT","lastFundingRate":"0.0002"},{"symbol":"ARGUSUSDT","lastFundingRate":"-0.0003"}]);
+    let ticker = json!([{"symbol":"TSLAUSDT","bidPrice":"100","askPrice":"101"},
+        {"symbol":"SLXUSDT","bidPrice":"100","askPrice":"101"},{"symbol":"ARGUSUSDT","bidPrice":"100","askPrice":"101"}]);
+    let funding = json!([{"symbol":"SLXUSDT","fundingIntervalHours":4},
+        {"symbol":"TSLAUSDT","fundingIntervalHours":8},{"symbol":"ARGUSUSDT","fundingIntervalHours":1}]);
+    let out = parse_aster_with_funding_info(&cfg, &premium, &ticker, &funding);
+    for (quote, (rate, hours)) in out
+        .quotes
+        .iter()
+        .zip([(0.0001, 8.), (0.0002, 4.), (-0.0003, 1.)])
+    {
+        assert_eq!(quote.funding_rate_period, Some(rate));
+        assert_eq!(quote.funding_interval_hours, Some(hours));
+    }
+    assert_eq!(out.quotes.len(), 3);
+    assert!(parse_aster(&cfg, &premium, &ticker)
+        .quotes
+        .iter()
+        .all(|q| q.funding_interval_hours.is_none()));
+    Ok(())
 }

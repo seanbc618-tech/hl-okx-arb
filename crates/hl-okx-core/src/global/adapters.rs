@@ -281,7 +281,15 @@ pub fn parse_lighter(
         lighter_markets(cfg, details).filter_map(|(market_id, row)| {
             let raw = row["symbol"].as_str()?;
             let (raw, currency) = raw.split_once('/').unwrap_or((raw, "USDC"));
-            let book = books.get(&market_id)?;
+            let book = books.get(&market_id);
+            let top = book.and_then(|book| book.bid().zip(book.ask()));
+            let (bid, ask) = if let Some(top) = top {
+                top
+            } else {
+                let reference =
+                    positive(&row["mark_price"]).or_else(|| positive(&row["last_trade_price"]))?;
+                (reference, reference)
+            };
             let kind = if row["market_type"] == "spot" {
                 InstrumentKind::Spot
             } else {
@@ -296,11 +304,14 @@ pub fn parse_lighter(
                 row["symbol"].as_str()?,
                 currency,
                 kind,
-                book.bid()?,
-                book.ask()?,
+                bid,
+                ask,
             )?;
             q.market_id = Some(market_id);
-            q.ts_ms = book.ts_ms;
+            q.ts_ms = book.and_then(|book| book.ts_ms);
+            q.executable_top = top.is_some();
+            q.mark_price = positive(&row["mark_price"]);
+            q.index_price = positive(&row["index_price"]);
             q.quote_volume_24h = number(&row["daily_quote_token_volume"]);
             q.open_interest = number(&row["open_interest"]);
             // A zero fee is unambiguous across percentage and decimal representations.
@@ -340,7 +351,11 @@ pub fn parse_paradex(cfg: &Config, response: &Value) -> VenueSnapshot {
             q.mark_price = positive(&row["mark_price"]);
             q.index_price = positive(&row["underlying_price"]);
             q.funding_rate_period = number(&row["funding_rate"]);
-            q.funding_interval_hours = positive(&row["funding_period_hours"]).or(Some(8.0));
+            q.funding_interval_hours = positive(&row["funding_interval_minutes"])
+                .map(|minutes| minutes / 60.0)
+                .filter(|hours| *hours > 0.0)
+                .or_else(|| positive(&row["funding_period_hours"]))
+                .or(Some(8.0));
             q.taker_bps = Some(0.0);
             q.quote_volume_24h = number(&row["volume_24h"]);
             q.open_interest = number(&row["open_interest"]);
@@ -351,6 +366,25 @@ pub fn parse_paradex(cfg: &Config, response: &Value) -> VenueSnapshot {
 
 /// Join Aster top-of-book quotes and premium indices by symbol.
 pub fn parse_aster(cfg: &Config, premium: &Value, ticker: &Value) -> VenueSnapshot {
+    parse_aster_with_funding_info(cfg, premium, ticker, &Value::Null)
+}
+
+/// Join Aster quotes with per-symbol funding rates and published settlement periods.
+pub fn parse_aster_with_funding_info(
+    cfg: &Config,
+    premium: &Value,
+    ticker: &Value,
+    funding_info: &Value,
+) -> VenueSnapshot {
+    let intervals: BTreeMap<_, _> = rows(funding_info)
+        .iter()
+        .filter_map(|row| {
+            Some((
+                row["symbol"].as_str()?,
+                positive(&row["fundingIntervalHours"])?,
+            ))
+        })
+        .collect();
     let id = GlobalVenueId::Aster;
     let venue = id.as_str();
     let indices: BTreeMap<_, _> = rows(premium)
@@ -380,7 +414,7 @@ pub fn parse_aster(cfg: &Config, premium: &Value, ticker: &Value) -> VenueSnapsh
                 q.funding_rate_period = number(&index["lastFundingRate"]);
             }
             q.ts_ms = row["time"].as_i64();
-            q.funding_interval_hours = Some(8.0);
+            q.funding_interval_hours = intervals.get(raw).copied();
             q.taker_bps = Some(4.0);
             Some(q)
         }),
@@ -575,24 +609,18 @@ pub fn fetch_venue_snapshot(
         GlobalVenueId::Lighter => {
             let details = get(&format!("{LIGHTER}/api/v1/orderBookDetails"))?;
             let rates = get(&format!("{LIGHTER}/api/v1/funding-rates"))?;
-            let mut books = BTreeMap::new();
-            for (market, row) in lighter_markets(cfg, &details) {
-                let symbol = row["symbol"].as_str().context("missing Lighter symbol")?;
-                let response = lighter_book(http, market, 5)?;
-                if let Ok(book) = parse_venue_l2_book(id, symbol, &response) {
-                    books.insert(market, book);
-                }
-            }
-            parse_lighter(cfg, &details, &rates, &books)
+            // Discovery uses the public mark. REST depth is reserved for selected markets.
+            parse_lighter(cfg, &details, &rates, &BTreeMap::new())
         }
         GlobalVenueId::Paradex => parse_paradex(
             cfg,
             &get(&format!("{PARADEX}/v1/markets/summary?market=ALL"))?,
         ),
-        GlobalVenueId::Aster => parse_aster(
+        GlobalVenueId::Aster => parse_aster_with_funding_info(
             cfg,
             &get(&format!("{ASTER}/fapi/v1/premiumIndex"))?,
             &get(&format!("{ASTER}/fapi/v1/ticker/bookTicker"))?,
+            &get(&format!("{ASTER}/fapi/v1/fundingInfo")).unwrap_or(Value::Null),
         ),
         GlobalVenueId::Ostium => {
             parse_ostium(cfg, &get(&format!("{OSTIUM}/PricePublish/latest-prices"))?)

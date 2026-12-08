@@ -152,6 +152,17 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             }
         }
     }
+    if banned(base) {
+        return None;
+    }
+    // These venue symbols collide with unrelated instruments in live snapshots.
+    base = match (venue.as_str(), base) {
+        ("aster", "BB") => "BB.CRYPTO",
+        ("aster" | "lighter", "SPX") => "SPX.CRYPTO",
+        ("lighter", "PRL") => "LIGHTER.PRL",
+        ("hl_hip3_xyz", "QNT") => "XYZ.QNT",
+        _ => base,
+    };
     (!base.is_empty()
         && base.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.')
         && !banned(base))
@@ -169,16 +180,17 @@ fn currency(symbol: &str) -> bool {
 pub fn classify_asset(asset: &str) -> AssetClass {
     let upper = asset.to_ascii_uppercase();
     match upper.as_str() {
-        "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG" | "GOOGL" | "META" | "AMD" | "COIN"
-        | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO" | "BRK.B" => AssetClass::Equity,
+        "BB" | "OPENAI" | "SNDK" | "BMNR" | "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG"
+        | "GOOGL" | "META" | "AMD" | "COIN" | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO"
+        | "BRK.B" => AssetClass::Equity,
         "SPY" | "QQQ" | "IWM" | "DIA" | "VOO" | "VTI" | "GLD" | "SLV" | "TLT" | "USO" => {
             AssetClass::Etf
         }
-        "XAU" | "XAG" | "GOLD" | "SILVER" | "WTI" | "BRENT" | "OIL" | "NATGAS" | "COPPER" => {
-            AssetClass::Commodity
-        }
-        "BTC" | "ETH" | "SOL" | "HYPE" | "AAVE" | "XRP" | "BNB" | "DOGE" | "SUI" | "ADA"
-        | "AVAX" | "LINK" | "LTC" | "ARB" | "OP" | "ONDO" | "USDC" | "USDT" => AssetClass::Crypto,
+        "XAU" | "XAG" | "GOLD" | "SILVER" | "WTI" | "BRENT" | "BRENTOIL" | "OIL" | "NATGAS"
+        | "COPPER" => AssetClass::Commodity,
+        "BB.CRYPTO" | "SPX.CRYPTO" | "QNT" | "BTC" | "ETH" | "SOL" | "HYPE" | "AAVE" | "XRP"
+        | "BNB" | "DOGE" | "SUI" | "ADA" | "AVAX" | "LINK" | "LTC" | "ARB" | "OP" | "ONDO"
+        | "USDC" | "USDT" => AssetClass::Crypto,
         pair if pair
             .split_at_checked(3)
             .is_some_and(|(base, quote)| currency(base) && currency(quote)) =>
