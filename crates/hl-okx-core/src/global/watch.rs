@@ -18,7 +18,7 @@ use anyhow::{ensure, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     fs::{self, File},
     io::{BufRead, BufReader, Write},
@@ -53,6 +53,11 @@ pub struct GlobalWatchObservation {
     pub funding_edge_per_hour_bps: Option<f64>,
     pub indicative_funding_apr_pct: Option<f64>,
     pub market_hours_warning: bool,
+    #[serde(default)]
+    pub comparability_warnings: Vec<String>,
+    pub index_divergence_bps: Option<f64>,
+    pub fee_breakeven_hours: Option<f64>,
+    pub l2_fee_breakeven_hours: Option<f64>,
 }
 
 impl From<L2Verification> for GlobalWatchObservation {
@@ -73,6 +78,10 @@ impl From<L2Verification> for GlobalWatchObservation {
             funding_edge_per_hour_bps: o.funding_edge_per_hour_bps,
             indicative_funding_apr_pct: o.indicative_funding_apr_pct,
             market_hours_warning: o.market_hours_warning,
+            comparability_warnings: o.comparability_warnings,
+            index_divergence_bps: o.index_divergence_bps,
+            fee_breakeven_hours: o.fee_breakeven_hours,
+            l2_fee_breakeven_hours: value.l2_fee_breakeven_hours,
         }
     }
 }
@@ -111,11 +120,15 @@ pub struct GlobalWatchOpportunity {
     pub funding_edge_per_hour_bps: SummaryStats,
     pub min_long_depth_usd: Option<f64>,
     pub min_short_depth_usd: Option<f64>,
+    pub comparability_warnings: BTreeSet<String>,
+    pub max_index_divergence_bps: Option<f64>,
+    pub l2_fee_breakeven_hours: SummaryStats,
 }
 struct OpportunityState {
     row: GlobalWatchOpportunity,
     net: Vec<f64>,
     funding: Vec<f64>,
+    breakeven: Vec<f64>,
     last_positive: Option<(usize, usize)>,
     streak_samples: usize,
     streak_start: i64,
@@ -138,9 +151,13 @@ impl OpportunityState {
                 funding_edge_per_hour_bps: SummaryStats::default(),
                 min_long_depth_usd: None,
                 min_short_depth_usd: None,
+                comparability_warnings: BTreeSet::new(),
+                max_index_divergence_bps: None,
+                l2_fee_breakeven_hours: SummaryStats::default(),
             },
             net: vec![],
             funding: vec![],
+            breakeven: vec![],
             last_positive: None,
             streak_samples: 0,
             streak_start: 0,
@@ -164,6 +181,24 @@ impl OpportunityState {
         self.row.l2_verified_samples += usize::from(o.l2_verified);
         self.net.extend(o.l2_net_spread_bps);
         self.funding.extend(o.funding_edge_per_hour_bps);
+        self.row
+            .comparability_warnings
+            .extend(o.comparability_warnings.iter().cloned());
+        if let Some(divergence) = o
+            .index_divergence_bps
+            .filter(|v| v.is_finite() && *v >= 0.0)
+        {
+            self.row.max_index_divergence_bps = Some(
+                self.row
+                    .max_index_divergence_bps
+                    .map_or(divergence, |old| old.max(divergence)),
+            );
+        }
+        if o.l2_verified {
+            self.breakeven.extend(o.l2_fee_breakeven_hours.or_else(|| {
+                super::risk::fee_breakeven_hours(o.l2_net_spread_bps, o.funding_edge_per_hour_bps)
+            }));
+        }
         self.row.positive_funding_samples +=
             usize::from(o.l2_verified && positive(o.funding_edge_per_hour_bps));
         if !(o.l2_verified && positive(o.l2_net_spread_bps)) {
@@ -384,6 +419,7 @@ impl GlobalWatchAggregator {
             .map(|mut state| {
                 state.row.l2_net_spread_bps = SummaryStats::compute(state.net);
                 state.row.funding_edge_per_hour_bps = SummaryStats::compute(state.funding);
+                state.row.l2_fee_breakeven_hours = SummaryStats::compute(state.breakeven);
                 state.row
             })
             .collect();
@@ -478,11 +514,11 @@ impl GlobalWatchReport {
                 .map_or_else(|| "—".into(), key)
         };
         let mut text = format!("# Global watch persistence\n\nSessions {}. Successful samples {} / {}. Failed {}. Interrupted {}.\n",self.sessions,self.samples_ok,self.samples_total,self.samples_failed,self.interrupted);
-        text.push_str("\n## Opportunities\n\n| Opportunity | Kind | Seen | Verified | Positive net | Positive funding | Episodes | Longest samples / s | Net p50 / max bps | Funding p50 bps/h | Min depth long / short USD |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+        text.push_str("\n## Opportunities\n\n| Opportunity | Kind | Seen | Verified | Positive net | Positive funding | Episodes | Longest samples / s | Net p50 / max bps | Funding p50 bps/h | Min depth long / short USD | Breakeven h (P50) | Warnings |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n");
         for o in &self.opportunities {
             writeln!(
                 text,
-                "| {} | {:?} | {} | {} | {} | {} | {} | {} / {:.3} | {} / {} | {} | {} / {} |",
+                "| {} | {:?} | {} | {} | {} | {} | {} | {} / {:.3} | {} / {} | {} | {} / {} | {} | {} |",
                 key(&o.key),
                 o.key.kind,
                 o.samples_seen,
@@ -496,7 +532,11 @@ impl GlobalWatchReport {
                 num(o.l2_net_spread_bps.max),
                 num(o.funding_edge_per_hour_bps.p50),
                 num(o.min_long_depth_usd),
-                num(o.min_short_depth_usd)
+                num(o.min_short_depth_usd),
+                num(o.l2_fee_breakeven_hours.p50),
+                if o.comparability_warnings.is_empty() { "—".into() } else {
+                    cell(&o.comparability_warnings.iter().cloned().collect::<Vec<_>>().join(", "))
+                }
             )?;
         }
         text.push_str("\n## Sessions\n\n| File | BJT window | Duration s | OK/Total | Max gap s | Positive net observations | Best opportunity |\n|---|---|---:|---:|---:|---:|---|\n");
@@ -715,6 +755,10 @@ mod tests {
             funding_edge_per_hour_bps: Some(net * 2.),
             indicative_funding_apr_pct: None,
             market_hours_warning: false,
+            comparability_warnings: vec![],
+            index_divergence_bps: None,
+            fee_breakeven_hours: None,
+            l2_fee_breakeven_hours: None,
         }
     }
 

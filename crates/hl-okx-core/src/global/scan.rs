@@ -31,6 +31,8 @@ impl Default for GlobalScanConfig {
             verify_top: 10,
             depth_levels: 20,
             min_quote_volume_usd: 0.,
+            max_index_diverge_bps: super::risk::DEFAULT_MAX_INDEX_DIVERGE_BPS,
+            clean_only: false,
         }
     }
 }

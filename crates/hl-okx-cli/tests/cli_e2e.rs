@@ -1448,6 +1448,16 @@ fn global_scan_rejects_invalid_options_before_creating_outputs() {
     let temp = Temp::new();
     let reports = temp.0.join("never-created");
     for (flag, value, error) in [
+        (
+            "--max-index-diverge-bps",
+            "-1",
+            "max-index-diverge-bps must be finite and non-negative",
+        ),
+        (
+            "--max-index-diverge-bps",
+            "NaN",
+            "max-index-diverge-bps must be finite and non-negative",
+        ),
         ("--venue", "unknown", "unknown --venue"),
         ("--asset-class", "unknown", "invalid value"),
         ("--notional-usd", "0", "finite and positive"),
@@ -1476,6 +1486,16 @@ fn global_watch_refuses_invalid_options_before_creating_outputs() {
     let temp = Temp::new();
     let reports = temp.0.join("never-created");
     for (flag, value, error) in [
+        (
+            "--max-index-diverge-bps",
+            "-1",
+            "max-index-diverge-bps must be finite and non-negative",
+        ),
+        (
+            "--max-index-diverge-bps",
+            "NaN",
+            "max-index-diverge-bps must be finite and non-negative",
+        ),
         (
             "--duration-seconds",
             "0",

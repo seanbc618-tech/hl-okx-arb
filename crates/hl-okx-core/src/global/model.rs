@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 pub enum AssetClass {
     Crypto,
     Equity,
+    PreIpo,
     Etf,
     Commodity,
     Fx,
@@ -153,7 +154,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         if let Some(ticker) = base.strip_suffix("ON") {
             if matches!(
                 classify_asset(ticker),
-                AssetClass::Equity | AssetClass::Etf | AssetClass::Commodity
+                AssetClass::Equity | AssetClass::PreIpo | AssetClass::Etf | AssetClass::Commodity
             ) || banned(ticker)
             {
                 base = ticker;
@@ -201,9 +202,12 @@ fn currency(symbol: &str) -> bool {
 pub fn classify_asset(asset: &str) -> AssetClass {
     let upper = asset.to_ascii_uppercase();
     match upper.as_str() {
-        "BB" | "OPENAI" | "SNDK" | "BMNR" | "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG"
-        | "GOOGL" | "META" | "AMD" | "COIN" | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO"
-        | "BRK.B" => AssetClass::Equity,
+        "OPENAI" | "OKX.OPENAI" | "OURA" | "SPACEX" | "ANTHROPIC" | "STRIPE" | "DATABRICKS"
+        | "ANDURIL" | "XAI" | "MINIMAX" | "CXMT" => AssetClass::PreIpo,
+        "BB" | "SNDK" | "BMNR" | "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG" | "GOOGL"
+        | "META" | "AMD" | "COIN" | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO" | "BRK.B" => {
+            AssetClass::Equity
+        }
         "SPY" | "QQQ" | "IWM" | "DIA" | "VOO" | "VTI" | "GLD" | "SLV" | "TLT" | "USO" => {
             AssetClass::Etf
         }
@@ -225,7 +229,11 @@ pub fn classify_asset(asset: &str) -> AssetClass {
 pub fn is_rwa_class(class: AssetClass) -> bool {
     matches!(
         class,
-        AssetClass::Equity | AssetClass::Etf | AssetClass::Commodity | AssetClass::Fx
+        AssetClass::Equity
+            | AssetClass::PreIpo
+            | AssetClass::Etf
+            | AssetClass::Commodity
+            | AssetClass::Fx
     )
 }
 
@@ -239,6 +247,8 @@ pub struct GlobalScanConfig {
     pub verify_top: usize,
     pub depth_levels: usize,
     pub min_quote_volume_usd: f64,
+    pub max_index_diverge_bps: f64,
+    pub clean_only: bool,
 }
 
 impl GlobalScanConfig {
@@ -272,6 +282,10 @@ impl GlobalScanConfig {
         anyhow::ensure!(
             self.min_quote_volume_usd.is_finite() && self.min_quote_volume_usd >= 0.,
             "invalid minimum quote volume"
+        );
+        anyhow::ensure!(
+            self.max_index_diverge_bps.is_finite() && self.max_index_diverge_bps >= 0.0,
+            "--max-index-diverge-bps must be finite and non-negative"
         );
         for asset in &self.assets {
             anyhow::ensure!(

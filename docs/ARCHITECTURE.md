@@ -91,3 +91,6 @@ The default registry covers fourteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`
 
 
 `global/watch.rs` runs the public scan on a timed schedule and records each poll as compact JSONL. The same accumulator reads those samples offline through `global-watch-report`. Persistence requires consecutive verified positive net observations within one session. Failed polls, missing candidates, and session boundaries break streaks. Offline validation completes before report allocation.
+
+
+`global/risk.rs` compares raw oracle or index prices for matching quote currencies and USD/stablecoin crosses. It annotates Pre-IPO (`pre_ipo`) and commodity roll risks and computes fee breakeven from positive hourly funding and either the indicative spread or the verified L2 spread. `--max-index-diverge-bps` sets the warning threshold. `--clean-only` removes flagged comparability hazards and RWA market-hours warnings before L2 selection. Missing reference prices remain unknown, and a quote-currency mismatch by itself is informational. Watch summaries preserve warning tags and the median verified breakeven time, with older logs still readable.

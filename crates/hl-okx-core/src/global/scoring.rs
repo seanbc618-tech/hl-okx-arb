@@ -1,5 +1,9 @@
 //! Pure opportunity ranking and depth verification.
-use super::{model::*, venues::util::vwap_fill_price};
+use super::{
+    model::*,
+    risk::{assess_opportunity, fee_breakeven_hours},
+    venues::util::vwap_fill_price,
+};
 use crate::{
     types::{Book, Level},
     Config,
@@ -39,11 +43,14 @@ pub struct Opportunity {
     pub market_hours_warning: bool,
     pub executable_both_top: bool,
     pub quote_currency_mismatch: bool,
+    pub index_divergence_bps: Option<f64>,
+    pub comparability_warnings: Vec<String>,
+    pub fee_breakeven_hours: Option<f64>,
 }
 impl Opportunity {
-    /// OPENAI listings observed under this ticker are Pre-IPO contracts.
+    /// Pre-IPO listings require independent settlement-term review.
     pub fn requires_pre_ipo_review(&self) -> bool {
-        self.canonical_asset == "OPENAI"
+        self.asset_class == AssetClass::PreIpo
     }
 }
 
@@ -144,9 +151,11 @@ pub fn score_snapshots(
                     (Perpetual, Oracle) | (Oracle, Perpetual) => OpportunityKind::PerpOracle,
                     _ => continue,
                 };
-                let class = [long.asset_class, short.asset_class]
+                let leg_classes = [long.asset_class, short.asset_class];
+                let class = [AssetClass::PreIpo, AssetClass::Commodity]
                     .into_iter()
-                    .find(|a| is_rwa_class(*a))
+                    .find(|class| leg_classes.contains(class))
+                    .or_else(|| leg_classes.into_iter().find(|a| is_rwa_class(*a)))
                     .unwrap_or(if long.asset_class == AssetClass::Unknown {
                         short.asset_class
                     } else {
@@ -166,7 +175,8 @@ pub fn score_snapshots(
                         .zip(hourly(long))
                         .and_then(|(s, l)| finite((s - l) * 10000.))
                 };
-                let opportunity = Opportunity {
+                let net_spread_bps = fees.and_then(|fee| finite(raw - fee));
+                let mut opportunity = Opportunity {
                     canonical_asset: asset.clone(),
                     asset_class: class,
                     kind,
@@ -176,7 +186,7 @@ pub fn score_snapshots(
                     short_leg: short.clone(),
                     raw_spread_bps: raw,
                     round_trip_fee_bps: fees,
-                    net_spread_bps: fees.and_then(|fee| finite(raw - fee)),
+                    net_spread_bps,
                     funding_edge_per_hour_bps: funding,
                     indicative_funding_apr_pct: funding
                         .and_then(|v| finite(v / 10000. * 24. * 365. * 100.)),
@@ -189,7 +199,18 @@ pub fn score_snapshots(
                     quote_currency_mismatch: !long
                         .quote_currency
                         .eq_ignore_ascii_case(&short.quote_currency),
+                    index_divergence_bps: None,
+                    comparability_warnings: vec![],
+                    fee_breakeven_hours: fee_breakeven_hours(net_spread_bps, funding),
                 };
+                let assessment = assess_opportunity(&opportunity, config.max_index_diverge_bps);
+                if config.clean_only
+                    && (assessment.has_comparability_hazard || opportunity.market_hours_warning)
+                {
+                    continue;
+                }
+                opportunity.index_divergence_bps = assessment.index_divergence_bps;
+                opportunity.comparability_warnings = assessment.warnings;
                 match kind {
                     OpportunityKind::PerpPerp => {
                         stage.funding_opportunities.push(opportunity.clone())
@@ -224,6 +245,7 @@ pub struct L2Verification {
     pub l2_short_vwap: Option<f64>,
     pub l2_exec_spread_bps: Option<f64>,
     pub l2_net_spread_bps: Option<f64>,
+    pub l2_fee_breakeven_hours: Option<f64>,
     pub l2_long_depth_usd: Option<f64>,
     pub l2_short_depth_usd: Option<f64>,
     pub l2_verified: bool,
@@ -267,6 +289,7 @@ pub fn verify_books(
         l2_short_vwap: None,
         l2_exec_spread_bps: None,
         l2_net_spread_bps: None,
+        l2_fee_breakeven_hours: None,
         l2_long_depth_usd: None,
         l2_short_depth_usd: None,
         l2_verified: false,
@@ -322,6 +345,8 @@ pub fn verify_books(
         .l2_exec_spread_bps
         .zip(r.opportunity.round_trip_fee_bps)
         .and_then(|(s, f)| finite(s - f));
+    r.l2_fee_breakeven_hours =
+        fee_breakeven_hours(r.l2_net_spread_bps, r.opportunity.funding_edge_per_hour_bps);
     if !issues.is_empty() {
         r.l2_issue = Some(issues.join("; "));
     }
@@ -363,12 +388,12 @@ pub(super) fn selected_candidates(stage: &GlobalScanStage1, limit: usize) -> Vec
     selected
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::global::report::{GlobalScanReport, VenueHealth};
     use crate::{config::load_config, global::classify_asset};
 
-    fn quote(
+    pub(in crate::global) fn quote(
         id: GlobalVenueId,
         asset: &str,
         bid: f64,
@@ -440,7 +465,7 @@ mod tests {
         }
     }
 
-    fn score(
+    pub(in crate::global) fn score(
         cfg: &Config,
         quotes: Vec<MarketQuote>,
         options: &GlobalScanConfig,

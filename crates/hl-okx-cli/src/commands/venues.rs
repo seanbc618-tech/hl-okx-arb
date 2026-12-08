@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use hl_okx_core::{
     config::load_config,
     global::{
+        risk::DEFAULT_MAX_INDEX_DIVERGE_BPS,
         scan::{run_global_scan, GlobalScanConfig},
         venues::VENUES,
         watch::{run_global_watch, summarize_global_watch_logs},
@@ -22,7 +23,7 @@ pub(crate) struct GlobalScanArgs {
     venue: Vec<String>,
     #[arg(long, default_value = "xyz")]
     hip3_dex: String,
-    #[arg(long, value_parser = ["crypto", "equity", "etf", "commodity", "fx"])]
+    #[arg(long, value_parser = ["crypto", "equity", "pre_ipo", "etf", "commodity", "fx"])]
     asset_class: Vec<String>,
     #[arg(long)]
     asset: Vec<String>,
@@ -30,6 +31,12 @@ pub(crate) struct GlobalScanArgs {
     notional_usd: f64,
     #[arg(long, default_value_t = 10)]
     verify_top: usize,
+    /// Exclude comparability hazards and RWA market-hours warnings.
+    #[arg(long)]
+    clean_only: bool,
+    /// Maximum raw reference-index divergence in bps before flagging a hazard.
+    #[arg(long, default_value_t = DEFAULT_MAX_INDEX_DIVERGE_BPS, allow_negative_numbers = true)]
+    max_index_diverge_bps: f64,
     #[arg(long)]
     reports_dir: Option<PathBuf>,
 }
@@ -125,6 +132,8 @@ fn global_scan_options(args: GlobalScanArgs) -> Result<(GlobalScanConfig, Option
         asset,
         notional_usd,
         verify_top,
+        clean_only,
+        max_index_diverge_bps,
         reports_dir,
     } = args;
     let venues = if venue.is_empty() {
@@ -146,6 +155,8 @@ fn global_scan_options(args: GlobalScanArgs) -> Result<(GlobalScanConfig, Option
         assets: asset,
         notional_usd,
         verify_top,
+        clean_only,
+        max_index_diverge_bps,
         ..GlobalScanConfig::default()
     };
     Ok((options, reports_dir))
@@ -162,6 +173,7 @@ fn parse_asset_class(class: &str) -> Result<AssetClass> {
     match class {
         "crypto" => Ok(AssetClass::Crypto),
         "equity" => Ok(AssetClass::Equity),
+        "pre_ipo" => Ok(AssetClass::PreIpo),
         "etf" => Ok(AssetClass::Etf),
         "commodity" => Ok(AssetClass::Commodity),
         "fx" => Ok(AssetClass::Fx),

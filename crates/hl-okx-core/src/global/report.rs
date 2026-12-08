@@ -34,6 +34,13 @@ impl GlobalScanReport {
     pub fn markdown(&self) -> String {
         let cell = |s: &str| s.replace(['\r', '\n'], " ").replace('|', "&#124;");
         let num = |v: Option<f64>| v.map_or_else(|| "—".into(), |x| format!("{x:.4}"));
+        let warnings = |tags: &[String]| {
+            if tags.is_empty() {
+                "—".into()
+            } else {
+                cell(&tags.join(", "))
+            }
+        };
         let mut md=format!("# Global market scan\n\nDepth check per leg: {} USD. Funding bps/h are rate-normalized. APR is indicative and uncompounded. Cross-currency raw spreads are indicative. USD depth uses stablecoin reference FX midpoints.\n\n## Venue Health\n\n| Venue | OK | Quotes | Error |\n|---|---|---:|---|\n",self.notional_usd);
         for h in &self.venue_health {
             let _ = writeln!(
@@ -45,18 +52,20 @@ impl GlobalScanReport {
                 cell(h.error.as_deref().unwrap_or("—"))
             );
         }
-        md.push_str("\n## L2-Verified Opportunities\n\n| Asset | Long | Short | Long VWAP USD | Short VWAP USD | Net bps | Verified | Issue |\n|---|---|---|---:|---:|---:|---|---|\n");
+        md.push_str("\n## L2-Verified Opportunities\n\n| Asset | Long | Short | Long VWAP USD | Short VWAP USD | Net bps | Breakeven h | Warnings | Verified | Issue |\n|---|---|---|---:|---:|---:|---:|---|---|---|\n");
         for r in &self.l2_verified_opportunities {
             let o = &r.opportunity;
             let _ = writeln!(
                 md,
-                "| {} | {} | {} | {} | {} | {} | {} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 cell(&o.canonical_asset),
                 cell(&o.long_venue),
                 cell(&o.short_venue),
                 num(r.l2_long_vwap),
                 num(r.l2_short_vwap),
                 num(r.l2_net_spread_bps),
+                num(r.l2_fee_breakeven_hours),
+                warnings(&o.comparability_warnings),
                 r.l2_verified,
                 cell(r.l2_issue.as_deref().unwrap_or("—"))
             );
@@ -72,11 +81,11 @@ impl GlobalScanReport {
             ),
             ("Top Raw Spreads", &self.stage1.spread_opportunities),
         ] {
-            let _=writeln!(md,"\n## {title}\n\n| Asset | Long | Short | Raw bps | Net bps | Funding bps/h | Indicative APR % | Hours warning | Quote mismatch |\n|---|---|---|---:|---:|---:|---:|---|---|");
+            let _=writeln!(md,"\n## {title}\n\n| Asset | Long | Short | Raw bps | Net bps | Funding bps/h | Indicative APR % | Hours warning | Quote mismatch | Breakeven h | Warnings |\n|---|---|---|---:|---:|---:|---:|---|---|---:|---|");
             for o in rows.iter().take(20) {
                 let _ = writeln!(
                     md,
-                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                    "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                     cell(&o.canonical_asset),
                     cell(&o.long_venue),
                     cell(&o.short_venue),
@@ -85,7 +94,9 @@ impl GlobalScanReport {
                     num(o.funding_edge_per_hour_bps),
                     num(o.indicative_funding_apr_pct),
                     o.market_hours_warning,
-                    o.quote_currency_mismatch
+                    o.quote_currency_mismatch,
+                    num(o.fee_breakeven_hours),
+                    warnings(&o.comparability_warnings)
                 );
             }
         }
