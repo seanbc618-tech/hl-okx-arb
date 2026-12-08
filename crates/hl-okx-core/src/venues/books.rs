@@ -321,7 +321,6 @@ pub fn score_books(
     let mut locked_rows = Vec::new();
     for coin in coins {
         if is_banned_from_cfg(coin, cfg) {
-            rows.push(skip_row(coin, "", "", "blacklist", None));
             continue;
         }
         for (left_name, right_name) in PAIRS {
@@ -1396,8 +1395,7 @@ mod tests {
     fn banned_name_is_not_scored() {
         let cfg = cfg();
         let scored = score_books(&cfg, &Map::new(), &fx_ok(), 0, &["SKHYNIX".into()]).unwrap();
-        let row = &scored["rows"].as_array().unwrap()[0];
-        assert_eq!(row["skip_reason"], "blacklist");
-        assert_eq!(row["clears_shared_notional"], false);
+        assert_eq!(scored["rows"], json!([]));
+        assert_eq!(scored["locked_hl_okx_rows"], json!([]));
     }
 }

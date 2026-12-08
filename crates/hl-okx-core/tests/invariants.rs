@@ -436,3 +436,362 @@ fn blacklist_and_invalid_inputs_never_open() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn funding_and_patient_carry_invariants_across_random_paths() -> Result<()> {
+    let mut cfg = load_config(None)?;
+    let root = Temp(hl_okx_core::download::report_directory(
+        &std::env::temp_dir(),
+    )?);
+    for strategy in ["funding_carry", "patient_funding_carry"] {
+        cfg.strategy = strategy.into();
+        for n in 0..24 {
+            let seed = SEED + 5000 + n;
+            let mut rng = SplitMix64(seed);
+            let boundary = 8 * HOUR_MS;
+            let mid = rng.range(90., 120.);
+            let sign = if n % 2 == 0 { 1. } else { -1. };
+            let fixed = n % 4 < 2;
+            let earns = n % 6 != 5;
+            let okx_rate = sign
+                * if earns {
+                    rng.range(0.0028, 0.005)
+                } else {
+                    0.0001
+                };
+            let hl_rate = -sign * rng.range(0.0001, 0.0004);
+            let input = root.0.join(format!("{strategy}-{n}.jsonl"));
+            let mut engine = Engine::new(cfg.clone(), None, boundary - 105_000)?;
+            let mut fees = 0.;
+            let mut ending = None;
+            for offset in [-105_000, -100_000, -95_000, -5000, 0, 5000, HOUR_MS] {
+                let ts = boundary + offset;
+                let fx = if fixed { 1. } else { rng.range(0.9985, 1.0015) };
+                let mut m = market(ts, "BTC", mid, mid, fx, 0.005);
+                m.snap.okx_funding_rate = Some(okx_rate);
+                m.snap.hl_funding_hourly = Some(hl_rate);
+                m.snap.okx_funding_time_ms = Some(if offset < 0 {
+                    boundary
+                } else {
+                    boundary + 8 * HOUR_MS
+                });
+                if offset == 0 {
+                    m.settled_okx.insert(ts, okx_rate);
+                    m.previous_okx_time = Some(ts);
+                }
+                if offset == 0 || offset == HOUR_MS {
+                    m.settled_hl.insert(ts, hl_rate);
+                }
+                let markets = Markets::from([("BTC".into(), m)]);
+                if n < 4 {
+                    append_frame(&input, ts, &markets)?;
+                }
+                engine.step(&markets, ts)?;
+                let wallet = &engine.state.portfolio;
+                let unreal = engine.unreal(&markets).unwrap();
+                let equity = engine.equity(&markets).unwrap();
+                assert!(equity.is_finite() && equity > 0., "{strategy} {seed:#x}");
+                near(
+                    equity,
+                    wallet.okx_usdt + wallet.hl_usdc * fx + unreal,
+                    seed,
+                    ts,
+                );
+                if fixed {
+                    near(
+                        equity,
+                        cfg.capital_usd + wallet.spread_pnl + wallet.funding - wallet.fees + unreal,
+                        seed,
+                        ts,
+                    );
+                }
+                assert!(
+                    wallet.fees >= fees
+                        && fees >= 0.
+                        && wallet.positions.len() <= cfg.risk.max_concurrent_symbols as usize,
+                    "{strategy} {seed:#x}"
+                );
+                for (cash, price) in [(wallet.okx_usdt, mid), (wallet.hl_usdc, mid)] {
+                    let gross = wallet
+                        .positions
+                        .values()
+                        .map(|p| p.qty * price)
+                        .sum::<f64>();
+                    assert!(
+                        gross / cash <= cfg.leverage_cap + 1e-9,
+                        "{strategy} {seed:#x}"
+                    );
+                }
+                fees = wallet.fees;
+                ending = Some(equity);
+            }
+            let seen = |kind: &str| engine.events.iter().filter(|e| e["type"] == kind).count();
+            assert_eq!(seen("open") > 0, earns, "{strategy} {seed:#x}");
+            assert_eq!(
+                seen("funding_okx"),
+                usize::from(earns),
+                "{strategy} {seed:#x}"
+            );
+            assert_eq!(
+                seen("funding_hl"),
+                2 * usize::from(earns),
+                "{strategy} {seed:#x}"
+            );
+            if n < 4 {
+                let out = replay::replay(cfg.clone(), &input, &root.0)?;
+                let w = &engine.state.portfolio;
+                for (direct, replayed) in [
+                    (ending.unwrap(), out.end_equity.unwrap()),
+                    (w.fees, out.fees_paid),
+                    (w.funding, out.funding_settled),
+                    (w.spread_pnl + w.funding - w.fees, out.realized_pnl),
+                ] {
+                    assert_eq!(direct.to_bits(), replayed.to_bits(), "{strategy} {seed:#x}");
+                }
+                assert_eq!(seen("close"), out.closed_trades);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn score_books_multi_venue_invariants_across_random_books() -> Result<()> {
+    use hl_okx_core::venues::{books::score_books, registry::get_venue};
+    let cfg = load_config(None)?;
+    let now = 1_700_000_000_000_i64;
+    let mut clears = 0;
+    let mut missing_fx = 0;
+    for n in 0..128 {
+        let seed = SEED + 6000 + n;
+        let mut rng = SplitMix64(seed);
+        let mut books = serde_json::Map::new();
+        for coin in ["BTC", "SKHYNIX", "SKHX"] {
+            for venue in ["okx", "hl", "bitget", "kraken", "gate", "dydx"] {
+                let quote = get_venue(venue)?.quote;
+                let mid = rng.range(99.2, 100.8);
+                let half = rng.range(0.001, 0.02)
+                    * if n % 9 == 0 && venue == "gate" {
+                        -1.
+                    } else {
+                        1.
+                    };
+                let depth = if n % 11 == 0 {
+                    rng.range(0.1, 2.)
+                } else {
+                    rng.range(700., 2000.)
+                };
+                books.insert(format!("{venue}|{coin}"),json!({"venue":venue,"coin":coin,"symbol":format!("{coin}-{venue}"),"quote":quote,
+                    "bids":[[mid-half,depth]],"asks":[[mid+half,depth]],"exchange_ts_ms":now,"size_known":true,"error":null}));
+            }
+        }
+        let fx_top =
+            json!({"bid":0.9998,"ask":0.9999,"bid_size_quote":5000000.,"ask_size_quote":5000000.});
+        let fx = match n % 4 {
+            0 => json!({}),
+            1 => json!({"USDT":fx_top}),
+            _ => json!({"USDT":fx_top,"USDC":fx_top}),
+        };
+        let doc = score_books(
+            &cfg,
+            &books,
+            &fx,
+            now,
+            &["BTC".into(), "SKHYNIX".into(), "SKHX".into()],
+        )?;
+        assert_eq!(doc["orders_submitted"], false, "{seed:#x}");
+        for row in ["rows", "locked_hl_okx_rows"]
+            .into_iter()
+            .flat_map(|key| doc[key].as_array().unwrap())
+        {
+            assert_eq!(row["coin"], "BTC", "{seed:#x}");
+            if row["clears_shared_notional"] == true {
+                clears += 1;
+                assert_eq!(row["status"], "scored", "{seed:#x}");
+                assert_eq!(row["executable_book"], true, "{seed:#x}");
+                assert!(
+                    row["best_fillable_edge_bps"].as_f64().unwrap() + 1e-9
+                        >= row["hurdle_bps"].as_f64().unwrap(),
+                    "{seed:#x}"
+                );
+            }
+            if let Some((a, b)) = row["pair"].as_str().and_then(|pair| pair.split_once('/')) {
+                let (a, b) = (get_venue(a)?.quote, get_venue(b)?.quote);
+                if a != b
+                    && [a, b]
+                        .into_iter()
+                        .any(|quote| quote != "USD" && fx[quote].is_null())
+                {
+                    missing_fx += 1;
+                    assert_ne!(row["clears_shared_notional"], true, "{seed:#x}");
+                }
+            }
+        }
+    }
+    assert!(clears > 0 && missing_fx > 0);
+    Ok(())
+}
+
+#[test]
+fn pack_inspect_replay_round_trip_invariants() -> Result<()> {
+    use hl_okx_core::paper::{inspect_snapshots::inspect_snapshots, pack::pack_snapshots};
+    let cfg = load_config(None)?;
+    let root = Temp(hl_okx_core::download::report_directory(
+        &std::env::temp_dir(),
+    )?);
+    for n in 0..8 {
+        let seed = SEED + 7000 + n;
+        let sample = trajectory(seed, n % 2 == 0);
+        let inputs = [
+            root.0.join(format!("{n}-a.jsonl")),
+            root.0.join(format!("{n}-b.jsonl")),
+        ];
+        let full = root.0.join(format!("{n}-full.jsonl"));
+        let sliced = root.0.join(format!("{n}-sliced.jsonl"));
+        let reference = root.0.join(format!("{n}-reference.jsonl"));
+        let start = sample.frames[1].0;
+        let end = sample.frames[sample.frames.len() - 2].0;
+        for (i, (ts, mut markets)) in sample.frames.into_iter().enumerate() {
+            append_frame(&inputs[usize::from(i >= 6)], ts, &markets)?;
+            if (start..=end).contains(&ts) {
+                markets.retain(|coin, _| coin == "BTC");
+                append_frame(&reference, ts, &markets)?;
+            }
+        }
+        let full_summary = pack_snapshots(&cfg, &inputs, &full, None, None, None)?;
+        let slice_summary = pack_snapshots(
+            &cfg,
+            &inputs,
+            &sliced,
+            Some(start),
+            Some(end),
+            Some(&["BTC".into()]),
+        )?;
+        assert_eq!(full_summary.frames_written, 12, "{seed:#x}");
+        assert_eq!(slice_summary.frames_written, 10, "{seed:#x}");
+        let audit = inspect_snapshots(&cfg, &[full, sliced.clone()])?;
+        assert!(
+            audit.ok && audit.sessions.iter().all(|s| s.valid),
+            "{seed:#x}"
+        );
+        assert_eq!(fs::read(&sliced)?, fs::read(&reference)?, "{seed:#x}");
+        let run = |path: &PathBuf| -> Result<String> {
+            let mut report = serde_json::to_value(replay::replay(cfg.clone(), path, &root.0)?)?;
+            for key in ["input_path", "input_paths", "report_dir"] {
+                report.as_object_mut().unwrap().remove(key);
+            }
+            Ok(serde_json::to_string(&report)?)
+        };
+        assert_eq!(run(&sliced)?, run(&reference)?, "{seed:#x}");
+    }
+    Ok(())
+}
+
+#[test]
+fn cross_sim_slippage_and_cost_invariants() -> Result<()> {
+    use hl_okx_core::venues::{
+        costs::pair_cost,
+        cross_sim::{cfg_for, run_cross_backtest_from_archive},
+        registry::get_venue,
+    };
+    let cfg = load_config(None)?;
+    let root = Temp(hl_okx_core::download::report_directory(
+        &std::env::temp_dir(),
+    )?);
+    let start = 8 * HOUR_MS;
+    let strategy = "cross_venue_basis";
+    for quote in ["usdtusd", "usdcusd"] {
+        let candles: Vec<_> = (0..24)
+            .map(|i| json!({"ts":start+i*HOUR_MS,"close":1.}))
+            .collect();
+        fs::write(
+            root.0.join(format!("fx_{quote}.json")),
+            serde_json::to_vec(
+                &json!({"pair":quote.to_uppercase(),"coverage_status":"COMPLETE","candles":candles}),
+            )?,
+        )?;
+    }
+    let mut traded = 0;
+    for left in ["okx", "hl"] {
+        let cost = pair_cost(get_venue(left)?, get_venue("bitget")?, None, None)?;
+        let hurdle = cost["entry_hurdle_bps"].as_f64().unwrap();
+        for n in 0..16 {
+            let seed = SEED + 8000 + n;
+            let mut rng = SplitMix64(seed);
+            let mid = rng.range(90., 130.);
+            let quiet = n % 2 == 0;
+            let sign = if n % 4 < 2 { 1. } else { -1. };
+            let spike = sign
+                * if quiet {
+                    rng.range(0.1, hurdle - 1.)
+                } else {
+                    rng.range(hurdle + 12., hurdle + 45.)
+                };
+            for venue in [left, "bitget"] {
+                let cadence = if venue == "hl" { 1 } else { 8 };
+                let candles:Vec<_>=(0..24).map(|i|{
+                    let shift=if venue==left && (4..8).contains(&i) {spike}else{0.};
+                    json!({"ts":start+i*HOUR_MS,"close":mid*(1.+shift/10000.),"quote_volume":1000000.})
+                }).collect();
+                let funding: Vec<_> = (0..24)
+                    .step_by(cadence)
+                    .map(|i| json!({"ts":start+i*HOUR_MS,"rate":0.}))
+                    .collect();
+                fs::write(
+                    root.0.join(format!("btc_{venue}.json")),
+                    serde_json::to_vec(
+                        &json!({"venue":venue,"symbol":"BTC","coin":"BTC","window_start_ms":start,"window_end_ms":start+24*HOUR_MS,
+                    "published_interval_hours":cadence,"coverage_status":"COMPLETE","candles":candles,"funding":funding}),
+                    )?,
+                )?;
+            }
+            let run = |slip: f64| -> Result<serde_json::Value> {
+                let mut tuned = cfg_for(&cfg, strategy, "BTC", left, "bitget");
+                tuned
+                    .params_mut(strategy)
+                    .insert("slip_bps_per_leg".into(), json!(slip));
+                run_cross_backtest_from_archive(
+                    &tuned,
+                    strategy,
+                    Some("BTC"),
+                    Some(left),
+                    Some("bitget"),
+                    false,
+                    None,
+                    Some(&root.0),
+                )
+            };
+            let (base, stress) = (run(1.)?, run(2.)?);
+            for report in [&base, &stress] {
+                let perf = &report["performance"];
+                assert!(
+                    perf["end_equity"].as_f64().is_some_and(f64::is_finite),
+                    "{left} {seed:#x}: {report}"
+                );
+                assert!(
+                    perf["max_drawdown_pct"]
+                        .as_f64()
+                        .is_some_and(|dd| dd.is_finite() && dd >= 0.),
+                    "{left} {seed:#x}"
+                );
+                let trades = perf["trades"].as_u64().unwrap();
+                if quiet {
+                    assert_eq!(trades, 0, "{left} {seed:#x}");
+                } else {
+                    traded += trades;
+                }
+            }
+            assert_eq!(
+                base["performance"]["trades"], stress["performance"]["trades"],
+                "{left} {seed:#x}"
+            );
+            assert!(
+                stress["performance"]["pnl"].as_f64().unwrap()
+                    <= base["performance"]["pnl"].as_f64().unwrap() + 1e-9,
+                "{left} {seed:#x}"
+            );
+        }
+    }
+    assert!(traded > 0);
+    Ok(())
+}
