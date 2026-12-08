@@ -13,6 +13,7 @@ pub mod doctor;
 pub mod download;
 pub mod expiry;
 pub mod funding;
+pub mod global;
 pub mod http;
 pub mod intrabar;
 pub mod margin;
