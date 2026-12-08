@@ -32,6 +32,11 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Run six deterministic offline L2 stress scenarios.
+    StressL2 {
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Validate the paper configuration without writing any files.
     ConfigCheck {
         #[arg(long)]
@@ -242,6 +247,7 @@ fn main() -> Result<()> {
     let report_dir = match &cli.cmd {
         Cmd::ListStrategies
         | Cmd::ConfigCheck { .. }
+        | Cmd::StressL2 { .. }
         | Cmd::Paper { .. }
         | Cmd::Scan { watch: true, .. }
         | Cmd::ReplayL2 { .. }
@@ -260,6 +266,23 @@ fn main() -> Result<()> {
     }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
+        Cmd::StressL2 { reports_dir } => {
+            let cfg = load_config(None)?;
+            if let Some(dir) = reports_dir.as_deref() {
+                validate_report_dir_under_with_rust_output(&cfg.repo_root, dir, true)?;
+            }
+            let report =
+                hl_okx_core::paper::stress_l2::run_stress_l2(&cfg, reports_dir.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if !report.ok {
+                bail!(
+                    "L2 stress suite passed {} of {} scenarios",
+                    report.scenarios_passed,
+                    report.scenarios_total
+                );
+            }
+            0
+        }
         Cmd::ConfigCheck { config } => {
             let report = hl_okx_core::config_check::check_config(config.as_deref())?;
             println!("{}", serde_json::to_string_pretty(&report)?);

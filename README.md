@@ -51,6 +51,8 @@ paper/run.sh research-snapshot --detailed
 
 运行 `./paper/run.sh config-check` 可只读校验纸面配置并输出逐项 JSON 结果。使用 `--config /tmp/paper-config.yaml` 可检查配置副本。
 
+运行 `./paper/run.sh stress-l2` 可离线验证纸面引擎的六种极端 L2 场景。默认只输出 JSON，指定 `--reports-dir /tmp/hl-okx-stress` 可生成报告。
+
 ## 2. 锁定配置与策略口径
 
 主配置位于 [paper/config.yaml](paper/config.yaml)。以下口径保持锁定（**不要为了「做出交易」放宽任何门槛或加杠杆**）：

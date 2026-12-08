@@ -6,3 +6,5 @@ pub mod record;
 pub mod replay;
 pub mod report;
 pub mod runtime;
+
+pub mod stress_l2;

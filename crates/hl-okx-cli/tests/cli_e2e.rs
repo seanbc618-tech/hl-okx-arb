@@ -445,3 +445,29 @@ fn config_check_reports_valid_and_tampered_configurations() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("parse config yaml"));
 }
+
+#[test]
+fn stress_l2_stdout_reports_and_protected_paths() {
+    let dir = Temp::new();
+    let output = run(cli()
+        .current_dir(&dir.0)
+        .env("HL_OKX_ROOT", repo())
+        .arg("stress-l2"));
+    success(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["ok"], true);
+    assert!(report["report_dir"].is_null());
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+
+    let output = run(cli().args(["stress-l2", "--reports-dir"]).arg(&dir.0));
+    success(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["scenarios_passed"], 6);
+    let folder = Path::new(report["report_dir"].as_str().unwrap());
+    assert!(folder.join("stress_l2.json").is_file());
+    assert!(folder.join("stress_l2.md").is_file());
+
+    let refused = run(cli().args(["stress-l2", "--reports-dir", "paper/reports"]));
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
+}

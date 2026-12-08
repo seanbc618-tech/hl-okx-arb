@@ -2,7 +2,7 @@
 
 Run from the repository root. All commands support `-h, --help`; use `./paper/run.sh help <command>` to display command help. The wrapper also supports `./paper/run.sh test` and forwards any remaining arguments to `cargo test --workspace --locked`.
 
-Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`, except for `archive-inspect`, which writes only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
+Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`. Both `archive-inspect` and `stress-l2` write only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
 
 ## Paper, replay and reports
 
@@ -10,6 +10,7 @@ Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` 
 |---|---|
 | `list-strategies` | None. Lists registered plugins. |
 | `config-check` | Optional `--config <PATH>` (repo `paper/config.yaml` by default). Prints the itemized validation report as JSON. Exits nonzero on failed checks or a load error. Read-only. |
+| `stress-l2` | Optional `--reports-dir <DIR>`. Drives six deterministic offline scenarios through the paper engine. Prints JSON and exits nonzero if a scenario fails. |
 | `accept` | None. Runs the deterministic paper acceptance scenario and prints JSON. |
 | `paper` | `--duration-seconds <N>` (120), `--interval-seconds <N>` (10), `--strategy <NAME>`, `--run-dir <DIR>`, `--record-books`. By default logs go to `paper/logs` and state to `paper/state`. An explicit run directory holds both. |
 | `replay-l2` | Required `--input <PATH>`. Optional `--strategy <NAME>`, `--compare-strategies`, `--entry-bps-grid <CSV>`, `--reports-dir <DIR>`. Compare conflicts with an explicit strategy and runs `hl_okx_basis`, `funding_carry`, and `patient_funding_carry`. Grid values must be finite and can only tighten the active floors. |
@@ -22,6 +23,7 @@ Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` 
 demo="$(mktemp -d /tmp/hl-okx-cli.XXXXXX)"
 ./paper/run.sh list-strategies
 ./paper/run.sh accept
+./paper/run.sh stress-l2 --reports-dir "$demo/reports"
 ./paper/run.sh config-check
 cp paper/config.yaml "$demo/config.yaml"
 ./paper/run.sh config-check --config "$demo/config.yaml"
