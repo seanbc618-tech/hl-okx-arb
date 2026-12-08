@@ -361,6 +361,10 @@ pub fn run(
         json!({"type":"paper_start","strategy":e.cfg.strategy,"duration_seconds":duration,"interval_seconds":interval.as_secs_f64(),"wall_clock":true,"record_books":record_books}),
         now(),
     )?;
+    let mut polls_completed = 0_u64;
+    let mut poll_empty_count = 0_u64;
+    let mut total_fetch_errors = 0_u64;
+    let mut frames_recorded = 0_u64;
     while Instant::now() < until && !STOP_REQUESTED.load(Ordering::SeqCst) {
         let start = Instant::now();
         event(&events, json!({"type":"poll_start"}), now())?;
@@ -374,15 +378,18 @@ pub fn run(
         )?;
         let fetch = start.elapsed();
         let ms = now();
+        total_fetch_errors += errors.len() as u64;
         for err in &errors {
             event(&events, json!({"type":"snapshot_failed","error":err}), ms)?;
         }
         if markets.is_empty() {
+            poll_empty_count += 1;
             e.clear_confirmation();
             event(&events, json!({"type":"poll_empty","errors":errors}), ms)?;
         } else {
             if record_books {
                 super::record::append_frame(&logs.join("snapshots.jsonl"), ms, &markets)?;
+                frames_recorded += 1;
             }
             e.step(&markets, ms)?;
             persist(&path, &e.state)?;
@@ -393,6 +400,7 @@ pub fn run(
             json!({"type":"poll_end","snapshots":markets.len(),"errors":errors.len(),"fetch_ms":fetch.as_millis(),"elapsed_ms":start.elapsed().as_millis()}),
             now(),
         )?;
+        polls_completed += 1;
         ensure!(
             e.state.residuals.is_empty(),
             "paper stopped with unresolved leg, see state.json"
@@ -417,6 +425,13 @@ pub fn run(
         json!({
             "type":"paper_stop",
             "reason":stop_reason,
+            "polls_completed":polls_completed,
+            "poll_empty_count":poll_empty_count,
+            "total_fetch_errors":total_fetch_errors,
+            "frames_recorded":frames_recorded,
+            "soft_circuit":e.state.risk.soft_circuit,
+            "hard_circuit":e.state.risk.hard_circuit,
+            "unresolved_exposure":!e.state.residuals.is_empty(),
             "open_positions":e.state.portfolio.positions.len(),
             "pending_okx":e.state.pending_okx_len(),
             "pending_hl":e.state.pending_hl_len()

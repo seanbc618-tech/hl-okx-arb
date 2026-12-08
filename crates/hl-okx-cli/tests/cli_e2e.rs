@@ -267,9 +267,47 @@ fn paper_sigterm_graceful_stop_and_lock_cleanup() {
     });
     assert!(exit.unwrap().success());
     assert!(!lock.exists());
-    assert!(fs::read_to_string(events)
+    let stop = paper_stop(&events);
+    assert_eq!(stop["reason"], "signal");
+    assert_eq!(stop["open_positions"], 0);
+    assert_eq!(stop["hard_circuit"], false);
+}
+
+fn paper_stop(events: &Path) -> Value {
+    fs::read_to_string(events)
         .unwrap()
-        .contains("\"type\":\"paper_stop\""));
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|event| event["type"] == "paper_stop")
+        .expect("paper_stop event")
+}
+
+#[test]
+fn paper_duration_expiry_emits_structured_stop_summary() {
+    let temp = Temp::new();
+    let output = run(cli()
+        .args([
+            "paper",
+            "--duration-seconds",
+            "1",
+            "--interval-seconds",
+            "1",
+            "--run-dir",
+        ])
+        .arg(&temp.0));
+    success(&output);
+    assert!(!temp.0.join("paper.lock").exists());
+    let events = temp.0.join("events.jsonl");
+    let stop = paper_stop(&events);
+    assert_eq!(stop["reason"], "duration_elapsed");
+    assert!(stop["polls_completed"].as_u64().unwrap() >= 1);
+    assert_eq!(stop["poll_empty_count"], stop["polls_completed"]);
+    assert!(stop["total_fetch_errors"].as_u64().unwrap() > 0);
+    assert_eq!(stop["frames_recorded"], 0);
+    assert_eq!(stop["open_positions"], 0);
+    assert_eq!(stop["soft_circuit"], false);
+    assert_eq!(stop["hard_circuit"], false);
+    assert_eq!(stop["unresolved_exposure"], false);
 }
 
 #[test]

@@ -142,6 +142,7 @@ pub struct PaperRunReport {
     end_bjt: String,
     elapsed_seconds: f64,
     clean_stop: bool,
+    pub stop_reason: Option<String>,
     lock_file_present: bool,
     state_present: bool,
     poll_starts: usize,
@@ -442,6 +443,7 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
     let mut last = None;
     let mut start = None;
     let mut stop = None;
+    let mut stop_reason = None;
     let mut total_fetch_errors = 0_u64;
     let (mut fetch, mut elapsed, mut poll_ends, mut heartbeat) = (vec![], vec![], vec![], vec![]);
     for (index, line) in
@@ -473,7 +475,10 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
             last = Some(stamp());
             match kind {
                 "paper_start" if start.is_none() => start = Some((stamp(), event)),
-                "paper_stop" => stop = Some(stamp()),
+                "paper_stop" => {
+                    stop = Some(stamp());
+                    stop_reason = event["reason"].as_str().map(str::to_owned);
+                }
                 "heartbeat" => heartbeat.push(ts),
                 "poll_empty" => hourly.bucket.poll_empty += 1,
                 "open" => hourly.bucket.opens += 1,
@@ -587,6 +592,7 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
         end_bjt,
         elapsed_seconds: (i128::from(end_ts_ms) - i128::from(start_ts_ms)) as f64 / 1000.0,
         clean_stop,
+        stop_reason,
         lock_file_present,
         state_present: state.is_some(),
         poll_starts: count("poll_start"),
@@ -621,6 +627,10 @@ impl PaperRunReport {
                 self.strategy.clone().unwrap_or_else(|| "—".into()),
             ),
             ("Clean stop", self.clean_stop.to_string()),
+            (
+                "Stop reason",
+                self.stop_reason.clone().unwrap_or_else(|| "—".into()),
+            ),
             ("Lock file present", self.lock_file_present.to_string()),
             ("Start equity", number(equity.start_equity)),
             ("End equity", number(equity.end_equity)),
@@ -874,6 +884,25 @@ mod tests {
             fs::read_to_string(comparison.report_dir.join("paper_report_compare.md"))?
                 .contains("Fetch p95 ms")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn stop_reason_supports_enriched_and_legacy_events() -> Result<()> {
+        let dir = Temp::new("stop-reason")?;
+        sample(&dir.0)?;
+        let legacy = parse_run(&dir.0)?;
+        assert_eq!(legacy.stop_reason, None);
+        assert!(legacy.markdown().contains("| Stop reason | — |"));
+        let events = dir.0.join("events.jsonl");
+        let log = fs::read_to_string(&events)?.replace(
+            r#""type":"paper_stop","ts_ms":5000"#,
+            r#""type":"paper_stop","ts_ms":5000,"reason":"signal""#,
+        );
+        fs::write(events, log)?;
+        let enriched = parse_run(&dir.0)?;
+        assert_eq!(enriched.stop_reason.as_deref(), Some("signal"));
+        assert!(enriched.markdown().contains("| Stop reason | signal |"));
         Ok(())
     }
 

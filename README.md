@@ -118,7 +118,7 @@ caffeinate -i paper/run.sh paper --duration-seconds 86400 --interval-seconds 10 
 
 - **节拍与停机**：默认每 `10 秒` 启动一轮（抓取与处理计入该周期），落在 `3–15 秒` 确认窗口内。支持 `Ctrl+C`（`SIGINT`）和 `kill -TERM`（`SIGTERM`）优雅停机——自动写入 `paper_stop` 并删除 `paper.lock`；若历史进程异常强杀遗留失效锁文件，启动时会自动检测 PID 存活状态并回收死锁。停机路径默认**不清仓**，退出后以 `state.json` 与 `events.jsonl` 为准。
 - **结构化日志**：
-  - `events.jsonl`：`paper_start`、`poll_start`、`heartbeat`、`poll_end`（含 `fetch_ms`/`elapsed_ms`/`snapshots`/`errors`）、`open`、`close`、`funding_okx`、`funding_hl`、`funding_gap`、`hard_circuit_pending_close`、`stale_lock_recovered`、`paper_stop`。
+  - `events.jsonl`：`paper_start`、`poll_start`、`heartbeat`、`poll_end`（含 `fetch_ms`/`elapsed_ms`/`snapshots`/`errors`）、`open`、`close`、`funding_okx`、`funding_hl`、`funding_gap`、`hard_circuit_pending_close`、`stale_lock_recovered`、`paper_stop`（含停止原因 `reason`、轮询与抓取错误计数、录制帧数及最终持仓和熔断状态）。
   - `equity.csv`：总权益、`fees`、`funding`（已统一按 `usdc_usdt` 折算）、`spread_pnl`、`unrealized`、两所钱包、`usdc_usdt`、持仓数、软/硬熔断标志。空仓权益约 `10,001–10,005` 是 `5,000 USDT + 5,000 USDC × FX`，不是交易盈亏。
   - `signals.csv`：每轮各币种动作、可执行价差、净边际、门槛与拒绝原因。
   - `state.json`：原子落盘的钱包、持仓、风控状态与待核销资金费队列。
