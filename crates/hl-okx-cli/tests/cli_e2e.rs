@@ -773,6 +773,7 @@ fn root_help_lists_documented_core_commands() {
         "replay-l2",
         "paper-report",
         "watch-report",
+        "global-scan",
         "scan",
         "paper",
         "accept",
@@ -1437,4 +1438,33 @@ fn linear_backtest_csv_exports_are_opt_in() {
         "cannot be used with",
     );
     assert!(!refused.exists());
+}
+
+#[test]
+fn global_scan_rejects_invalid_options_before_creating_outputs() {
+    success(&run(cli().args(["global-scan", "--help"])));
+    let temp = Temp::new();
+    let reports = temp.0.join("never-created");
+    for (flag, value, error) in [
+        ("--venue", "unknown", "unknown --venue"),
+        ("--asset-class", "unknown", "invalid value"),
+        ("--notional-usd", "0", "finite and positive"),
+        ("--notional-usd", "NaN", "finite and positive"),
+        ("--notional-usd", "-1", "finite and positive"),
+        ("--asset", "SKHYNIX", "blacklisted"),
+        ("--hip3-dex", "x/y", "invalid --hip3-dex"),
+        ("--verify-top", "-1", "error"),
+    ] {
+        refusal(
+            &run(cli()
+                .args(["global-scan", flag, value, "--reports-dir"])
+                .arg(&reports)),
+            error,
+        );
+        assert!(!reports.exists());
+    }
+    refusal(
+        &run(cli().args(["global-scan", "--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
 }

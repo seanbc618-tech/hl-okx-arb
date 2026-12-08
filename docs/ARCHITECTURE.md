@@ -60,3 +60,8 @@ Values below are from [paper/config.yaml](../paper/config.yaml) and the shared c
 | Trading universe | BTC, ETH and SOL are enabled for paper by default. The secondary list is empty. The case-insensitive blacklist blocks `SKHY`, `SKHX`, `SKHYNIX` and the `SKHYNIX*` prefix family. |
 
 `backtest-compare --venue-archive-dir` discovers coin and venue combinations from the archive directory. It excludes blacklisted coins and the locked HL/OKX pair, then runs each selected cross-venue strategy through the existing archive simulator before creating the comparison report.
+
+
+## Global market scan
+
+`global-scan` concurrently fetches public global venue snapshots and ranks indicative spreads, spot-long cash and carry, and perpetual funding differentials by canonical asset. Funding comparisons normalize the published rates per hour and retain the original settlement periods. The APR is indicative and uncompounded. A second stage caches public depth by market and checks both sides at the requested USD notional. Stablecoin depth uses public reference FX midpoints. Cross-currency first-stage spreads and closed-market RWA quotes carry explicit warnings.

@@ -2,7 +2,7 @@
 
 Run from the repository root. All commands support `-h, --help`; use `./paper/run.sh help <command>` to display command help. The wrapper also supports `./paper/run.sh test` and forwards any remaining arguments to `cargo test --workspace --locked`.
 
-Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`. `doctor`, `snapshots-inspect`, `archive-inspect`, and `stress-l2` write only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
+Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`. `doctor`, `snapshots-inspect`, `archive-inspect`, `stress-l2`, and `global-scan` write only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
 
 ## Paper, replay and reports
 
@@ -19,6 +19,7 @@ Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` 
 | `replay-l2` | Repeatable required `--input <PATH>`. Optional inclusive `--start-ms <i64>` and `--end-ms <i64>` (Unix milliseconds). Optional `--strategy <NAME>`, `--compare-strategies`, `--entry-bps-grid <CSV>`, `--export-csv`, `--reports-dir <DIR>`. CSV export adds frame equity and simulated trade/funding ledgers, with separate files for each batch outcome. Funding amounts use native settlement currency. Compare conflicts with an explicit strategy and runs `hl_okx_basis`, `funding_carry`, and `patient_funding_carry`. Grid values must be finite and can only tighten the active floors. |
 | `paper-report` | Required `--run-dir <DIR>`. Repeatable `--compare-dir <DIR>` enables multi-run comparison. Optional `--reports-dir <DIR>`. The single-run report includes the stop reason when the event records one. The JSON `anomalies` block and Markdown `## Anomalies` section highlight slow polls, the longest gap, the deepest drawdown episode, and error-heavy hours. |
 | `scan` | `--watch`, `--duration-seconds <N>` (300), `--interval-seconds <N>` (15), `--reports-dir <DIR>`. Duration and interval apply to watch mode. Without watch it takes a single public scan. |
+| `global-scan` | Repeat `--venue <NAME>` or omit it to scan `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster` and `ostium`. Use `--hip3-dex <DEX>` (xyz), repeatable `--asset-class <CLASS>` (crypto, equity, etf, commodity, fx) or `--asset <SYMBOL>`, `--notional-usd <USD>` (1000), and `--verify-top <N>` (10, set 0 for indicative rankings only). Optional `--reports-dir <DIR>` saves JSON and Markdown. |
 | `watch-report` | Required repeatable `--input <PATH>`. Optional `--reports-dir <DIR>`. Each file is a separate session. The report shows each session’s Beijing-time window, sample health, longest gap, clearing observations, and best pair. |
 | `archive-inspect` | Required `--path <PATH>` for one JSON archive or a directory. Optional `--strict` exits nonzero on an incomplete audit. Optional `--reports-dir <DIR>` enables JSON and Markdown artifacts on successful inspection. |
 
@@ -93,3 +94,8 @@ Use a directory populated by `download-venue` and, for cross-quote pairs, `downl
 ```
 
 Pass replay sessions in chronological order without overlap. Every frame is validated, including frames outside the inclusive window. Each session starts with a fresh entry confirmation while portfolio and risk state carry over. The same input and window options apply to comparison and grid runs.
+
+
+```bash
+./paper/run.sh global-scan --asset NVDA --asset BTC --notional-usd 1000 --verify-top 5
+```

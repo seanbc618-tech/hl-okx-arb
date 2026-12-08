@@ -1,6 +1,7 @@
 //! Read-only public market data for global crypto and RWA venues.
 
 pub mod adapters;
+pub mod scan;
 
 use crate::{
     universe::{is_banned, is_banned_from_cfg},

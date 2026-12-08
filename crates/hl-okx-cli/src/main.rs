@@ -8,6 +8,10 @@ use anyhow::{bail, ensure, Context, Result};
 use clap::{Parser, Subcommand};
 use hl_okx_core::config::load_config;
 use hl_okx_core::expiry::run_expiry_backtest;
+use hl_okx_core::global::{
+    scan::{run_global_scan, GlobalScanConfig, VENUES},
+    AssetClass,
+};
 use hl_okx_core::intrabar;
 use hl_okx_core::sim::{run_backtest, run_backtest_with_csv};
 use hl_okx_core::strategy::{list_strategies, resolve_strategy_name};
@@ -30,6 +34,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Rank public global spreads and verify top candidates with L2 depth.
+    GlobalScan {
+        /// Select ondo_perp, ondo_spot, hl_hip3, lighter, paradex, aster or ostium (default all).
+        #[arg(long)]
+        venue: Vec<String>,
+        #[arg(long, default_value = "xyz")]
+        hip3_dex: String,
+        #[arg(long, value_parser = ["crypto", "equity", "etf", "commodity", "fx"])]
+        asset_class: Vec<String>,
+        #[arg(long)]
+        asset: Vec<String>,
+        #[arg(long, default_value_t = 1000.0, allow_negative_numbers = true)]
+        notional_usd: f64,
+        #[arg(long, default_value_t = 10)]
+        verify_top: usize,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
     /// Run all five offline preflight checks.
@@ -310,6 +332,7 @@ fn main() -> Result<()> {
     };
     let report_dir = match &cli.cmd {
         Cmd::ListStrategies
+        | Cmd::GlobalScan { .. }
         | Cmd::Doctor { .. }
         | Cmd::ConfigCheck { .. }
         | Cmd::StressL2 { .. }
@@ -332,6 +355,53 @@ fn main() -> Result<()> {
         _ => Some(output(destination)?),
     };
     let code = match cli.cmd {
+        Cmd::GlobalScan {
+            venue,
+            hip3_dex,
+            asset_class,
+            asset,
+            notional_usd,
+            verify_top,
+            reports_dir,
+        } => {
+            let venues = if venue.is_empty() {
+                VENUES.to_vec()
+            } else {
+                venue
+                    .iter()
+                    .map(|name| {
+                        VENUES
+                            .into_iter()
+                            .find(|id| id.as_str() == name)
+                            .with_context(|| format!("unknown --venue {name:?}"))
+                    })
+                    .collect::<Result<Vec<_>>>()?
+            };
+            let asset_classes = asset_class
+                .iter()
+                .map(|class| match class.as_str() {
+                    "crypto" => Ok(AssetClass::Crypto),
+                    "equity" => Ok(AssetClass::Equity),
+                    "etf" => Ok(AssetClass::Etf),
+                    "commodity" => Ok(AssetClass::Commodity),
+                    "fx" => Ok(AssetClass::Fx),
+                    _ => bail!("unknown --asset-class {class:?}"),
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let cfg = load_config(None)?;
+            let options = GlobalScanConfig {
+                venues,
+                hip3_dex,
+                asset_classes,
+                assets: asset,
+                notional_usd,
+                verify_top,
+                ..GlobalScanConfig::default()
+            };
+            let report = run_global_scan(&cfg, &options, reports_dir.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            0
+        }
         Cmd::ListStrategies => cmd_list(),
         Cmd::Doctor { reports_dir } => {
             if let Some(dir) = reports_dir.as_deref() {
