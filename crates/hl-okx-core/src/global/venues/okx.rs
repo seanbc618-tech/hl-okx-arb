@@ -1,0 +1,128 @@
+//! OKX linear USDT swap quotes and contract-size-aware depth.
+use super::{util::*, GlobalVenueAdapter, TIMEOUT};
+use crate::{global::{canonical_asset_from_cfg, GlobalVenueId, InstrumentKind, MarketQuote, VenueSnapshot},
+    http::PublicClient, types::Book, Config};
+use anyhow::{ensure, Context, Result};
+use serde_json::Value;
+use std::{collections::BTreeMap, sync::Mutex};
+
+const ROOT: &str = "https://www.okx.com/api/v5";
+type ContractSizes = BTreeMap<String, f64>;
+
+#[derive(Default)]
+pub struct OkxPerpAdapter {
+    // A fresh standalone depth adapter can load this once too.
+    instruments: Mutex<Option<ContractSizes>>,
+}
+
+fn base(symbol: &str) -> Option<&str> {
+    symbol.strip_suffix("-USDT-SWAP").filter(|base| !base.is_empty() && base.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+fn contract_sizes(response: &Value) -> ContractSizes {
+    rows(&response["data"]).iter().filter_map(|row| {
+        let symbol = row["instId"].as_str()?;
+        let base = base(symbol)?;
+        if row["state"].as_str().is_some_and(|state| state != "live")
+            || row["ctType"].as_str().is_some_and(|kind| kind != "linear")
+            || row["ctValCcy"].as_str().is_some_and(|currency| currency != base) {
+            return None;
+        }
+        Some((symbol.to_owned(), positive(&row["ctVal"])?))
+    }).collect()
+}
+
+fn parse_quotes(cfg: &Config, response: &Value, sizes: &ContractSizes) -> VenueSnapshot {
+    let id = GlobalVenueId::OkxPerp;
+    let venue = id.as_str();
+    snapshot(venue, rows(&response["data"]).iter().filter_map(|row| {
+        let symbol = row["instId"].as_str()?;
+        base(symbol)?;
+        // Do not advertise depth support without confirmed base-unit sizing.
+        sizes.get(symbol)?;
+        canonical_asset_from_cfg(symbol, venue, cfg)?;
+        let mut q = quote(cfg,id,venue,symbol,"USDT",InstrumentKind::Perpetual,
+            positive(&row["bidPx"])?,positive(&row["askPx"])?)?;
+        q.ts_ms = row["ts"].as_str().and_then(|ts| ts.parse().ok());
+        q.taker_bps = Some(5.0);
+        q.maker_bps = Some(2.0);
+        // volCcy24h is base volume on derivatives. Leave USD turnover unknown.
+        Some(q)
+    }))
+}
+
+fn parse_book(response: &Value, ct_val: f64) -> Result<Book> {
+    ensure!(response["code"] == "0", "OKX depth request failed");
+    ensure!(ct_val.is_finite() && ct_val > 0.0, "invalid OKX contract size");
+    let row = item(&response["data"], 0);
+    let ts = row["ts"].as_str().and_then(|ts| ts.parse().ok());
+    let mut book = normalize_book(&row["bids"],&row["asks"],"px","sz",ts)?;
+    for level in book.bids.iter_mut().chain(&mut book.asks) {
+        level.sz_base *= ct_val;
+        ensure!(level.sz_base.is_finite() && level.sz_base > 0.0, "invalid converted OKX book size");
+    }
+    Ok(book)
+}
+
+impl OkxPerpAdapter {
+    fn with_instruments<T>(&self, client: &PublicClient, read: impl FnOnce(&ContractSizes) -> T) -> Result<T> {
+        let mut slot = self.instruments.lock().map_err(|_| anyhow::anyhow!("OKX instruments cache poisoned"))?;
+        if slot.is_none() {
+            let response = client.get_json(&format!("{ROOT}/public/instruments?instType=SWAP"),TIMEOUT)?;
+            ensure!(response["code"] == "0", "OKX instrument discovery failed");
+            let sizes = contract_sizes(&response);
+            ensure!(!sizes.is_empty(), "OKX provided no valid contract sizes");
+            *slot = Some(sizes);
+        }
+        Ok(read(slot.as_ref().context("missing OKX instruments")?))
+    }
+}
+
+impl GlobalVenueAdapter for OkxPerpAdapter {
+    fn id(&self) -> GlobalVenueId { GlobalVenueId::OkxPerp }
+
+    fn fetch_snapshot(&self, cfg: &Config, client: &PublicClient) -> Result<VenueSnapshot> {
+        let response = client.get_json(&format!("{ROOT}/market/tickers?instType=SWAP"), TIMEOUT)?;
+        ensure!(response["code"] == "0", "OKX ticker discovery failed");
+        self.with_instruments(client, |sizes| parse_quotes(cfg,&response,sizes))
+    }
+
+    fn fetch_l2_book(&self, client: &PublicClient, quote: &MarketQuote, depth: usize) -> Result<Book> {
+        let symbol = &quote.raw_symbol;
+        super::fetch_depth(self,quote,depth,base(symbol).is_some(),|| {
+            let ct_val = self.with_instruments(client, |sizes| sizes.get(symbol).copied())?
+                .with_context(|| format!("missing base contract size for {symbol}"))?;
+            let limit = depth.min(400);
+            let response = client.get_json(&format!("{ROOT}/market/books?instId={symbol}&sz={limit}"), TIMEOUT)?;
+            parse_book(&response,ct_val)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn linear_quotes_require_instruments_and_convert_contract_depth() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let instrument = |symbol, ct| json!({"instId":symbol,"ctVal":ct,"state":"live","ctType":"linear"});
+        let info = json!({"data":[instrument("BTC-USDT-SWAP","0.01"),instrument("ETH-USDT-SWAP","0.1"),
+            instrument("BTC-USD-SWAP","100"),instrument("SOL-USDT-SWAP","0"),
+            instrument("SKHYNIXA-USDT-SWAP","1"),instrument("SKHX-USDT-SWAP","1"),instrument("SKHY-USDT-SWAP","1")]});
+        let ticker = |symbol, ask| json!({"instId":symbol,"bidPx":"100","askPx":ask,"ts":"123"});
+        let out = parse_quotes(&cfg,&json!({"data":[ticker("BTC-USDT-SWAP","101"),ticker("ETH-USDT-SWAP","99"),
+            ticker("BTC-USD-SWAP","101"),ticker("SOL-USDT-SWAP","101"),ticker("SKHYNIXA-USDT-SWAP","101"),
+            ticker("SKHX-USDT-SWAP","101"),ticker("SKHY-USDT-SWAP","101")]}),&contract_sizes(&info));
+        assert_eq!(out.quotes.len(),1);
+        let q = &out.quotes[0];
+        assert_eq!((&*q.canonical_asset,&*q.quote_currency),("BTC","USDT"));
+        assert_eq!((q.taker_bps,q.maker_bps),(Some(5.),Some(2.)));
+        assert_eq!((q.funding_rate_period,q.funding_interval_hours),(None,None));
+        let book = parse_book(&json!({"code":"0","data":[{"bids":[["100","150","0","1"]],
+            "asks":[["101","25","0","2"]],"ts":"123"}]}),0.01)?;
+        assert_eq!((book.bids[0].sz_base,book.asks[0].sz_base,book.ts_ms),(1.5,0.25,Some(123)));
+        Ok(())
+    }
+}

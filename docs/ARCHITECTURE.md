@@ -86,5 +86,8 @@ flowchart LR
 
 Each exchange family implements the public adapter trait and registers its constructor in `global/venues/mod.rs`. Scoring consumes snapshots and depth as data. Markdown rendering consumes scored results, and the report writer publishes both files together by renaming their staged directory. Lighter's public funding endpoint supplies 8-hour-normalized decimal rates, so hourly comparisons divide those values by eight.
 
+The default registry covers eleven venues. `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, and `bitget_perp` feed the same scanner and watch pipeline. OKX converts contract counts using confirmed instrument `ctVal` and leaves funding empty. Hyperliquid main publishes hourly rates. Bybit and Bitget use published settlement periods when available.
+
+
 
 `global/watch.rs` runs the public scan on a timed schedule and records each poll as compact JSONL. The same accumulator reads those samples offline through `global-watch-report`. Persistence requires consecutive verified positive net observations within one session. Failed polls, missing candidates, and session boundaries break streaks. Offline validation completes before report allocation.

@@ -6,7 +6,8 @@ use anyhow::{bail, Context, Result};
 use hl_okx_core::{
     config::load_config,
     global::{
-        scan::{run_global_scan, GlobalScanConfig, VENUES},
+        scan::{run_global_scan, GlobalScanConfig},
+        venues::VENUES,
         watch::{run_global_watch, summarize_global_watch_logs},
         AssetClass, GlobalVenueId,
     },
@@ -16,7 +17,7 @@ use std::path::PathBuf;
 
 #[derive(clap::Args)]
 pub(crate) struct GlobalScanArgs {
-    /// Select ondo_perp, ondo_spot, hl_hip3, lighter, paradex, aster or ostium (default all).
+    /// Select a registered global venue (default all).
     #[arg(long)]
     venue: Vec<String>,
     #[arg(long, default_value = "xyz")]

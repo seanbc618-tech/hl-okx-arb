@@ -124,7 +124,14 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         base = left;
     } else if matches!(
         venue.as_str(),
-        "aster" | "paradex" | "ondo_perp" | "ondo_spot" | "okx" | "ostium"
+        "aster"
+            | "paradex"
+            | "ondo_perp"
+            | "ondo_spot"
+            | "okx"
+            | "ostium"
+            | "bybit_perp"
+            | "bitget_perp"
     ) && !(venue == "ostium" && classify_asset(base) == AssetClass::Fx)
     {
         base = ["USDT", "USDC", "USD"]

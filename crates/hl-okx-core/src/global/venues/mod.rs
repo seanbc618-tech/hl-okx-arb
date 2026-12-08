@@ -57,6 +57,10 @@ macro_rules! venue_registry {
             paradex => [Paradex("paradex", _dex) => paradex::ParadexAdapter],
             aster => [Aster("aster", _dex) => aster::AsterAdapter],
             ostium => [Ostium("ostium", _dex) => ostium::OstiumAdapter],
+            hl => [HlPerp("hl_perp", _dex) => hl::HlPerpAdapter],
+            okx => [OkxPerp("okx_perp", _dex) => okx::OkxPerpAdapter::default()],
+            bybit => [BybitPerp("bybit_perp", _dex) => bybit::BybitPerpAdapter],
+            bitget => [BitgetPerp("bitget_perp", _dex) => bitget::BitgetPerpAdapter],
         }
     };
 }
