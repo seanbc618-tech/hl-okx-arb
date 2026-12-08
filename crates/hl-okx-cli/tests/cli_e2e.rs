@@ -804,3 +804,129 @@ fn replay_export_csv_is_opt_in_and_batch_paths_are_distinct() {
     );
     assert!(!invalid.exists());
 }
+
+#[test]
+fn snapshots_pack_merges_filters_and_replays() {
+    use serde_json::json;
+    let tmp = Temp::new();
+    let frame = |ts: i64, coins: &[&str]| {
+        let book = json!({"bids":[{"px":99.99,"sz_base":1000.}],"asks":[{"px":100.01,"sz_base":1000.}],"ts_ms":ts,"request_sent_ms":ts});
+        let markets=coins.iter().map(|&coin|(coin.into(),json!({
+            "snap":{"coin":coin,"ts_ms":ts,"okx_bid":99.99,"okx_ask":100.01,"okx_mid":100.,"hl_bid":99.99,"hl_ask":100.01,"hl_mid":100.,
+                "okx_book":book,"hl_book":book,"usdc_usdt_mid":1.},
+            "okx_tiers":[],"hl_tiers":[],"settled_okx":{},"settled_hl":{}
+        }))).collect::<serde_json::Map<String,Value>>();
+        format!(
+            "{}\n",
+            json!({"schema_version":1,"ts_ms":ts,"markets":markets})
+        )
+    };
+    let a = tmp.write(
+        "a.jsonl",
+        &(frame(55_000, &["ETH"]) + &frame(60_000, &["BTC", "ETH"])),
+    );
+    let b = tmp.write(
+        "b.jsonl",
+        &(frame(65_000, &["ETH"]) + &frame(70_000, &["BTC", "ETH"]) + &frame(75_000, &["BTC"])),
+    );
+    let dest = tmp.0.join("packed/out.jsonl");
+    let output = run(cli()
+        .args(["snapshots-pack", "--input"])
+        .arg(&a)
+        .arg("--input")
+        .arg(&b)
+        .args([
+            "--start-ms",
+            "60000",
+            "--end-ms",
+            "70000",
+            "--coins",
+            " btc ",
+            "--output",
+        ])
+        .arg(&dest));
+    success(&output);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["frames_read"], 5);
+    assert_eq!(doc["frames_written"], 2);
+    assert_eq!(doc["frames_filtered_out"], 3);
+    assert_eq!(doc["coins_present"], json!(["BTC"]));
+    assert_eq!(doc["bytes_written"], fs::metadata(&dest).unwrap().len());
+    success(&run(cli()
+        .args(["snapshots-inspect", "--strict", "--input"])
+        .arg(&dest)));
+    let expected = tmp.write(
+        "expected.jsonl",
+        &(frame(60_000, &["BTC"]) + &frame(70_000, &["BTC"])),
+    );
+    let replay = |input: &Path| {
+        let output = run(cli()
+            .args(["replay-l2", "--input"])
+            .arg(input)
+            .arg("--reports-dir")
+            .arg(tmp.0.join("reports")));
+        success(&output);
+        let mut value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        for field in ["input_path", "input_paths", "report_dir"] {
+            value.as_object_mut().unwrap().remove(field);
+        }
+        value
+    };
+    assert_eq!(replay(&dest), replay(&expected));
+    assert_eq!(dest.parent().unwrap().read_dir().unwrap().count(), 1);
+}
+
+#[test]
+fn snapshots_pack_refuses_invalid_inputs_without_artifacts() {
+    let tmp = Temp::new();
+    let a = tmp.recording();
+    let corrupt = tmp.write("corrupt.jsonl", "{");
+    let existing = tmp.write("existing.jsonl", "original");
+    let command = || {
+        let mut cmd = cli();
+        cmd.args(["snapshots-pack", "--input"]).arg(&a);
+        cmd
+    };
+    refusal(
+        &run(command().arg("--output").arg(&existing)),
+        "output already exists",
+    );
+    assert_eq!(fs::read_to_string(existing).unwrap(), "original");
+    refusal(
+        &run(command().args(["--output", "backtest/data/out.jsonl"])),
+        "historical artifacts",
+    );
+    let out_dir = tmp.0.join("never-created");
+    for (flags, error) in [
+        (&["--coins", "SKHYNIX"][..], "blacklisted"),
+        (
+            &["--start-ms", "2", "--end-ms", "1"][..],
+            "start-ms cannot exceed end-ms",
+        ),
+        (&["--start-ms", "2000"][..], "0 frames after filtering"),
+    ] {
+        refusal(
+            &run(command()
+                .args(flags)
+                .arg("--output")
+                .arg(out_dir.join("out.jsonl"))),
+            error,
+        );
+        assert!(!out_dir.exists());
+    }
+    for (second, error) in [
+        (&a, "non-increasing timestamp"),
+        (&corrupt, "market frame line 1"),
+    ] {
+        refusal(
+            &run(command()
+                .arg("--input")
+                .arg(second)
+                .arg("--output")
+                .arg(out_dir.join("out.jsonl"))),
+            error,
+        );
+        assert!(!out_dir.exists());
+    }
+    assert_eq!(tmp.0.read_dir().unwrap().count(), 3);
+}

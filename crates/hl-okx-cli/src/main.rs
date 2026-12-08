@@ -47,6 +47,19 @@ enum Cmd {
         #[arg(long)]
         config: Option<PathBuf>,
     },
+    /// Validate and atomically pack recorded L2 sessions into a new JSONL file.
+    SnapshotsPack {
+        #[arg(long, required = true)]
+        input: Vec<PathBuf>,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, allow_negative_numbers = true)]
+        start_ms: Option<i64>,
+        #[arg(long, allow_negative_numbers = true)]
+        end_ms: Option<i64>,
+        #[arg(long, value_delimiter = ',')]
+        coins: Option<Vec<String>>,
+    },
     /// Inspect recorded L2 snapshot sessions offline.
     SnapshotsInspect {
         #[arg(long, required = true)]
@@ -277,6 +290,7 @@ fn main() -> Result<()> {
         | Cmd::WatchReport { .. }
         | Cmd::ArchiveInspect { .. }
         | Cmd::SnapshotsInspect { .. }
+        | Cmd::SnapshotsPack { .. }
         | Cmd::Download { .. }
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
@@ -327,6 +341,30 @@ fn main() -> Result<()> {
                     .collect::<Vec<_>>();
                 bail!("configuration failed checks: {}", failed.join(", "));
             }
+            0
+        }
+        Cmd::SnapshotsPack {
+            input,
+            output,
+            start_ms,
+            end_ms,
+            coins,
+        } => {
+            let parent = output
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."));
+            validate_report_dir(parent)?;
+            let cfg = load_config(None)?;
+            let summary = hl_okx_core::paper::pack::pack_snapshots(
+                &cfg,
+                &input,
+                &output,
+                start_ms,
+                end_ms,
+                coins.as_deref(),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&summary)?);
             0
         }
         Cmd::SnapshotsInspect {
@@ -747,53 +785,7 @@ fn validate_report_dir_under_with_rust_output(
     dir: &std::path::Path,
     allow_rust: bool,
 ) -> Result<()> {
-    use std::path::Component;
-
-    let root = std::fs::canonicalize(repo_root)?;
-    let mut ancestor = if dir.is_absolute() {
-        dir.to_owned()
-    } else {
-        std::env::current_dir()?.join(dir)
-    };
-    let mut tail: Vec<Option<std::ffi::OsString>> = Vec::new();
-    while !ancestor.exists() {
-        if ancestor.symlink_metadata().is_ok() {
-            bail!("invalid report directory {}", dir.display());
-        }
-        match ancestor.components().next_back() {
-            Some(Component::Normal(seg)) => tail.push(Some(seg.to_os_string())),
-            Some(Component::ParentDir) => tail.push(None),
-            Some(Component::CurDir) => {}
-            _ => bail!("invalid report directory {}", dir.display()),
-        }
-        if !ancestor.pop() {
-            bail!("invalid report directory {}", dir.display());
-        }
-    }
-    // Resolve existing symlinks before replaying uncreated path segments.
-    let mut resolved = std::fs::canonicalize(ancestor)?;
-    for segment in tail.into_iter().rev() {
-        match segment {
-            Some(seg) => resolved.push(seg),
-            None => {
-                if !resolved.pop() {
-                    bail!("invalid report directory {}", dir.display());
-                }
-            }
-        }
-    }
-    if allow_rust && resolved == root.join("paper/reports/rust") {
-        return Ok(());
-    }
-    for protected in ["paper/reports", "backtest/data", "research"] {
-        if resolved.starts_with(root.join(protected)) {
-            bail!(
-                "use a separate report directory; {} contains historical artifacts",
-                dir.display()
-            );
-        }
-    }
-    Ok(())
+    hl_okx_core::venues::paths::resolve_output_dir(repo_root, dir, allow_rust).map(|_| ())
 }
 
 #[cfg(test)]

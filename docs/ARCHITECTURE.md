@@ -33,7 +33,7 @@ The [CLI reference](CLI_REFERENCE.md) lists every subcommand and its options. `.
 | `help`, `list-strategies` | CLI usage and strategy discovery. |
 | `paper`, `replay-l2` | Public market capture with simulated execution, and offline replay through the same engine. |
 | `doctor`, `config-check`, `accept`, `stress-l2` | Offline configuration checks, deterministic engine acceptance and L2 stress. |
-| `snapshots-inspect`, `archive-inspect` | Read-only integrity and coverage checks for recorded L2 streams and historical archives. |
+| `snapshots-pack`, `snapshots-inspect`, `archive-inspect` | L2 recording curation and read-only integrity and coverage checks for recorded streams and historical archives. Packing validates the full stream before atomically publishing a new file. |
 | `paper-report`, `watch-report` | Offline log summaries. The former reports stop reasons and the latter aggregates persistence by session. |
 | `scan`, `edge-search`, `rtt`, `research-snapshot` | Public market observation, edge diagnostics, endpoint timing and evidence capture. |
 | `download`, `download-venue`, `download-fx` | Public history and conversion series written to explicit archive destinations. |
