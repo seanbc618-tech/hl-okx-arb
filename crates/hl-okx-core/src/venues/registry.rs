@@ -27,8 +27,8 @@ pub fn skipped_venues() -> Vec<(&'static str, &'static str)> {
 }
 
 pub fn is_locked_hl_okx(left: &str, right: &str) -> bool {
-    let a = left.to_lowercase();
-    let b = right.to_lowercase();
+    let a = left.trim().to_lowercase();
+    let b = right.trim().to_lowercase();
     (a == "hl" && b == "okx") || (a == "okx" && b == "hl")
 }
 
@@ -37,4 +37,41 @@ pub fn require_not_locked(left: &str, right: &str) -> Result<()> {
         bail!("HL+OKX stays on the locked plugins; this host will not reprice that pair");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn venue_lookup_normalizes_case_and_reports_unknown_names() {
+        assert_eq!(get_venue("  BiTgEt ").unwrap().name, "bitget");
+        assert_eq!(
+            list_venues()
+                .into_iter()
+                .map(|v| v.name)
+                .collect::<Vec<_>>(),
+            ["bitget", "bybit", "dydx", "gate", "hl", "kraken", "okx"]
+        );
+        assert_eq!(skipped_venues(), vec![("binance", SKIPPED_BINANCE_REASON)]);
+        for name in ["binance", "", "unlisted"] {
+            assert!(get_venue(name)
+                .unwrap_err()
+                .to_string()
+                .contains("unknown venue"));
+        }
+    }
+
+    #[test]
+    fn locked_pair_is_symmetric_and_exclusive() {
+        for a in list_venues() {
+            for b in list_venues() {
+                let locked = matches!((a.name, b.name), ("hl", "okx") | ("okx", "hl"));
+                assert_eq!(is_locked_hl_okx(a.name, b.name), locked);
+                assert_eq!(require_not_locked(a.name, b.name).is_err(), locked);
+            }
+        }
+        assert!(is_locked_hl_okx(" HL ", " OKX "));
+        assert!(!is_locked_hl_okx("hyperliquid", "okx"));
+    }
 }

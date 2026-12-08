@@ -134,3 +134,48 @@ pub fn same_underlying_ok(
     let base = expected_base.to_uppercase();
     hl_coin.to_uppercase() == base && okx_inst_id.to_uppercase() == format!("{base}-USDT-SWAP")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::load_config;
+
+    #[test]
+    fn configured_blacklist_preserves_exact_and_prefix_boundaries() {
+        let cfg = load_config(None).unwrap();
+        assert_eq!(cfg.blacklist.exact_tokens, ["SKHY", "SKHX", "SKHYNIX"]);
+        assert_eq!(cfg.blacklist.prefixes, ["SKHYNIX"]);
+        for banned in [
+            "SKHY",
+            "SKHX",
+            "SKHYNIX",
+            "SKHYNIX-USDT-SWAP",
+            "skhynix_perp",
+            " xyz:SkHx ",
+            "SKHYUSDTPERP",
+            "SkHyNiX2",
+        ] {
+            assert!(is_banned_from_cfg(banned, &cfg), "{banned}");
+        }
+        for allowed in [
+            "SOL", "BTC", "HYPE", "SUI", "SKY", "XSKHY", "SKHX2", "XSKHYNIX", "",
+        ] {
+            assert!(!is_banned_from_cfg(allowed, &cfg), "{allowed}");
+        }
+    }
+
+    #[test]
+    fn underlying_match_requires_identical_base_including_multiplier() {
+        let cfg = load_config(None).unwrap();
+        for (okx, hl, base, expected) in [
+            ("BTC-USDT-SWAP", "BTC", "btc", true),
+            ("1000pepe-usdt-swap", "1000PEPE", "1000PEPE", true),
+            ("1000PEPE-USDT-SWAP", "PEPE", "PEPE", false),
+            ("BTC-USDT-SWAP", "ETH", "BTC", false),
+            ("BTC-USDC-SWAP", "BTC", "BTC", false),
+            ("SKHYNIX-USDT-SWAP", "SKHYNIX", "SKHYNIX", false),
+        ] {
+            assert_eq!(same_underlying_ok(okx, hl, base, &cfg), expected);
+        }
+    }
+}

@@ -108,3 +108,62 @@ pub const BYBIT: VenueSpec = VenueSpec {
 };
 
 pub const SKIPPED_BINANCE_REASON: &str = "USD-M klines and the 2026-10 funding dump are on data.binance.vision, but fapi.binance.com returned HTTP 451 and https://www.binance.com/en/fee/futureFee was an AWS WAF challenge, so the taker schedule was not read. Binance was not backtested.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        config::{load_config, symbol_spec, venue_symbol},
+        universe::same_underlying_ok,
+        venues::registry::get_venue,
+    };
+
+    #[test]
+    fn registered_fee_facts_keep_native_quote_and_units() {
+        for (name, quote, taker, interval) in [
+            ("okx", "USDT", 5., None),
+            ("hl", "USDC", 4.5, Some(1.)),
+            ("bitget", "USDT", 6., Some(8.)),
+            ("gate", "USDT", 7.5, Some(8.)),
+            ("kraken", "USD", 5., Some(1.)),
+            ("dydx", "USD", 5., Some(1.)),
+            ("bybit", "USDT", 5.5, None),
+        ] {
+            let venue = get_venue(name).unwrap();
+            assert_eq!(
+                (venue.quote, venue.taker_bps, venue.published_interval_hours),
+                (quote, taker, interval)
+            );
+            assert_eq!(venue.fee_as_of, FEE_AS_OF);
+            assert!(!venue.fee_source.is_empty());
+        }
+        assert_eq!(GATE.maker_bps, Some(-1.));
+    }
+
+    #[test]
+    fn configured_contract_sizes_match_venue_precision() {
+        let cfg = load_config(None).unwrap();
+        for (coin, multiplier, precision, base) in [
+            ("BTC", 0.01, 5, 0.0001),
+            ("ETH", 0.1, 4, 0.001),
+            ("SOL", 1., 2, 0.01),
+        ] {
+            let spec = symbol_spec(&cfg, coin).unwrap();
+            assert_eq!(
+                (spec.okx_ct_val, spec.hl_sz_decimals, spec.min_base),
+                (multiplier, precision, base)
+            );
+            assert!((spec.okx_min_sz_contracts * multiplier - base).abs() < 1e-12);
+            assert!((base * 10_f64.powi(precision as i32)).fract().abs() < 1e-12);
+            assert!(same_underlying_ok(
+                &venue_symbol(&cfg, coin, "okx").unwrap(),
+                &venue_symbol(&cfg, coin, "hl").unwrap(),
+                coin,
+                &cfg
+            ));
+        }
+        for coin in ["", "BTC-USDT-SWAP", "UNKNOWN", "SKHYNIX"] {
+            assert!(symbol_spec(&cfg, coin).is_err());
+        }
+    }
+}

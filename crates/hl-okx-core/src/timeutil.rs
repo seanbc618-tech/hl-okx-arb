@@ -205,4 +205,64 @@ mod tests {
         assert_eq!(py_sig4(28.0), "28");
         assert_eq!(py_sig4(1.38), "1.38");
     }
+    #[test]
+    fn clocks_handle_pacific_dst_and_beijing_rollover() {
+        let stamp = |s: &str| {
+            chrono::DateTime::parse_from_rfc3339(s)
+                .unwrap()
+                .timestamp_millis()
+        };
+        for (utc, expected_utc, beijing, pacific) in [
+            (
+                "2026-01-01T00:00:00Z",
+                "2026-01-01 00:00:00 UTC",
+                "2026-01-01 08:00:00",
+                "2025-12-31 16:00:00",
+            ),
+            (
+                "2026-07-01T00:00:00Z",
+                "2026-07-01 00:00:00 UTC",
+                "2026-07-01 08:00:00",
+                "2026-06-30 17:00:00",
+            ),
+        ] {
+            let times = clocks(stamp(utc));
+            assert_eq!(times["utc"], expected_utc);
+            assert_eq!(times["beijing"], beijing);
+            assert_eq!(times["pacific"], pacific);
+            assert_eq!(times["unix_ms"], stamp(utc));
+        }
+        let utc_midnight = stamp("2026-07-01T00:00:00Z");
+        assert_eq!(clocks(utc_midnight - 1)["utc"], "2026-06-30 23:59:59 UTC");
+        assert_eq!(clocks(utc_midnight)["utc"], "2026-07-01 00:00:00 UTC");
+        assert_eq!(day_key(utc_midnight - 1), day_key(utc_midnight));
+        let beijing_midnight = stamp("2026-06-30T16:00:00Z");
+        assert_eq!(day_key(beijing_midnight - 1), "2026-06-30");
+        assert_eq!(day_key(beijing_midnight), "2026-07-01");
+    }
+
+    #[test]
+    fn median_and_signed_half_even_cover_boundaries() {
+        for (sample, result) in [
+            (&[][..], None),
+            (&[3.][..], Some(3.)),
+            (&[8., 1., 4.][..], Some(4.)),
+            (&[8., -2., 4., 0.][..], Some(2.)),
+        ] {
+            assert_eq!(median(sample), result);
+        }
+        for (x, want) in [
+            (-3.5, -4.),
+            (-2.5, -2.),
+            (-1.5, -2.),
+            (-0.5, 0.),
+            (0.5, 0.),
+            (1.5, 2.),
+            (2.5, 2.),
+            (-2.51, -3.),
+            (-2.49, -2.),
+        ] {
+            assert_eq!(round_half_even(x), want);
+        }
+    }
 }

@@ -11,13 +11,7 @@ pub fn infer_interval_hours(times_ms: &[i64]) -> (Option<f64>, &'static str) {
     times.dedup();
     let gaps: Vec<f64> = times
         .windows(2)
-        .filter_map(|w| {
-            if w[1] > w[0] {
-                Some((w[1] - w[0]) as f64 / HOUR_MS as f64)
-            } else {
-                None
-            }
-        })
+        .map(|w| w[1].abs_diff(w[0]) as f64 / HOUR_MS as f64)
         .collect();
     if gaps.len() < 2 {
         return (None, "missing");
@@ -39,7 +33,7 @@ pub fn infer_interval_hours(times_ms: &[i64]) -> (Option<f64>, &'static str) {
 
 pub fn resolve_interval(published: Option<f64>, times_ms: &[i64]) -> (Option<f64>, String) {
     let (inferred, src) = infer_interval_hours(times_ms);
-    let pub_h = published.filter(|p| *p > 0.0);
+    let pub_h = published.filter(|p| p.is_finite() && *p > 0.0);
     if let (Some(pub_h), Some(inferred)) = (pub_h, inferred) {
         if (pub_h - inferred).abs() > 0.25 {
             return (
@@ -72,6 +66,9 @@ pub fn resolve_interval(published: Option<f64>, times_ms: &[i64]) -> (Option<f64
 
 fn step_ms(interval_h: Option<f64>) -> Option<i64> {
     let h = interval_h?;
+    if !h.is_finite() {
+        return None;
+    }
     let step = (h * HOUR_MS as f64).round() as i64;
     if step > 0 {
         Some(step)
@@ -82,13 +79,12 @@ fn step_ms(interval_h: Option<f64>) -> Option<i64> {
 
 pub fn next_after(now_ms: i64, last_ms: Option<i64>, interval_h: Option<f64>) -> Option<i64> {
     let step = step_ms(interval_h)?;
-    let mut t = last_ms?;
-    let mut guard = 0;
-    while t <= now_ms && guard < 100_000 {
-        t += step;
-        guard += 1;
+    let last = last_ms?;
+    if last > now_ms {
+        return Some(last);
     }
-    Some(t)
+    let offset = now_ms.abs_diff(last) % step as u64;
+    now_ms.checked_add(step - offset as i64)
 }
 
 pub fn last_print(events: &[(i64, f64)], now_ms: i64) -> Option<(i64, f64)> {
@@ -112,7 +108,7 @@ pub fn slots_in_hold(
     let Some(mut t) = first_ms else {
         return 0;
     };
-    let end = now_ms + hold_ms;
+    let end = now_ms.saturating_add(hold_ms);
     let Some(step) = step_ms(interval_h) else {
         return if now_ms < t && t <= end { 1 } else { 0 };
     };
@@ -122,7 +118,10 @@ pub fn slots_in_hold(
         if t > now_ms {
             n += 1;
         }
-        t += step;
+        let Some(next) = t.checked_add(step) else {
+            break;
+        };
+        t = next;
         guard += 1;
     }
     n
@@ -165,7 +164,7 @@ pub fn edge_from_projected(
     right_next_ms: Option<i64>,
     right_interval_h: Option<f64>,
 ) -> ProjectedEdge {
-    let end = now_ms + hold_ms;
+    let end = now_ms.saturating_add(hold_ms);
     let one = |rate: Option<f64>, nxt: Option<i64>| -> (bool, f64) {
         match (rate, nxt) {
             (Some(rate), Some(nxt)) if now_ms < nxt && nxt <= end => (true, rate),
@@ -217,9 +216,88 @@ pub fn rolling_hindsight_best(left: &[(i64, f64)], right: &[(i64, f64)], window_
     times.sort_unstable();
     let mut best: f64 = 0.0;
     for ts in times {
-        let a = hindsight_sum(left, ts - window_ms, ts) * 10000.0;
-        let b = hindsight_sum(right, ts - window_ms, ts) * 10000.0;
+        let a = hindsight_sum(left, ts.saturating_sub(window_ms), ts) * 10000.0;
+        let b = hindsight_sum(right, ts.saturating_sub(window_ms), ts) * 10000.0;
         best = best.max((b - a).abs());
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_jitter_and_published_fallbacks() {
+        for cadence in [1, 4, 8, 6] {
+            let step = cadence * HOUR_MS;
+            let times = [2 * step - 501, 0, step + 300, 0];
+            assert_eq!(
+                resolve_interval(None, &times),
+                (Some(cadence as f64), "history_gap".into())
+            );
+            assert_eq!(
+                resolve_interval(Some(cadence as f64), &times).0,
+                Some(cadence as f64)
+            );
+        }
+        for times in [&[][..], &[0][..], &[0, HOUR_MS][..]] {
+            assert_eq!(resolve_interval(None, times), (None, "missing".into()));
+            assert_eq!(
+                resolve_interval(Some(4.), times),
+                (Some(4.), "published_only".into())
+            );
+        }
+        assert_eq!(
+            resolve_interval(Some(8.), &[0, HOUR_MS, 2 * HOUR_MS]),
+            (None, "published_8_disagrees_with_1".into())
+        );
+        assert_eq!(
+            resolve_interval(None, &[0, 90_000, 180_000]),
+            (None, "unrecognized_gap".into())
+        );
+        assert_eq!(resolve_interval(Some(f64::INFINITY), &[]).0, None);
+        assert_eq!(infer_interval_hours(&[i64::MIN, 0, i64::MAX]).0, None);
+    }
+
+    #[test]
+    fn settlement_window_excludes_now_and_includes_end() {
+        let events = [(0, 0.0001), (HOUR_MS, 0.0002), (2 * HOUR_MS, 0.0003)];
+        assert_eq!(project_settlement(&events, -1, Some(1.)), (None, None));
+        assert_eq!(
+            project_settlement(&events, HOUR_MS, Some(1.)),
+            (Some(0.0002), Some(2 * HOUR_MS))
+        );
+        assert_eq!(
+            project_settlement(&events, HOUR_MS, None),
+            (Some(0.0002), None)
+        );
+        let edge = edge_from_projected(
+            HOUR_MS,
+            2 * HOUR_MS,
+            Some(0.0002),
+            Some(HOUR_MS),
+            Some(1.),
+            Some(0.0003),
+            Some(3 * HOUR_MS),
+            None,
+        );
+        assert!(!edge.scored_left && edge.scored_right);
+        assert_eq!((edge.left_slots_in_hold, edge.right_slots_in_hold), (2, 1));
+        assert_eq!(edge.scored_right_payments, 1);
+        assert_eq!(edge.direction, "long_left");
+    }
+
+    #[test]
+    fn aligns_long_gaps_and_handles_timestamp_overflow() {
+        assert_eq!(
+            next_after(120_000 * HOUR_MS + 13, Some(13), Some(1.)),
+            Some(120_001 * HOUR_MS + 13)
+        );
+        assert_eq!(next_after(i64::MAX, Some(i64::MAX - 1), Some(1.)), None);
+        assert_eq!(
+            slots_in_hold(i64::MAX - 1, HOUR_MS, Some(i64::MAX), Some(1.)),
+            1
+        );
+    }
 }
