@@ -32,6 +32,13 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Summarize one or more watch logs offline.
+    WatchReport {
+        #[arg(long, required = true)]
+        input: Vec<PathBuf>,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Summarize a paper run directory offline.
     PaperReport {
         #[arg(long)]
@@ -224,6 +231,7 @@ fn main() -> Result<()> {
         | Cmd::Scan { watch: true, .. }
         | Cmd::ReplayL2 { .. }
         | Cmd::PaperReport { .. }
+        | Cmd::WatchReport { .. }
         | Cmd::Download { .. }
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
@@ -236,6 +244,15 @@ fn main() -> Result<()> {
     }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
+        Cmd::WatchReport { input, reports_dir } => {
+            let cfg = load_config(None)?;
+            let default = hl_okx_core::sim::default_reports(&cfg);
+            let destination = reports_dir.as_deref().unwrap_or(&default);
+            validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
+            let doc = hl_okx_core::venues::watch::summarize_watch_logs(&cfg, &input, destination)?;
+            println!("{}", serde_json::to_string_pretty(&doc)?);
+            0
+        }
         Cmd::PaperReport {
             run_dir,
             compare_dir,

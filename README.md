@@ -41,6 +41,8 @@ paper/run.sh research-snapshot --detailed
 
 `scan --watch` 定时读取公开 L2 盘口，沿用逐档成交量、门槛和新鲜度规则。失败、缺对或未达标的采样都会中断连续达标记录。JSON 和 Markdown 汇总及逐轮 JSONL 写入新的 `run_*` 目录。按 Ctrl+C 或发送 SIGTERM 后，程序会保存已收集的采样。
 
+`watch-report --input /tmp/watch-a/scan_watch_samples.jsonl --input /tmp/watch-b/scan_watch_samples.jsonl --reports-dir /tmp/watch-summary` 离线合并多个采样文件，生成 `watch_report.json` 与 `watch_report.md`。每个文件视为独立会话，达标连段在文件边界重新计数。旧文件缺少逐对明细时，仍汇总轮询数量，缺失的价差和达标统计保留为未知。
+
 ---
 
 ## 2. 锁定配置与策略口径

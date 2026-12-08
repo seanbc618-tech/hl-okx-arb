@@ -349,3 +349,35 @@ fn paper_report_compares_run_directories_offline() {
     assert_eq!(doc["runs"].as_array().unwrap().len(), 2);
     assert_eq!(doc["runs"][0]["hourly"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn watch_report_merges_inputs_and_guards_reports_dir() {
+    let temp = Temp::new();
+    let a = temp.write(
+        "a.jsonl",
+        "{\"ts_ms\":1000,\"ok\":true,\"scored_pairs\":[]}\n",
+    );
+    let b = temp.write(
+        "b.jsonl",
+        "{\"ts_ms\":1000,\"ok\":false,\"scored_pairs\":[]}\n",
+    );
+    let reports = temp.0.join("reports");
+    let output = run(cli()
+        .args(["watch-report", "--input"])
+        .arg(&a)
+        .arg("--input")
+        .arg(&b)
+        .arg("--reports-dir")
+        .arg(&reports));
+    let doc = report(output, "watch_report", &reports);
+    assert_eq!(doc["sessions"], 2);
+    assert_eq!(doc["samples_total"], 2);
+    assert_eq!(doc["samples_failed"], 1);
+    refusal(
+        &run(cli()
+            .args(["watch-report", "--input"])
+            .arg(&a)
+            .args(["--reports-dir", "paper/reports"])),
+        "contains historical artifacts",
+    );
+}
