@@ -11,7 +11,7 @@ use crate::{
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 
-fn fixture(ts: i64, okx: f64, hl: f64) -> Markets {
+pub(crate) fn fixture(ts: i64, okx: f64, hl: f64) -> Markets {
     let book = |mid: f64| Book {
         bids: vec![Level {
             px: mid * 0.99998,

@@ -174,14 +174,14 @@ fn depth_ok(
 
 pub fn evaluate_entry(s: &Snapshot, cfg: &Config, now_ms: i64) -> Decision {
     let ntl = planned_notional(cfg).unwrap_or(0.0);
+    if is_banned_from_cfg(&s.coin, cfg) {
+        return Decision::new("reject", "blacklist", Map::new());
+    }
     let spec = match symbol_spec(cfg, &s.coin) {
         Ok(spec) => spec,
         Err(_) => return Decision::new("reject", "unknown_symbol", Map::new()),
     };
-    if is_banned_from_cfg(&s.coin, cfg)
-        || is_banned_from_cfg(&spec.okx_inst_id, cfg)
-        || is_banned_from_cfg(&spec.hl_coin, cfg)
-    {
+    if is_banned_from_cfg(&spec.okx_inst_id, cfg) || is_banned_from_cfg(&spec.hl_coin, cfg) {
         return Decision::new("reject", "blacklist", Map::new());
     }
     if !same_underlying_ok(&spec.okx_inst_id, &spec.hl_coin, &s.coin, cfg) {
@@ -199,6 +199,18 @@ pub fn evaluate_entry(s: &Snapshot, cfg: &Config, now_ms: i64) -> Decision {
         loc.map(num).unwrap_or(Value::Null),
     );
     details.insert("threshold_bps".into(), num(thr));
+    if !s.usdc_usdt_mid.is_some_and(|fx| fx.is_finite() && fx > 0.0) {
+        return Decision::new("reject", "missing_fx", details);
+    }
+    for book in [&s.okx_book, &s.hl_book] {
+        if !book
+            .bid()
+            .zip(book.ask())
+            .is_some_and(|(bid, ask)| bid.is_finite() && ask.is_finite() && bid > 0.0 && bid <= ask)
+        {
+            return Decision::new("reject", "invalid_book", details);
+        }
+    }
     if let Some(fx_mid) = s.usdc_usdt_mid {
         let fx = (fx_mid - 1.0) * 10000.0;
         details.insert("usdc_usdt_bps".into(), num(fx));
@@ -350,4 +362,62 @@ pub fn evaluate_exit(
         return Decision::new("exit", "funding_reversal", details);
     }
     Decision::new("hold", "no_exit_trigger", details)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paper::acceptance::fixture;
+
+    #[test]
+    fn entry_guards_reject_invalid_market_boundaries() -> anyhow::Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let snapshot = |ts| fixture(ts, 99.5, 100.).remove("BTC").unwrap().snap;
+        let now = 60000;
+        assert_eq!(
+            evaluate_entry(&snapshot(now), &cfg, now).action,
+            "enter_losh"
+        );
+        for (okx, reason) in [(true, "okx_book_stale"), (false, "hl_book_stale")] {
+            let mut s = snapshot(now);
+            let book = if okx { &mut s.okx_book } else { &mut s.hl_book };
+            book.request_sent_ms = Some(now - 5001);
+            assert_eq!(evaluate_entry(&s, &cfg, now).reason, reason);
+        }
+        assert_eq!(
+            evaluate_entry(&snapshot(now - 5000), &cfg, now).action,
+            "enter_losh"
+        );
+        let mut s = snapshot(now);
+        s.okx_funding_time_ms = Some(now + 30000);
+        assert_eq!(evaluate_entry(&s, &cfg, now).reason, "okx_funding_blackout");
+        let now = HOUR_MS - 5000;
+        assert_eq!(
+            evaluate_entry(&snapshot(now), &cfg, now).reason,
+            "hl_funding_blackout"
+        );
+        let now = 60000;
+        let mut s = snapshot(now);
+        s.okx_mark = Some(101.);
+        assert_eq!(evaluate_entry(&s, &cfg, now).reason, "okx_mark_mid_diverge");
+        s.okx_mark = Some(s.okx_mid);
+        s.hl_mark = Some(101.);
+        assert_eq!(evaluate_entry(&s, &cfg, now).reason, "hl_mark_mid_diverge");
+        for coin in ["SKHYNIX", "skhx", "SkHy"] {
+            let mut s = snapshot(now);
+            s.coin = coin.into();
+            assert_eq!(evaluate_entry(&s, &cfg, now).reason, "blacklist");
+        }
+        let mut s = snapshot(now);
+        s.usdc_usdt_mid = None;
+        assert_eq!(evaluate_entry(&s, &cfg, now).reason, "missing_fx");
+        let mut s = snapshot(now);
+        s.okx_book.asks[0].sz_base = 0.001;
+        assert_eq!(evaluate_entry(&s, &cfg, now).reason, "general_depth");
+        s.okx_book.asks[0].px = s.okx_book.bids[0].px - 0.01;
+        assert_eq!(evaluate_entry(&s, &cfg, now).reason, "invalid_book");
+        s.okx_book.asks.clear();
+        assert_eq!(evaluate_entry(&s, &cfg, now).reason, "invalid_book");
+        Ok(())
+    }
 }

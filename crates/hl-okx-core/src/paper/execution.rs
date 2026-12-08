@@ -28,6 +28,9 @@ fn fill(book: &Book, venue: Venue, buy: bool, qty: f64, mid: f64, cfg: &Config) 
     let mut remaining = qty;
     let mut cost = 0.;
     for lv in if buy { &book.asks } else { &book.bids } {
+        if !lv.sz_base.is_finite() || lv.sz_base <= 0.0 || !lv.px.is_finite() || lv.px <= 0.0 {
+            return None;
+        }
         let size = remaining.min(lv.sz_base);
         cost += size * lv.px;
         remaining -= size;
@@ -105,4 +108,67 @@ pub fn execute(
         e.residual = true
     }
     e
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{paper::acceptance::fixture, types::Level};
+
+    #[test]
+    fn walks_depth_and_rejects_insufficient_or_invalid_levels() -> anyhow::Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let mut book = fixture(60000, 100., 100.)
+            .remove("BTC")
+            .unwrap()
+            .snap
+            .okx_book;
+        book.asks = vec![
+            Level {
+                px: 101.,
+                sz_base: 2.,
+            },
+            Level {
+                px: 104.,
+                sz_base: 2.,
+            },
+        ];
+        let buy = |book: &Book, qty| fill(book, Venue::Okx, true, qty, 100., &cfg);
+        assert_eq!(buy(&book, 2.).unwrap().px, 101.);
+        let fill = buy(&book, 3.).unwrap();
+        assert_eq!(fill.px, 102.);
+        assert_eq!(fill.fee, 306. * cfg.fees.okx_taker_bps / 10000.);
+        assert!(buy(&book, 4.01).is_none());
+        book.asks[0].sz_base = f64::NAN;
+        assert!(buy(&book, 1.).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn deadlines_and_one_leg_unwind_are_exact() -> anyhow::Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let mut s = fixture(60000, 99.5, 100.).remove("BTC").unwrap().snap;
+        assert!(execute(&s, true, 1., &cfg, 2000, 3000, false).hedged);
+        for (send, fill, reject, reason) in [
+            (2001, 3000, false, "second_leg_send_timeout"),
+            (2000, 3001, false, "second_leg_failed"),
+            (2000, 3000, true, "second_leg_failed"),
+        ] {
+            let ex = execute(&s, true, 1., &cfg, send, fill, reject);
+            assert_eq!(ex.reason, reason);
+            assert!(!ex.hedged && !ex.residual);
+            assert_eq!(ex.fills.len(), 2);
+            assert_eq!(ex.fills[0].venue, ex.fills[1].venue);
+            assert_ne!(ex.fills[0].buy, ex.fills[1].buy);
+        }
+        let first = execute(&s, true, 1., &cfg, 0, 0, true).fills[0].venue;
+        match first {
+            Venue::Okx => s.okx_book.bids.clear(),
+            Venue::Hl => s.hl_book.asks.clear(),
+        }
+        let ex = execute(&s, true, 1., &cfg, 0, 0, true);
+        assert!(ex.residual && !ex.hedged);
+        assert_eq!(ex.fills.len(), 1);
+        Ok(())
+    }
 }

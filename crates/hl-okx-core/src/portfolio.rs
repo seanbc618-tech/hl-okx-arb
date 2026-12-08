@@ -177,3 +177,66 @@ pub fn default_planned(cfg: &Config) -> Result<f64> {
     let _ = symbol_spec;
     planned_notional(cfg)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paper::{acceptance::fixture, engine::Engine};
+
+    #[test]
+    fn both_hedges_mark_and_close_in_wallet_currencies() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let fx = 1.0005;
+        let close = |actual: f64, expected: f64| {
+            assert!((actual - expected).abs() < 1e-8, "{actual} != {expected}")
+        };
+        for (okx, hl, sign, direction) in [(99.5, 100., 1., "losh"), (100., 99.5, -1., "lhso")] {
+            let mut engine = Engine::new(cfg.clone(), None, 60000)?;
+            for ts in [60000, 70000] {
+                let mut m = fixture(ts, okx, hl);
+                m.get_mut("BTC").unwrap().snap.usdc_usdt_mid = Some(fx);
+                engine.step(&m, ts)?;
+            }
+            let initial = cfg.capital_usd / 2. * (1. + fx);
+            let w = &engine.state.portfolio;
+            let p = &w.positions["BTC"];
+            assert_eq!(p.direction, direction);
+            let opening = fixture(70000, okx, hl);
+            let favorable = fixture(75000, okx + sign, hl - sign);
+            let adverse = fixture(75000, okx - sign, hl + sign);
+            let open_mark = engine.unreal(&opening).unwrap();
+            assert!(engine.unreal(&favorable).unwrap() > open_mark);
+            assert!(engine.unreal(&adverse).unwrap() < open_mark);
+            close(
+                engine.equity(&opening).unwrap(),
+                initial - w.fees + open_mark,
+            );
+            let mut shifted = Engine::new(
+                cfg.clone(),
+                Some(serde_json::from_value(serde_json::to_value(
+                    &engine.state,
+                )?)?),
+                70000,
+            )?;
+            shifted.fx = 1.001;
+            let s = &opening["BTC"].snap;
+            let hl_close = if sign > 0. { s.hl_ask } else { s.hl_bid };
+            let hl_unreal = (p.hl_entry_px - hl_close) * p.qty * sign;
+            close(
+                shifted.equity(&opening).unwrap() - engine.equity(&opening).unwrap(),
+                (1.001 - fx) * (w.hl_usdc + hl_unreal),
+            );
+            let mut exit = fixture(80000, 99.75, 99.75);
+            exit.get_mut("BTC").unwrap().snap.usdc_usdt_mid = Some(fx);
+            engine.step(&exit, 80000)?;
+            let w = &engine.state.portfolio;
+            assert!(w.positions.is_empty());
+            assert!(w.spread_pnl > 0.);
+            close(
+                engine.equity(&exit).unwrap(),
+                initial + w.spread_pnl + w.funding - w.fees,
+            );
+        }
+        Ok(())
+    }
+}

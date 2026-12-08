@@ -139,10 +139,10 @@ pub fn known_edge_bps(
     } else {
         0
     };
-    let score_okx =
-        okx_rate.is_some() && okx_next_ms.is_some_and(|t| now_ms < t && t <= now_ms + hold_ms);
-    let score_hl =
-        hl_hourly.is_some() && hl_next_ms.is_some_and(|t| now_ms < t && t <= now_ms + hold_ms);
+    let score_okx = okx_rate.is_some_and(f64::is_finite)
+        && okx_next_ms.is_some_and(|t| now_ms < t && t <= now_ms + hold_ms);
+    let score_hl = hl_hourly.is_some_and(f64::is_finite)
+        && hl_next_ms.is_some_and(|t| now_ms < t && t <= now_ms + hold_ms);
     let okx = if score_okx {
         okx_rate.unwrap_or(0.0)
     } else {
@@ -195,7 +195,9 @@ pub fn carry_decision(
     let hurdle = round_trip_hurdle_bps(cfg, params)?;
     let (taker, slip) = taker_leg_bps(cfg);
     let best = edge.best_bps;
-    let enter = best + 1e-12 >= hurdle && best > 0.0;
+    let required_rates_known = (edge.okx_slots_in_hold == 0 || edge.scored_okx)
+        && (edge.hl_slots_in_hold == 0 || edge.scored_hl);
+    let enter = required_rates_known && best + 1e-12 >= hurdle && best > 0.0;
     Ok(CarryDecision {
         edge,
         taker_round_trip_bps: taker,
@@ -301,4 +303,136 @@ pub fn edge_map(edge: &KnownEdge) -> BTreeMap<&'static str, f64> {
     let mut m = BTreeMap::new();
     m.insert("best", edge.best_bps);
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settled_cash_has_correct_venue_sign_and_is_booked_once() -> Result<()> {
+        use crate::paper::{acceptance::fixture, engine::Engine};
+        let cfg = crate::config::load_config(None)?;
+        let boundary = 8 * HOUR_MS;
+        for (okx, hl, sign) in [(99.5, 100., 1.), (100., 99.5, -1.)] {
+            for rate in [0.001, -0.001] {
+                let mut engine = Engine::new(cfg.clone(), None, boundary - 100000)?;
+                for ts in [boundary - 100000, boundary - 90000] {
+                    let mut markets = fixture(ts, okx, hl);
+                    markets.get_mut("BTC").unwrap().snap.okx_funding_time_ms = Some(boundary);
+                    engine.step(&markets, ts)?;
+                }
+                let qty = engine.state.portfolio.positions["BTC"].qty;
+                let mut markets = fixture(boundary, okx, hl);
+                let m = markets.get_mut("BTC").unwrap();
+                m.snap.okx_funding_time_ms = Some(boundary + 8 * HOUR_MS);
+                engine.step(&markets, boundary)?;
+                assert_eq!(engine.state.portfolio.funding, 0.);
+                assert_eq!(
+                    (
+                        engine.state.pending_okx_len(),
+                        engine.state.pending_hl_len()
+                    ),
+                    (1, 1)
+                );
+                let m = markets.get_mut("BTC").unwrap();
+                m.settled_okx.insert(boundary, rate);
+                m.settled_hl.insert(boundary, rate);
+                engine.step(&markets, boundary + 1000)?;
+                engine.step(&markets, boundary + 2000)?;
+                for (event, expected) in [
+                    ("funding_okx", -sign * qty * okx * rate),
+                    ("funding_hl", sign * qty * hl * rate),
+                ] {
+                    let rows = engine
+                        .events
+                        .iter()
+                        .filter(|e| e["type"] == event)
+                        .collect::<Vec<_>>();
+                    assert_eq!(rows.len(), 1);
+                    assert_eq!(rows[0]["amount"].as_f64(), Some(expected));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn settlement_boundaries_and_payment_signs() {
+        for hours in [1, 4, 8] {
+            let interval = hours * HOUR_MS;
+            let next = 2 * interval;
+            assert_eq!(next % interval, 0);
+            for rate in [0.001, -0.001] {
+                let edge = known_edge_bps(
+                    next - 1,
+                    interval + 1,
+                    Some(rate),
+                    Some(next),
+                    Some(hours as f64),
+                    Some(rate / 2.),
+                    Some(next),
+                );
+                assert_eq!(edge.okx_slots_in_hold, 2);
+                assert_eq!(edge.hl_slots_in_hold, hours + 1);
+                assert_eq!((edge.scored_okx_payments, edge.scored_hl_hours), (1, 1));
+                assert_eq!(
+                    (edge.edge_losh_bps, edge.edge_lhso_bps),
+                    (-rate * 5000., rate * 5000.)
+                );
+                let okx = ex_post_static(&[(next, rate)], &[], next, next);
+                let hl = ex_post_static(&[], &[(next, rate)], next, next);
+                assert_eq!(
+                    (okx.static_losh_bps, okx.static_lhso_bps),
+                    (-rate * 10000., rate * 10000.)
+                );
+                assert_eq!(
+                    (hl.static_losh_bps, hl.static_lhso_bps),
+                    (rate * 10000., -rate * 10000.)
+                );
+            }
+            assert_eq!(
+                known_edge_bps(
+                    next,
+                    interval - 1,
+                    Some(0.001),
+                    Some(next),
+                    Some(hours as f64),
+                    None,
+                    None
+                )
+                .okx_slots_in_hold,
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn missing_due_rate_cannot_turn_other_leg_into_an_entry() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        for missing in [None, Some(f64::NAN)] {
+            let edge = known_edge_bps(
+                0,
+                8 * HOUR_MS,
+                missing,
+                Some(8 * HOUR_MS),
+                Some(8.),
+                Some(0.01),
+                Some(HOUR_MS),
+            );
+            assert!(!edge.scored_okx);
+            assert!(!carry_decision(edge, &cfg, None)?.enter);
+        }
+        let edge = known_edge_bps(
+            0,
+            8 * HOUR_MS,
+            Some(0.),
+            Some(8 * HOUR_MS),
+            Some(8.),
+            Some(0.01),
+            Some(HOUR_MS),
+        );
+        assert!(carry_decision(edge, &cfg, None)?.enter);
+        Ok(())
+    }
 }

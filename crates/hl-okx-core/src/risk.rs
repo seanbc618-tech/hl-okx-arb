@@ -72,7 +72,13 @@ pub fn assert_shared_caps(cfg: &Config) -> Result<()> {
     if too_high(cfg.risk.soft_drawdown_pct, cfg.risk.hard_drawdown_pct) {
         bail!("soft circuit cannot sit above the hard circuit");
     }
+    let (taker, slip) = taker_leg_bps(cfg);
     for (name, params) in &cfg.strategy_params {
+        if let Some(cover) = param_f64(params, "min_cover_bps") {
+            if !cover.is_finite() || cover + 1e-9 < taker + slip {
+                bail!("{name} min_cover_bps cannot be set below taker plus slip buffer");
+            }
+        }
         for bad in FORBIDDEN {
             if params.contains_key(*bad) {
                 bail!("{name} cannot set {bad}");
@@ -152,7 +158,7 @@ pub fn round_trip_hurdle_bps(
     let floor = taker + slip;
     if let Some(params) = params {
         if let Some(asked) = param_f64(params, "min_cover_bps") {
-            if asked + 1e-9 < floor {
+            if !asked.is_finite() || asked + 1e-9 < floor {
                 bail!("min_cover_bps cannot be set below taker plus slip buffer");
             }
             return Ok(asked);
@@ -292,6 +298,69 @@ impl RiskState {
         }
         self.soft_circuit = false;
         self.soft_reason = "cleared_after_explicit_review".into();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn all_locked_caps_and_forbidden_parameters() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        assert_shared_caps(&cfg)?;
+        for key in FORBIDDEN {
+            let mut tuned = cfg.clone();
+            tuned
+                .params_mut("funding_carry")
+                .insert((*key).into(), json!(false));
+            assert!(assert_shared_caps(&tuned).is_err(), "{key}");
+        }
+        for (key, value) in [
+            ("leverage", 3.01),
+            ("max_leverage", 3.01),
+            ("leverage_cap", 3.01),
+            ("soft_drawdown_pct", 5.01),
+            ("hard_drawdown_pct", 8.01),
+            ("daily_loss_pct", 4.01),
+            ("single_trade_loss_pct_of_capital", 0.81),
+            ("max_hold_hours", 24.01),
+            ("hard_hold_hours", 48.01),
+            ("min_cover_bps", 26.99),
+        ] {
+            let mut tuned = cfg.clone();
+            tuned
+                .params_mut("funding_carry")
+                .insert(key.into(), json!(value));
+            assert!(assert_shared_caps(&tuned).is_err(), "{key}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn circuits_trigger_at_boundary_and_remain_sticky() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let mut risk = RiskState::new(&cfg);
+        risk.roll_day("day1", 9500.);
+        assert!(risk.observe_equity(9500.01).is_empty());
+        assert_eq!(risk.observe_equity(9500.), ["soft_circuit"]);
+        assert!(risk.reset_soft_after_review(false).is_err());
+        risk.reset_soft_after_review(true)?;
+        assert!(!risk.soft_circuit);
+        assert_eq!(
+            risk.observe_equity(9200.),
+            ["soft_circuit", "hard_circuit_drawdown"]
+        );
+        risk.roll_day("day2", 10000.);
+        assert_eq!(risk.day_start_equity, 10000.);
+        assert!(risk.soft_circuit && risk.hard_circuit);
+        assert!(risk.reset_soft_after_review(true).is_err());
+        let mut daily = RiskState::new(&cfg);
+        daily.roll_day("day1", 10000.);
+        assert!(daily.observe_equity(9600.01).is_empty());
+        assert_eq!(daily.observe_equity(9600.), ["hard_circuit_daily_loss"]);
         Ok(())
     }
 }

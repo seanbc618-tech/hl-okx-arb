@@ -121,10 +121,92 @@ pub fn buffer_ok(
     mmr: f64,
     multiple: f64,
 ) -> (bool, f64, f64) {
-    if notional <= 0.0 {
-        return (true, 0.0, 0.0);
+    if !notional.is_finite() || notional <= 0.0 || !equity.is_finite() {
+        return (false, 0.0, 0.0);
     }
     let required = (1.0 / leverage) + multiple * mmr;
     let actual = equity / notional;
     (actual + 1e-15 >= required, actual, required)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn additive_and_tier_boundaries() -> Result<()> {
+        let (ok, actual, required) = buffer_ok(560., 1000., 2., 0.02, 3.);
+        assert!(ok);
+        assert_eq!((actual, required), (0.56, 0.56));
+        assert!(!buffer_ok(559.99, 1000., 2., 0.02, 3.).0);
+        for n in [0., -1., f64::NAN, f64::INFINITY] {
+            assert!(!buffer_ok(1000., n, 2., 0.02, 3.).0);
+        }
+        let tiers = [
+            json!({"minSz":101,"maxSz":200,"mmr":"0.02"}),
+            json!({"minSz":1,"maxSz":100,"mmr":"0.01"}),
+        ];
+        for (qty, mmr) in [
+            (1., 0.01),
+            (50., 0.01),
+            (100., 0.01),
+            (101., 0.02),
+            (150., 0.02),
+            (200., 0.02),
+            (201., 0.02),
+        ] {
+            assert_eq!(okx_mmr_for_contracts(&tiers, qty)?["mmr"], mmr);
+        }
+        assert!(okx_mmr_for_contracts(&[], 1.).is_err());
+        let tiers = [
+            json!({"lowerBound":0,"maxLeverage":50}),
+            json!({"lowerBound":1000,"maxLeverage":25}),
+        ];
+        let at = hl_maintenance(1000., &tiers)?;
+        let above = hl_maintenance(1500., &tiers)?;
+        assert_eq!(
+            (
+                at.maintenance_margin,
+                above.maintenance_deduction,
+                above.maintenance_margin
+            ),
+            (10., 10., 20.)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn combined_open_hedges_respect_three_times_cap() -> Result<()> {
+        use crate::paper::{acceptance::fixture, engine::Engine};
+        let mut cfg = crate::config::load_config(None)?;
+        cfg.leverage = 3.;
+        let mut engine = Engine::new(cfg, None, 60000)?;
+        for ts in [60000, 70000] {
+            let mut markets = fixture(ts, 99.5, 100.);
+            let mut eth = fixture(ts, 99.5, 100.).remove("BTC").unwrap();
+            eth.snap.coin = "ETH".into();
+            markets.insert("ETH".into(), eth);
+            engine.step(&markets, ts)?;
+        }
+        let w = &engine.state.portfolio;
+        assert_eq!(w.positions.len(), 2);
+        assert!(
+            w.positions
+                .values()
+                .map(|p| p.qty * p.okx_entry_px)
+                .sum::<f64>()
+                / w.okx_usdt
+                <= 3.
+        );
+        assert!(
+            w.positions
+                .values()
+                .map(|p| p.qty * p.hl_entry_px)
+                .sum::<f64>()
+                / w.hl_usdc
+                <= 3.
+        );
+        Ok(())
+    }
 }
