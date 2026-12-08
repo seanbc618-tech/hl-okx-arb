@@ -65,3 +65,20 @@ Values below are from [paper/config.yaml](../paper/config.yaml) and the shared c
 ## Global market scan
 
 `global-scan` concurrently fetches public global venue snapshots and ranks indicative spreads, spot-long cash and carry, and perpetual funding differentials by canonical asset. Funding comparisons normalize the published rates per hour and retain the original settlement periods. The APR is indicative and uncompounded. A second stage caches public depth by market and checks both sides at the requested USD notional. Stablecoin depth uses public reference FX midpoints. Cross-currency first-stage spreads and closed-market RWA quotes carry explicit warnings.
+
+The global scanner has one-way dependencies through the CLI, orchestration, and domain layers.
+
+```mermaid
+flowchart LR
+  CLI[CLI] --> Scan[global/scan.rs]
+  Scan --> Venues[global/venues adapters]
+  Scan --> Scoring[global/scoring.rs]
+  Scan --> Report[global/report.rs]
+  Venues --> Model[global/model.rs]
+  Scoring --> Model
+  Report --> Scoring
+  Scoring --> Util[global/venues/util.rs]
+  Util --> Model
+```
+
+Each exchange family implements the public adapter trait and registers its constructor in `global/venues/mod.rs`. Scoring consumes snapshots and depth as data. Markdown rendering consumes scored results, and the report writer publishes both files together by renaming their staged directory. Lighter's public funding endpoint supplies 8-hour-normalized decimal rates, so hourly comparisons divide those values by eight.
