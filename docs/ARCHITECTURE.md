@@ -37,7 +37,7 @@ The [CLI reference](CLI_REFERENCE.md) lists every subcommand and its options. `.
 | `paper-report`, `watch-report` | Offline log summaries. The former reports stop reasons and the latter aggregates persistence by session. |
 | `scan`, `edge-search`, `rtt`, `research-snapshot` | Public market observation, edge diagnostics, endpoint timing and evidence capture. |
 | `download`, `download-venue`, `download-fx` | Public history and conversion series written to explicit archive destinations. |
-| `backtest`, `backtest-btc`, `backtest-universe`, `backtest-venues`, `backtest-compare` | Single-strategy, frozen BTC, cached universe and cross-venue historical simulation, plus side-by-side comparison across linear archives. |
+| `backtest`, `backtest-btc`, `backtest-universe`, `backtest-venues`, `backtest-compare` | Single-strategy, frozen BTC, cached universe and cross-venue historical simulation, plus side-by-side comparison across linear archives or a cross-venue archive directory. |
 | `stress-alt-basis`, `stress-alt-intrabar` | Hourly close-fill stress and finer candle alignment checks. Intrabar uses frozen data by default and supports an explicit public fetch. |
 
 Paper reports, snapshot inspection and watch reports use the same finite-sample percentile interpolation.
@@ -58,3 +58,5 @@ Values below are from [paper/config.yaml](../paper/config.yaml) and the shared c
 | Public HTTP | Public market adapters, blocked auth-header prefixes and known private routes or HL request types, redirects disabled, 32 MiB response cap, and at most three attempts for selected transient statuses within the request timeout. No order submission. |
 | Protected data | Frozen `backtest/data/`, `paper/reports/` historical artifacts, and `research/` are read-only. Generated Rust reports default to fresh directories under `paper/reports/rust/`. |
 | Trading universe | BTC, ETH and SOL are enabled for paper by default. The secondary list is empty. The case-insensitive blacklist blocks `SKHY`, `SKHX`, `SKHYNIX` and the `SKHYNIX*` prefix family. |
+
+`backtest-compare --venue-archive-dir` discovers coin and venue combinations from the archive directory. It excludes blacklisted coins and the locked HL/OKX pair, then runs each selected cross-venue strategy through the existing archive simulator before creating the comparison report.

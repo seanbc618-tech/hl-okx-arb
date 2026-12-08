@@ -1,4 +1,4 @@
-//! Compare strategies on existing linear HL/OKX archives.
+//! Compare strategies on existing linear HL/OKX or cross-venue archives.
 
 use crate::{
     download::report_directory,
@@ -187,9 +187,276 @@ pub fn compare_archives(
     Ok(report)
 }
 
+/// Results for a cross-venue comparison over one archive directory.
+#[derive(Serialize)]
+pub struct VenueCompareReport {
+    pub report_dir: PathBuf,
+    pub venue_archive_dir: PathBuf,
+    pub strategies: Vec<String>,
+    pub runs: Vec<serde_json::Value>,
+}
+
+/// Discover available pairs and compare cross-venue strategies without modifying the archives.
+pub fn compare_venue_archives(
+    cfg: &Config,
+    venue_archive_dir: &Path,
+    coins: &[String],
+    pairs: &[String],
+    strategies: &[String],
+    reports_dir: &Path,
+) -> Result<VenueCompareReport> {
+    use crate::venues::{
+        cross_sim::{ordered_pair_or_sorted, run_cross_backtest_from_archive},
+        registry::{get_venue, is_locked_hl_okx, require_not_locked},
+    };
+    use serde_json::json;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let destination = resolve_output_dir(&cfg.repo_root, reports_dir, true)?;
+    ensure!(
+        venue_archive_dir.is_dir(),
+        "venue archive directory does not exist: {}",
+        venue_archive_dir.display()
+    );
+    let names = if strategies.is_empty() {
+        vec!["cross_venue_basis".to_owned()]
+    } else {
+        strategies
+            .iter()
+            .map(|name| {
+                let resolved = resolve_strategy_name(cfg, Some(name))?;
+                ensure!(
+                    matches!(
+                        resolved.as_str(),
+                        "cross_venue_basis" | "cross_venue_funding"
+                    ),
+                    "strategy {resolved} does not support cross-venue archives"
+                );
+                Ok(resolved)
+            })
+            .collect::<Result<Vec<_>>>()?
+    };
+    let mut selected_coins = BTreeSet::new();
+    for coin in coins {
+        let coin = coin.trim().to_ascii_uppercase();
+        ensure!(!is_banned_from_cfg(&coin, cfg), "blacklisted coin {coin}");
+        ensure!(
+            !coin.is_empty() && coin.bytes().all(|b| b.is_ascii_alphanumeric()),
+            "invalid coin {coin:?}"
+        );
+        selected_coins.insert(coin);
+    }
+    let mut selected_pairs = BTreeSet::new();
+    for pair in pairs {
+        let (left, right) = pair
+            .split_once([':', '/'])
+            .with_context(|| format!("invalid pair {pair:?}; use left:right or left/right"))?;
+        let left = get_venue(left.trim())?.name;
+        let right = get_venue(right.trim())?.name;
+        ensure!(left != right, "pair venues must differ: {pair}");
+        require_not_locked(left, right)?;
+        selected_pairs.insert(ordered_pair_or_sorted(left, right));
+    }
+
+    let mut available = BTreeMap::<String, BTreeSet<&str>>::new();
+    for entry in fs::read_dir(venue_archive_dir)? {
+        let entry = entry?;
+        let filename = entry.file_name();
+        let Some((coin, venue)) = filename
+            .to_str()
+            .and_then(|name| name.strip_suffix(".json"))
+            .and_then(|stem| stem.split_once('_'))
+        else {
+            continue;
+        };
+        let Ok(spec) = get_venue(venue) else { continue };
+        let upper = coin.to_ascii_uppercase();
+        if coin == "fx"
+            || coin.is_empty()
+            || !coin.bytes().all(|b| b.is_ascii_alphanumeric())
+            || is_banned_from_cfg(&upper, cfg)
+            || (!selected_coins.is_empty() && !selected_coins.contains(&upper))
+            || coin != upper.to_ascii_lowercase()
+            || venue != spec.name
+            || !entry.path().is_file()
+        {
+            continue;
+        }
+        available.entry(upper).or_default().insert(spec.name);
+    }
+
+    let mut runs = Vec::new();
+    for (coin, venues) in available {
+        for &left in &venues {
+            for &right in venues
+                .range::<&str, _>((std::ops::Bound::Excluded(left), std::ops::Bound::Unbounded))
+            {
+                if is_locked_hl_okx(left, right) {
+                    continue;
+                }
+                let pair = ordered_pair_or_sorted(left, right);
+                if !selected_pairs.is_empty() && !selected_pairs.contains(&pair) {
+                    continue;
+                }
+                for strategy in &names {
+                    let (left, right) = (&pair.0, &pair.1);
+                    let doc = run_cross_backtest_from_archive(
+                        cfg,
+                        strategy,
+                        Some(&coin),
+                        Some(left),
+                        Some(right),
+                        false,
+                        None,
+                        Some(venue_archive_dir),
+                    )
+                    .with_context(|| format!("{coin} {left}/{right} {strategy}"))?;
+                    let performance = &doc["performance"];
+                    let return_pct = performance["pnl"]
+                        .as_f64()
+                        .zip(doc["shared_risk"]["capital_usd"].as_f64())
+                        .map(|(pnl, capital)| pnl / capital * 100.0);
+                    runs.push(json!({
+                        "coin": coin, "left": left, "right": right, "strategy": strategy,
+                        "bars": doc["coverage"]["matched_bars"], "trades": performance["trades"],
+                        "net_pnl": performance["pnl"], "return_pct": return_pct,
+                        "max_drawdown_pct": performance["max_drawdown_pct"],
+                        "max_abs_close_spread_bps": doc["spread"]["max_abs_bps"],
+                        "hurdle_bps": doc["costs"]["entry_hurdle_bps"],
+                        "cost_clears": performance["fills_clearing_all_in_cost"],
+                        "status": doc["status"].as_str().unwrap_or("ran"),
+                    }));
+                }
+            }
+        }
+    }
+    ensure!(
+        !runs.is_empty(),
+        "no valid coin and venue pair combinations found"
+    );
+    let report = VenueCompareReport {
+        report_dir: report_directory(&destination)?,
+        venue_archive_dir: venue_archive_dir.to_owned(),
+        strategies: names,
+        runs,
+    };
+    fs::write(
+        report.report_dir.join("backtest_compare_venues.json"),
+        serde_json::to_vec_pretty(&report)?,
+    )?;
+    let mut markdown = String::from("# Cross-venue backtest comparison\n\n| Coin | Pair | Strategy | Bars | Trades | Net PnL $ | Return % | Max DD % | Max Close bps | Hurdle bps | Cost Clears | Status |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|\n");
+    for row in &report.runs {
+        let cell = |key: &str| match &row[key] {
+            serde_json::Value::Null => "—".into(),
+            serde_json::Value::String(s) => s.clone(),
+            value => value.to_string(),
+        };
+        writeln!(
+            markdown,
+            "| {} | {}/{} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            cell("coin"),
+            cell("left"),
+            cell("right"),
+            cell("strategy"),
+            cell("bars"),
+            cell("trades"),
+            cell("net_pnl"),
+            cell("return_pct"),
+            cell("max_drawdown_pct"),
+            cell("max_abs_close_spread_bps"),
+            cell("hurdle_bps"),
+            cell("cost_clears"),
+            cell("status"),
+        )?;
+    }
+    fs::write(
+        report.report_dir.join("backtest_compare_venues.md"),
+        markdown,
+    )?;
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn venue_comparison_matches_direct_runs() -> Result<()> {
+        use crate::{timeutil::HOUR_MS, venues::cross_sim::run_cross_backtest_from_archive};
+        use serde_json::json;
+
+        let cfg = crate::config::load_config(None)?;
+        let root = report_directory(&std::env::temp_dir())?;
+        let start = 8 * HOUR_MS;
+        let candles: Vec<_> = (0..24)
+            .map(|i| json!({"ts": start + i * HOUR_MS, "close": 100.0}))
+            .collect();
+        for venue in ["okx", "hl", "bitget"] {
+            let interval = if venue == "hl" { 1 } else { 8 };
+            let funding: Vec<_> = (0..24)
+                .step_by(interval)
+                .map(|i| json!({"ts": start + i as i64 * HOUR_MS, "rate": 0.0}))
+                .collect();
+            fs::write(
+                root.join(format!("btc_{venue}.json")),
+                serde_json::to_vec(&json!({
+                    "venue":venue, "coin":"BTC", "symbol":"BTC", "coverage_status":"COMPLETE",
+                    "window_start_ms":start, "window_end_ms":start + 24 * HOUR_MS,
+                    "published_interval_hours":interval, "candles":candles, "funding":funding
+                }))?,
+            )?;
+        }
+        for quote in ["usdcusd", "usdtusd"] {
+            let candles: Vec<_> = (0..24)
+                .map(|i| json!({"ts": start + i * HOUR_MS, "close": 1.0}))
+                .collect();
+            fs::write(
+                root.join(format!("fx_{quote}.json")),
+                serde_json::to_vec(&json!({
+                    "pair":quote.to_uppercase(), "coverage_status":"COMPLETE", "candles":candles
+                }))?,
+            )?;
+        }
+        let reports = root.join("reports");
+        let out = compare_venue_archives(&cfg, &root, &[], &[], &[], &reports)?;
+        assert_eq!(out.runs.len(), 2);
+        let pairs: std::collections::BTreeSet<_> = out
+            .runs
+            .iter()
+            .map(|row| {
+                (
+                    row["left"].as_str().unwrap(),
+                    row["right"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(pairs, [("hl", "bitget"), ("okx", "bitget")].into());
+        for row in &out.runs {
+            let direct = run_cross_backtest_from_archive(
+                &cfg,
+                "cross_venue_basis",
+                Some("BTC"),
+                row["left"].as_str(),
+                row["right"].as_str(),
+                false,
+                None,
+                Some(&root),
+            )?;
+            assert_eq!(row["status"], "ran");
+            assert_eq!(row["bars"], 24);
+            assert_eq!(row["trades"], direct["performance"]["trades"]);
+            assert_eq!(row["net_pnl"], direct["performance"]["pnl"]);
+            assert_eq!(row["hurdle_bps"], direct["costs"]["entry_hurdle_bps"]);
+        }
+        for extension in ["json", "md"] {
+            assert!(out
+                .report_dir
+                .join(format!("backtest_compare_venues.{extension}"))
+                .is_file());
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
 
     #[test]
     fn frozen_archive_comparison_matches_individual_archive_runs() -> Result<()> {

@@ -155,10 +155,16 @@ enum Cmd {
         #[arg(long)]
         output_dir: PathBuf,
     },
-    /// Compare strategies across read-only linear HL/OKX archives.
+    /// Compare strategies across read-only linear or cross-venue archives.
     BacktestCompare {
-        #[arg(long, required = true)]
+        #[arg(long, required_unless_present = "venue_archive_dir")]
         archive: Vec<PathBuf>,
+        #[arg(long, conflicts_with_all = ["archive", "days"])]
+        venue_archive_dir: Option<PathBuf>,
+        #[arg(long, requires = "venue_archive_dir")]
+        coin: Vec<String>,
+        #[arg(long, requires = "venue_archive_dir")]
+        pair: Vec<String>,
         #[arg(long)]
         strategy: Vec<String>,
         #[arg(long, allow_negative_numbers = true)]
@@ -569,20 +575,35 @@ fn main() -> Result<()> {
         }
         Cmd::BacktestCompare {
             archive,
+            venue_archive_dir,
+            coin,
+            pair,
             strategy,
             days,
             reports_dir,
         } => {
             let cfg = load_config(None)?;
             let default = hl_okx_core::sim::default_reports(&cfg);
-            let report = hl_okx_core::compare::compare_archives(
-                &cfg,
-                &archive,
-                &strategy,
-                days,
-                reports_dir.as_deref().unwrap_or(&default),
-            )?;
-            println!("{}", serde_json::to_string_pretty(&report)?);
+            let destination = reports_dir.as_deref().unwrap_or(&default);
+            let json = if let Some(dir) = venue_archive_dir {
+                serde_json::to_string_pretty(&hl_okx_core::compare::compare_venue_archives(
+                    &cfg,
+                    &dir,
+                    &coin,
+                    &pair,
+                    &strategy,
+                    destination,
+                )?)?
+            } else {
+                serde_json::to_string_pretty(&hl_okx_core::compare::compare_archives(
+                    &cfg,
+                    &archive,
+                    &strategy,
+                    days,
+                    destination,
+                )?)?
+            };
+            println!("{json}");
             0
         }
         Cmd::BacktestBtc {

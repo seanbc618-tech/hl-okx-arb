@@ -43,6 +43,8 @@ paper/run.sh research-snapshot --detailed
 
 用 `./paper/run.sh backtest-compare --archive backtest/data/btc_30d.json --reports-dir /tmp/hl-okx-compare` 可对照三种中性策略。可重复指定 `--archive` 和 `--strategy`。默认回测每份归档的完整窗口。显式 `--days` 必须与每份归档声明的天数一致。全部组合通过后生成 JSON 和 Markdown。
 
+跨场所归档可用 `./paper/run.sh backtest-compare --venue-archive-dir /tmp/hl-okx-venue-archives --coin BTC --pair okx:bitget --reports-dir /tmp/hl-okx-compare`。省略币种和场所对筛选时，自动发现归档中可用的组合，跳过锁定的 HL/OKX 对。默认使用 `cross_venue_basis`，也可重复指定 `--strategy` 加入 `cross_venue_funding`。
+
 `paper/run.sh archive-inspect --path backtest/data/btc_30d.json --strict` 只读检查线性、跨所或汇率归档。`--path` 可以指向 JSON 文件或目录。默认向标准输出写 JSON。显式指定 `--reports-dir` 可另存 JSON 和 Markdown。缺少声明窗口的旧归档使用已观测 K 线边界，窗口以外的覆盖情况未知。`--strict` 在任何归档存在问题时返回非零退出码。
 
 `scan --watch` 定时读取公开 L2 盘口，沿用逐档成交量、门槛和新鲜度规则。失败、缺对或未达标的采样都会中断连续达标记录。JSON 和 Markdown 汇总及逐轮 JSONL 写入新的 `run_*` 目录。按 Ctrl+C 或发送 SIGTERM 后，程序会保存已收集的采样。

@@ -50,7 +50,7 @@ cp paper/config.yaml "$demo/config.yaml"
 | `download-venue` | Required `--venue <VENUE>`, `--coin <COIN>`, `--start-ms <MS>`, `--end-ms <MS>`, `--output-dir <DIR>`. Venue adapters include `okx`, `hl`, `bitget`, `gate`, `kraken`, and `dydx`. |
 | `download-fx` | Required `--start-ms <MS>`, `--end-ms <MS>`, `--output-dir <DIR>`. Archives public Kraken USDC/USD and USDT/USD hourly closes. |
 | `backtest` | `--strategy <NAME>`, `--days <N>` (30), `--coin <COIN>` (BTC), `--archive <PATH>`, `--venue-archive-dir <DIR>`, `--left <VENUE>`, `--right <VENUE>`, `--reports-dir <DIR>`. The two archive source options are mutually exclusive. The venue archive option requires a cross-venue strategy. When omitted, the left/right venues come from strategy configuration (`okx` / `bitget`). `--refresh` is refused. |
-| `backtest-compare` | Required repeatable `--archive <PATH>`. Repeat `--strategy <NAME>` to override the three neutral defaults. Optional `--days <N>` must match every archive's declared length. Optional `--reports-dir <DIR>`. Writes JSON and Markdown after all linear archive runs succeed. |
+| `backtest-compare` | Supply repeatable `--archive <PATH>` or one `--venue-archive-dir <DIR>`. Linear mode defaults to the three neutral strategies and accepts `--days <N>` matching every archive. Venue mode defaults to `cross_venue_basis`, also supports `cross_venue_funding`, and accepts repeatable `--coin <COIN>` and `--pair <LEFT:RIGHT>` (or `LEFT/RIGHT`). Omit the filters to discover all available non-locked combinations. Repeat `--strategy <NAME>` to select strategies. Optional `--reports-dir <DIR>`. Venue mode writes `backtest_compare_venues.json` and `backtest_compare_venues.md` after all runs finish. |
 | `backtest-btc` | `--days <N>` (30), `--strategy <NAME>`, `--reports-dir <DIR>`. Runs against the frozen BTC cache. |
 | `backtest-universe` | `--days <N>` (30), `--reports-dir <DIR>`. Runs across cached linear pairs. |
 | `backtest-venues` | `--reports-dir <DIR>`. Runs the frozen cross-venue shortlist. |
@@ -63,10 +63,14 @@ start=$(( end - 7 * 86400000 ))
 ./paper/run.sh download-fx --start-ms "$start" --end-ms "$end" --output-dir "$demo/venues"
 ./paper/run.sh backtest --coin BTC --days 30 --reports-dir "$demo/reports"
 ./paper/run.sh backtest-compare --archive backtest/data/btc_30d.json --reports-dir "$demo/reports"
+./paper/run.sh backtest-compare --venue-archive-dir /tmp/hl-okx-venue-archives --coin BTC --pair okx:bitget --reports-dir "$demo/reports"
 ./paper/run.sh backtest-btc --reports-dir "$demo/reports"
 ./paper/run.sh backtest-universe --reports-dir "$demo/reports"
 ./paper/run.sh backtest-venues --reports-dir "$demo/reports"
 ```
+
+Use a directory populated by `download-venue` and, for cross-quote pairs, `download-fx`. The archive simulator requires coverage metadata, which some older cached files lack. Declared data gaps appear as `INVALID_DECLARED_GAP` rows with unavailable metrics shown as null in JSON.
+
 
 ## Research and diagnostics
 

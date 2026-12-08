@@ -1211,3 +1211,104 @@ fn every_subcommand_help_succeeds() {
     }
     assert!(count >= 26, "incomplete command list");
 }
+
+#[test]
+fn backtest_compare_discovers_venue_archives_and_rejects_invalid_requests() {
+    let temp = Temp::new();
+    let archives = temp.0.join("archives");
+    let empty = temp.0.join("empty");
+    fs::create_dir(&archives).unwrap();
+    fs::create_dir(&empty).unwrap();
+    use hl_okx_core::timeutil::HOUR_MS;
+    use serde_json::json;
+    let start = 8 * HOUR_MS;
+    let candles: Vec<_> = (0..24)
+        .map(|i| json!({"ts": start + i * HOUR_MS, "close": 100.0}))
+        .collect();
+    for venue in ["okx", "hl", "bitget"] {
+        let interval = if venue == "hl" { 1 } else { 8 };
+        let funding: Vec<_> = (0..24)
+            .step_by(interval)
+            .map(|i| json!({"ts": start + i as i64 * HOUR_MS, "rate": 0.0}))
+            .collect();
+        fs::write(
+            archives.join(format!("btc_{venue}.json")),
+            serde_json::to_vec(&json!({
+                    "venue":venue, "coin":"BTC", "symbol":"BTC", "coverage_status":"COMPLETE",
+                    "window_start_ms":start, "window_end_ms":start + 24 * HOUR_MS,
+                    "published_interval_hours":interval, "candles":candles, "funding":funding
+                } ))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    for quote in ["usdcusd", "usdtusd"] {
+        let candles: Vec<_> = (0..24)
+            .map(|i| json!({"ts": start + i * HOUR_MS, "close": 1.0}))
+            .collect();
+        fs::write(
+            archives.join(format!("fx_{quote}.json")),
+            serde_json::to_vec(&json!({
+                    "pair":quote.to_uppercase(), "coverage_status":"COMPLETE", "candles":candles
+                } ))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let destination = temp.0.join("comparison");
+    let command = |dir: &Path, reports: &Path| {
+        let mut cmd = cli();
+        cmd.args(["backtest-compare", "--venue-archive-dir"])
+            .arg(dir)
+            .arg("--reports-dir")
+            .arg(reports);
+        cmd
+    };
+    for (args, message) in [
+        (&["--pair", "hl:okx"][..], "locked plugins"),
+        (&["--coin", "SKHYNIX"], "blacklisted"),
+        (
+            &["--strategy", "hl_okx_basis"],
+            "does not support cross-venue",
+        ),
+        (&["--days", "30"], "cannot be used with"),
+        (
+            &["--archive", "backtest/data/btc_30d.json"],
+            "cannot be used with",
+        ),
+    ] {
+        refusal(&run(command(&archives, &destination).args(args)), message);
+        assert!(!destination.exists());
+    }
+    refusal(&run(&mut command(&empty, &destination)), "no valid coin");
+    assert!(!destination.exists());
+    refusal(
+        &run(&mut command(&archives, Path::new("paper/reports"))),
+        "historical artifacts",
+    );
+
+    let output = run(&mut command(&archives, &destination));
+    success(&output);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["runs"].as_array().unwrap().len(), 2);
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    let written: Value =
+        serde_json::from_slice(&fs::read(dir.join("backtest_compare_venues.json")).unwrap())
+            .unwrap();
+    assert_eq!(written, doc);
+    assert!(dir.join("backtest_compare_venues.md").is_file());
+
+    let filtered = run(command(&archives, &destination).args([
+        "--coin",
+        " btc ",
+        "--pair",
+        "bitget/HL",
+        "--strategy",
+        "cross_venue_funding",
+    ]));
+    success(&filtered);
+    let doc: Value = serde_json::from_slice(&filtered.stdout).unwrap();
+    assert_eq!(doc["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["runs"][0]["left"], "hl");
+    assert_eq!(doc["runs"][0]["strategy"], "cross_venue_funding");
+}
