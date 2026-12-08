@@ -7,6 +7,7 @@ use hl_okx_core::{
     config::load_config,
     global::{
         scan::{run_global_scan, GlobalScanConfig, VENUES},
+        watch::{run_global_watch, summarize_global_watch_logs},
         AssetClass, GlobalVenueId,
     },
     venues::{edge_report::run_edge_search, scan::run_scan},
@@ -63,7 +64,59 @@ pub(crate) struct ScanArgs {
     reports_dir: Option<PathBuf>,
 }
 
+#[derive(clap::Args)]
+pub(crate) struct GlobalWatchArgs {
+    #[arg(long, default_value_t = 300)]
+    duration_seconds: u64,
+    #[arg(long, default_value_t = 15.0, allow_negative_numbers = true)]
+    interval_seconds: f64,
+    #[command(flatten)]
+    scan: GlobalScanArgs,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalWatchReportArgs {
+    #[arg(long, required = true)]
+    input: Vec<PathBuf>,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
 pub(crate) fn global_scan(args: GlobalScanArgs) -> Result<i32> {
+    let (options, reports_dir) = global_scan_options(args)?;
+    let report = run_global_scan(&load_config(None)?, &options, reports_dir.as_deref())?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}
+
+pub(crate) fn global_watch(args: GlobalWatchArgs) -> Result<i32> {
+    let (options, reports_dir) = global_scan_options(args.scan)?;
+    let cfg = load_config(None)?;
+    let default = default_reports_dir(&cfg);
+    let report = run_global_watch(
+        &cfg,
+        &options,
+        args.duration_seconds,
+        args.interval_seconds,
+        reports_dir.as_deref().unwrap_or(&default),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}
+
+pub(crate) fn global_watch_report(args: GlobalWatchReportArgs) -> Result<i32> {
+    let cfg = load_config(None)?;
+    let default = default_reports_dir(&cfg);
+    let report = summarize_global_watch_logs(
+        &cfg,
+        &args.input,
+        args.reports_dir.as_deref().unwrap_or(&default),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}
+
+fn global_scan_options(args: GlobalScanArgs) -> Result<(GlobalScanConfig, Option<PathBuf>)> {
     let GlobalScanArgs {
         venue,
         hip3_dex,
@@ -85,7 +138,6 @@ pub(crate) fn global_scan(args: GlobalScanArgs) -> Result<i32> {
         .iter()
         .map(|class| parse_asset_class(class))
         .collect::<Result<Vec<_>>>()?;
-    let cfg = load_config(None)?;
     let options = GlobalScanConfig {
         venues,
         hip3_dex,
@@ -95,9 +147,7 @@ pub(crate) fn global_scan(args: GlobalScanArgs) -> Result<i32> {
         verify_top,
         ..GlobalScanConfig::default()
     };
-    let report = run_global_scan(&cfg, &options, reports_dir.as_deref())?;
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(0)
+    Ok((options, reports_dir))
 }
 
 fn parse_global_venue(name: &str) -> Result<GlobalVenueId> {

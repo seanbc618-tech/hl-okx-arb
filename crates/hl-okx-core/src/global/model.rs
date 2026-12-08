@@ -7,7 +7,7 @@ use crate::{
 use serde::Serialize;
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetClass {
     Crypto,
@@ -199,6 +199,7 @@ pub fn is_rwa_class(class: AssetClass) -> bool {
     )
 }
 
+#[derive(Clone)]
 pub struct GlobalScanConfig {
     pub venues: Vec<GlobalVenueId>,
     pub hip3_dex: String,
@@ -211,7 +212,7 @@ pub struct GlobalScanConfig {
 }
 
 impl GlobalScanConfig {
-    pub(super) fn validate(&self, cfg: &Config) -> anyhow::Result<()> {
+    pub(crate) fn validate(&self, cfg: &Config) -> anyhow::Result<()> {
         anyhow::ensure!(!self.venues.is_empty(), "at least one venue is required");
         anyhow::ensure!(
             self.venues

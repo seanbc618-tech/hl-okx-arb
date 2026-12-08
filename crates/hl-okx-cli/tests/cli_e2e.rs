@@ -774,6 +774,8 @@ fn root_help_lists_documented_core_commands() {
         "paper-report",
         "watch-report",
         "global-scan",
+        "global-watch",
+        "global-watch-report",
         "scan",
         "paper",
         "accept",
@@ -1465,6 +1467,94 @@ fn global_scan_rejects_invalid_options_before_creating_outputs() {
     }
     refusal(
         &run(cli().args(["global-scan", "--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+}
+
+#[test]
+fn global_watch_refuses_invalid_options_before_creating_outputs() {
+    let temp = Temp::new();
+    let reports = temp.0.join("never-created");
+    for (flag, value, error) in [
+        (
+            "--duration-seconds",
+            "0",
+            "duration-seconds must be positive",
+        ),
+        (
+            "--interval-seconds",
+            "0",
+            "interval-seconds must be finite and positive",
+        ),
+        (
+            "--interval-seconds",
+            "NaN",
+            "interval-seconds must be finite and positive",
+        ),
+        ("--asset", "SKHYNIX", "blacklisted"),
+        ("--notional-usd", "0", "finite and positive"),
+        ("--venue", "invalid", "unknown --venue"),
+        ("--asset-class", "invalid", "invalid value"),
+    ] {
+        refusal(
+            &run(cli()
+                .args(["global-watch", flag, value, "--reports-dir"])
+                .arg(&reports)),
+            error,
+        );
+        assert!(!reports.exists());
+    }
+    refusal(
+        &run(cli().args(["global-watch", "--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+}
+
+#[test]
+fn global_watch_report_aggregates_two_sessions_offline() {
+    let temp = Temp::new();
+    let sample = |ts_ms| {
+        serde_json::json!({"ts_ms":ts_ms,"ok":true,"venues_ok":2,"venues_total":2,
+        "verified":[{"canonical_asset":"NVDA","asset_class":"equity","kind":"cash_and_carry",
+        "long_venue":"ondo_spot","short_venue":"lighter","l2_verified":true,
+        "l2_net_spread_bps":3.0,"market_hours_warning":false}]})
+    };
+    let a = temp.write("a.jsonl", &format!("{}\n{}\n", sample(1000), sample(3000)));
+    let b = temp.write("b.jsonl", &format!("{}\n", sample(4000)));
+    let root = temp.0.canonicalize().unwrap().join("reports");
+    refusal(
+        &run(cli()
+            .args(["global-watch-report", "--reports-dir"])
+            .arg(&root)),
+        "--input",
+    );
+    assert!(!root.exists());
+    let output = run(cli()
+        .args(["global-watch-report", "--input"])
+        .arg(&a)
+        .arg("--input")
+        .arg(b)
+        .arg("--reports-dir")
+        .arg(&root));
+    let doc = report(output, "global_watch_report", &root);
+    assert_eq!(doc["sessions"], 2);
+    assert_eq!(doc["orders_submitted"], false);
+    assert_eq!(doc["samples_ok"], 3);
+    assert_eq!(doc["sessions_summary"][0]["duration_seconds"], 2.0);
+    assert_eq!(doc["opportunities"][0]["episodes"], 2);
+    assert_eq!(
+        doc["opportunities"][0]["longest_positive_streak_samples"],
+        2
+    );
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    assert!(fs::read_to_string(dir.join("global_watch_report.md"))
+        .unwrap()
+        .contains("## Hourly breakdown"));
+    refusal(
+        &run(cli()
+            .args(["global-watch-report", "--input"])
+            .arg(a)
+            .args(["--reports-dir", "paper/reports"])),
         "historical artifacts",
     );
 }

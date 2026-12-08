@@ -26,6 +26,10 @@ struct Cli {
 enum Cmd {
     /// Rank public global spreads and verify top candidates with L2 depth.
     GlobalScan(venues::GlobalScanArgs),
+    /// Monitor the persistence of public global L2 opportunities.
+    GlobalWatch(venues::GlobalWatchArgs),
+    /// Aggregate recorded global watch sessions offline.
+    GlobalWatchReport(venues::GlobalWatchReportArgs),
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
     /// Run all five offline preflight checks.
@@ -168,6 +172,8 @@ enum Cmd {
 fn main() -> Result<()> {
     let code = match Cli::parse().cmd {
         Cmd::GlobalScan(args) => venues::global_scan(args),
+        Cmd::GlobalWatch(args) => venues::global_watch(args),
+        Cmd::GlobalWatchReport(args) => venues::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),
         Cmd::Doctor { reports_dir } => ops::doctor(reports_dir),
         Cmd::StressL2 { reports_dir } => paper::stress_l2(reports_dir),

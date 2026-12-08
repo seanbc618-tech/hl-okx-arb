@@ -12,12 +12,12 @@ use std::{
     collections::{BTreeMap, BTreeSet},
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OpportunityKind {
-    PerpPerp,
-    PerpOracle,
     CashAndCarry,
+    PerpOracle,
+    PerpPerp,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -5,6 +5,7 @@ pub mod report;
 pub mod scan;
 pub mod scoring;
 pub mod venues;
+pub mod watch;
 
 pub use model::*;
 
