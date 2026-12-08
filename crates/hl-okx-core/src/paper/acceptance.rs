@@ -592,6 +592,29 @@ mod replay_tests {
     }
 
     #[test]
+    fn replay_rejects_truncated_and_blank_trailing_records() -> Result<()> {
+        let dir = TempDir::new("truncated")?;
+        let input = dir.0.join("snapshots.jsonl");
+        let output = dir.0.join("reports");
+        let cfg = crate::config::load_config(None)?;
+        for tail in ["{\"schema_version\":1", "\n", "  \t\n"] {
+            fs::write(&input, [])?;
+            append_frame(&input, 60000, &fixture(60000, 100., 100.))?;
+            use std::io::Write as _;
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&input)?
+                .write_all(tail.as_bytes())?;
+            let error = replay(cfg.clone(), &input, &output)
+                .err()
+                .expect("corrupt recording accepted");
+            assert!(format!("{error:#}").contains("market frame line 2"));
+            assert!(!output.exists());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn batch_compares_neutral_strategies_and_tightens_basis_entry() -> Result<()> {
         use crate::paper::replay::replay_batch;
         let dir = TempDir::new("compare")?;

@@ -8,7 +8,7 @@ use crate::{
     timeutil::{clocks, median},
     Config,
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::{
@@ -181,13 +181,53 @@ fn display(v: &Value) -> String {
     }
 }
 fn persist(path: &Path, state: &State) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    let mut f = File::create(&tmp)?;
-    serde_json::to_writer_pretty(&mut f, state)?;
-    f.sync_all()?;
-    fs::rename(tmp, path)?;
-    Ok(())
+    use std::sync::atomic::AtomicU64;
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let bytes = serde_json::to_vec_pretty(state)?;
+    let (tmp, mut file) = loop {
+        let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let mut name = path.as_os_str().to_os_string();
+        name.push(format!(".tmp.{}.{sequence}", std::process::id()));
+        let tmp = PathBuf::from(name);
+        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(file) => break (tmp, file),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error).with_context(|| format!("create {}", tmp.display())),
+        }
+    };
+    let result = (|| -> Result<()> {
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)?;
+        #[cfg(unix)]
+        File::open(
+            path.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new(".")),
+        )?
+        .sync_all()?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.with_context(|| format!("persist paper state {}", path.display()))
 }
+
+fn load_state(path: &Path) -> Result<Option<State>> {
+    match File::open(path) {
+        Ok(file) => serde_json::from_reader(file).map(Some).with_context(|| {
+            format!(
+                "invalid paper state {}: inspect the file before restarting",
+                path.display()
+            )
+        }),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("open paper state {}", path.display())),
+    }
+}
+
 struct Lock(PathBuf);
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -195,38 +235,59 @@ impl Drop for Lock {
     }
 }
 
-fn acquire_lock(lock: &Path) -> Result<(Lock, Option<u32>)> {
-    let mut recovered_pid = None;
-    for attempt in 0..2 {
-        match File::create_new(lock) {
-            Ok(mut f) => {
-                writeln!(f, "{}", std::process::id())?;
-                return Ok((Lock(lock.to_owned()), recovered_pid));
-            }
-            Err(e) if e.kind() == ErrorKind::AlreadyExists && attempt == 0 => {
-                let raw = fs::read_to_string(lock).unwrap_or_default();
-                let pid = raw.trim().parse::<u32>().ok();
-                if let Some(dead) = pid.filter(|p| !os_support::pid_is_alive(*p)) {
-                    let _ = fs::remove_file(lock);
-                    recovered_pid = Some(dead);
-                    continue;
-                }
-                match pid {
-                    Some(alive) => bail!(
-                        "cannot acquire {}: already held by active pid {alive}",
-                        lock.display()
-                    ),
-                    None => bail!(
-                        "cannot acquire {}: lock file exists without a readable pid",
-                        lock.display()
-                    ),
-                }
-            }
-            Err(e) => return Err(e).with_context(|| format!("cannot acquire {}", lock.display())),
-        }
-    }
-    bail!("cannot acquire {}", lock.display())
+fn create_lock(path: &Path) -> std::io::Result<Lock> {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let guard = Lock(path.to_owned());
+    writeln!(file, "{}", std::process::id())?;
+    Ok(guard)
 }
+
+fn lock_pid(path: &Path) -> Result<u32> {
+    let invalid = || {
+        format!("cannot acquire {}: corrupt or unreadable lock; inspect and remove it only after confirming no paper process is active",path.display())
+    };
+    let raw = fs::read_to_string(path).with_context(invalid)?;
+    raw.trim()
+        .parse::<i32>()
+        .ok()
+        .filter(|pid| *pid > 0)
+        .map(|pid| pid as u32)
+        .with_context(invalid)
+}
+
+fn acquire_lock(lock: &Path) -> Result<(Lock, Option<u32>)> {
+    match create_lock(lock) {
+        Ok(guard) => return Ok((guard, None)),
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => {
+            return Err(error).with_context(|| format!("cannot acquire {}", lock.display()))
+        }
+        Err(_) => {}
+    }
+    let pid = lock_pid(lock)?;
+    ensure!(
+        !os_support::pid_is_alive(pid),
+        "cannot acquire {}: already held by active pid {pid}",
+        lock.display()
+    );
+
+    // Serialize stale inspection and removal so two recoverers cannot
+    // unlink a replacement lock created by the other contender.
+    let recovery = lock.with_extension("lock.recovery");
+    let _recovery=create_lock(&recovery).with_context(||format!(
+        "cannot acquire recovery lock {}; inspect and remove it only after confirming no recovery is active",recovery.display()
+    ))?;
+    let current = lock_pid(lock)?;
+    ensure!(
+        current == pid && !os_support::pid_is_alive(current),
+        "cannot acquire {}: lock owner changed during recovery",
+        lock.display()
+    );
+    fs::remove_file(lock).with_context(|| format!("remove stale lock {}", lock.display()))?;
+    let guard =
+        create_lock(lock).with_context(|| format!("cannot reacquire {}", lock.display()))?;
+    Ok((guard, Some(pid)))
+}
+
 fn log_step(dir: &Path, eng: &mut Engine, m: &Markets, ms: i64) -> Result<()> {
     let t = clocks(ms);
     let bjt = display(&t["beijing"]);
@@ -280,11 +341,7 @@ pub fn run(
     let path = state_dir.join("state.json");
     let lock = state_dir.join("paper.lock");
     let (_guard, recovered_pid) = acquire_lock(&lock)?;
-    let old = match File::open(&path) {
-        Ok(f) => Some(serde_json::from_reader(f).context("invalid paper state")?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
+    let old = load_state(&path)?;
     let mut e = Engine::new(cfg, old, now())?;
     let http = PublicClient::new()?;
     let mut cache = MarketCache::default();
@@ -373,6 +430,98 @@ pub fn run(
 mod tests {
     use super::*;
 
+    #[test]
+    fn atomic_state_replacement_preserves_positions_and_pending_funding() -> Result<()> {
+        use crate::{paper::acceptance::fixture, timeutil::HOUR_MS};
+        let dir = crate::download::report_directory(&std::env::temp_dir())?;
+        let path = dir.join("state.json");
+        let cfg = crate::config::load_config(None)?;
+        let boundary = 8 * HOUR_MS;
+        let mut engine = Engine::new(cfg.clone(), None, boundary - 100000)?;
+        assert!(load_state(&path)?.is_none());
+        persist(&path, &engine.state)?;
+        for ts in [boundary - 100000, boundary - 90000, boundary] {
+            let mut markets = fixture(ts, 99.5, 100.);
+            markets.get_mut("BTC").unwrap().snap.okx_funding_time_ms = Some(if ts < boundary {
+                boundary
+            } else {
+                boundary + 8 * HOUR_MS
+            });
+            engine.step(&markets, ts)?;
+        }
+        engine.state.risk.hard_circuit = true;
+        assert_eq!(engine.state.portfolio.positions.len(), 1);
+        assert_eq!(
+            (
+                engine.state.pending_okx_len(),
+                engine.state.pending_hl_len()
+            ),
+            (1, 1)
+        );
+        persist(&path, &engine.state)?;
+        let restored = Engine::new(cfg.clone(), load_state(&path)?, boundary + 5000)?;
+        assert_eq!(
+            serde_json::to_value(&restored.state)?,
+            serde_json::to_value(&engine.state)?
+        );
+        assert_eq!(fs::read_dir(&dir)?.count(), 1);
+        let mut other = cfg.clone();
+        other.strategy = "funding_carry".into();
+        assert!(Engine::new(other, load_state(&path)?, boundary)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("another strategy"));
+        let blocked = dir.join("blocked");
+        fs::create_dir(&blocked)?;
+        assert!(persist(&blocked, &engine.state).is_err());
+        assert_eq!(fs::read_dir(&dir)?.count(), 2);
+        fs::write(&path, b"{\"portfolio\":")?;
+        let error = run(cfg, 1, 1., Some(&dir), false).unwrap_err();
+        assert!(error.to_string().contains("invalid paper state"));
+        assert_eq!(fs::read(&path)?, b"{\"portfolio\":");
+        assert!(!dir.join("paper.lock").exists());
+        assert!(!dir.join("events.jsonl").exists());
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_locks_fail_closed_and_live_lock_has_one_owner() -> Result<()> {
+        let dir = crate::download::report_directory(&std::env::temp_dir())?;
+        let lock = dir.join("paper.lock");
+        for content in ["", "garbage", "0", "-1", "4294967295"] {
+            fs::write(&lock, content)?;
+            let error = acquire_lock(&lock).err().unwrap();
+            assert!(error.to_string().contains("inspect and remove"));
+            assert_eq!(fs::read_to_string(&lock)?, content);
+        }
+        fs::remove_file(&lock)?;
+        let start = std::sync::Barrier::new(2);
+        let finish = std::sync::Barrier::new(2);
+        let acquired = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..2)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        let ownership = acquire_lock(&lock);
+                        finish.wait();
+                        ownership.is_ok()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .filter_map(|worker| worker.join().unwrap().then_some(()))
+                .count()
+        });
+        assert_eq!(acquired, 1);
+        assert!(!lock.exists());
+        fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
     #[test]
     fn lock_rejects_live_pid_and_recovers_stale_pid() {
         let dir = crate::download::report_directory(&std::env::temp_dir()).unwrap();

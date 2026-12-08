@@ -30,7 +30,10 @@ pub fn append_frame(path: &Path, ts_ms: i64, markets: &Markets) -> Result<()> {
         .create(true)
         .append(true)
         .open(path)
-        .and_then(|mut file| file.write_all(&bytes))
+        .and_then(|mut file| {
+            file.write_all(&bytes)?;
+            file.sync_data()
+        })
         .with_context(|| format!("append market frame to {}", path.display()))
 }
 
