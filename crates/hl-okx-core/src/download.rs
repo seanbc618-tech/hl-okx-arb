@@ -272,10 +272,28 @@ pub fn write_new_json(path: &Path, doc: &Value) -> Result<()> {
 }
 
 pub fn report_directory(parent: &Path) -> Result<PathBuf> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     fs::create_dir_all(parent)?;
-    let directory = parent.join(format!("run_{}", Utc::now().format("%Y%m%dT%H%M%S%.9fZ")));
-    fs::create_dir(&directory)?;
-    Ok(directory)
+    let stamp = Utc::now().format("%Y%m%dT%H%M%S%.9fZ").to_string();
+    for attempt in 0..1024u64 {
+        let name = if attempt == 0 {
+            format!("run_{stamp}")
+        } else {
+            let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+            format!("run_{stamp}_{}_{seq}", std::process::id())
+        };
+        let directory = parent.join(name);
+        match fs::create_dir(&directory) {
+            Ok(()) => return Ok(directory),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    anyhow::bail!(
+        "failed to allocate unique report directory under {}",
+        parent.display()
+    )
 }
 
 fn bitget_previous_page_end(oldest: i64, cursor: i64) -> Result<i64> {
