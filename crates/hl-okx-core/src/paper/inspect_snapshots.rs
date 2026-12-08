@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     fs::{self, File},
     io::BufReader,
@@ -20,6 +20,95 @@ pub struct SnapshotsInspectReport {
     pub ok: bool,
     pub report_dir: Option<PathBuf>,
     pub sessions: Vec<SnapshotSession>,
+    pub summary: SnapshotsSummary,
+}
+
+/// Aggregate coverage and adjacent transitions in input order.
+#[derive(Serialize)]
+pub struct SnapshotsSummary {
+    pub sessions_total: usize,
+    pub sessions_valid: usize,
+    pub sessions_invalid: usize,
+    pub total_frames: usize,
+    pub total_empty_frames: usize,
+    pub start_ts_ms: Option<i64>,
+    pub end_ts_ms: Option<i64>,
+    pub start_bjt: Option<String>,
+    pub end_bjt: Option<String>,
+    pub coins: Vec<String>,
+    pub transitions: Vec<SessionTransition>,
+    pub overlapping_transitions: usize,
+}
+
+/// Timing between two consecutive input sessions.
+#[derive(Serialize)]
+pub struct SessionTransition {
+    pub from_path: PathBuf,
+    pub to_path: PathBuf,
+    pub from_end_ts_ms: i64,
+    pub to_start_ts_ms: i64,
+    pub gap_seconds: f64,
+    pub relation: String,
+}
+
+impl SnapshotsSummary {
+    fn compute(sessions: &[SnapshotSession]) -> Self {
+        let start_ts_ms = sessions.iter().filter_map(|s| s.start_ts_ms).min();
+        let end_ts_ms = sessions.iter().filter_map(|s| s.end_ts_ms).max();
+        let sessions_valid = sessions.iter().filter(|s| s.valid).count();
+        let coins = sessions
+            .iter()
+            .flat_map(|s| s.per_coin.keys().cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let mut overlapping_transitions = 0;
+        let mut transitions = Vec::new();
+        for adjacent in sessions.windows(2) {
+            let [from, to] = adjacent else { continue };
+            let Some((from_end_ts_ms, to_start_ts_ms)) = from.end_ts_ms.zip(to.start_ts_ms) else {
+                continue;
+            };
+            let gap_ms = i128::from(to_start_ts_ms) - i128::from(from_end_ts_ms);
+            let relation = match gap_ms.cmp(&0) {
+                std::cmp::Ordering::Greater => "gap",
+                std::cmp::Ordering::Equal => "contiguous",
+                std::cmp::Ordering::Less => {
+                    overlapping_transitions += 1;
+                    "overlap"
+                }
+            };
+            transitions.push(SessionTransition {
+                from_path: from.path.clone(),
+                to_path: to.path.clone(),
+                from_end_ts_ms,
+                to_start_ts_ms,
+                gap_seconds: gap_ms as f64 / 1000.0,
+                relation: relation.into(),
+            });
+        }
+        Self {
+            sessions_total: sessions.len(),
+            sessions_valid,
+            sessions_invalid: sessions.len() - sessions_valid,
+            total_frames: sessions.iter().map(|s| s.frames).sum(),
+            total_empty_frames: sessions.iter().map(|s| s.empty_frames).sum(),
+            start_ts_ms,
+            end_ts_ms,
+            start_bjt: start_ts_ms.and_then(beijing),
+            end_bjt: end_ts_ms.and_then(beijing),
+            coins,
+            transitions,
+            overlapping_transitions,
+        }
+    }
+}
+
+fn beijing(ts: i64) -> Option<String> {
+    clocks(ts)["beijing"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
 }
 
 #[derive(Default, Serialize)]
@@ -217,14 +306,8 @@ fn inspect_session(cfg: &Config, path: &Path) -> SnapshotSession {
         }
         session.fx_missing_count += usize::from(!has_fx);
     }
-    let bjt = |ts| {
-        clocks(ts)["beijing"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
-    session.start_bjt = session.start_ts_ms.and_then(bjt);
-    session.end_bjt = session.end_ts_ms.and_then(bjt);
+    session.start_bjt = session.start_ts_ms.and_then(beijing);
+    session.end_bjt = session.end_ts_ms.and_then(beijing);
     session.poll_gap_seconds = SummaryStats::compute(gaps);
     session.per_coin = coins
         .into_iter()
@@ -250,6 +333,7 @@ pub fn inspect_snapshots(cfg: &Config, inputs: &[PathBuf]) -> Result<SnapshotsIn
     Ok(SnapshotsInspectReport {
         ok: sessions.iter().all(|s| s.valid),
         report_dir: None,
+        summary: SnapshotsSummary::compute(&sessions),
         sessions,
     })
 }
@@ -264,11 +348,50 @@ pub fn write_report(report: &mut SnapshotsInspectReport, reports_dir: &Path) -> 
     )
     .context("write snapshot inspection JSON")?;
     let mut md=format!("# L2 snapshot inspection\n\nValid: {}\n\nBook age uses frame time minus exchange book time. Top notional uses the smaller bid/ask top level, in USDT equivalent (HL converted at recorded FX).\n",report.ok);
+    let path_cell = |path: &Path| {
+        path.to_string_lossy()
+            .replace(['\r', '\n'], " ")
+            .replace('|', "&#124;")
+    };
+    let number = |value: Option<f64>, precision: usize| {
+        value.map_or_else(|| "—".into(), |value| format!("{value:.precision$}"))
+    };
+    md.push_str("\n## Sessions\n\n| File | Valid | Frames | Empty | BJT window | Poll gap P95/Max s | FX min–max | Issues count |\n|---|---|---:|---:|---|---:|---:|---:|\n");
+    for s in &report.sessions {
+        writeln!(
+            md,
+            "| {} | {} | {} | {} | {} → {} | {} / {} | {}–{} | {} |",
+            path_cell(&s.path),
+            s.valid,
+            s.frames,
+            s.empty_frames,
+            s.start_bjt.as_deref().unwrap_or("—"),
+            s.end_bjt.as_deref().unwrap_or("—"),
+            number(s.poll_gap_seconds.p95, 3),
+            number(s.poll_gap_seconds.max, 3),
+            number(s.fx_min, 6),
+            number(s.fx_max, 6),
+            s.issues.len(),
+        )?;
+    }
+    if !report.summary.transitions.is_empty() {
+        md.push_str("\n## Cross-session transitions\n\n| From | To | Relation | Gap s |\n|---|---|---|---:|\n");
+        for transition in &report.summary.transitions {
+            writeln!(
+                md,
+                "| {} | {} | {} | {:.3} |",
+                path_cell(&transition.from_path),
+                path_cell(&transition.to_path),
+                transition.relation,
+                transition.gap_seconds
+            )?;
+        }
+    }
     for s in &report.sessions {
         writeln!(
             md,
             "\n## {}\n\n{} frames, {} empty, valid: {}\n\n```json\n{}\n```",
-            s.path.display(),
+            path_cell(&s.path),
             s.frames,
             s.empty_frames,
             s.valid,
@@ -288,6 +411,90 @@ mod tests {
         paper::{acceptance::fixture, record::append_frame},
     };
     use serde_json::Value;
+
+    #[test]
+    fn summarizes_adjacent_sessions_in_input_order() -> Result<()> {
+        let root = report_directory(&std::env::temp_dir())?;
+        let cfg = load_config(None)?;
+        let inputs = [
+            "first|line\nbreak.jsonl",
+            "second.jsonl",
+            "third.jsonl",
+            "fourth.jsonl",
+        ]
+        .map(|name| root.join(name));
+        for (index, (path, (start, end))) in inputs
+            .iter()
+            .zip([(1000, 2000), (5000, 6000), (6000, 9000), (0, 1000)])
+            .enumerate()
+        {
+            let mut markets = fixture(start, 100., 100.);
+            if index % 2 == 0 {
+                let mut sol = markets.remove("BTC").unwrap();
+                sol.snap.coin = "SOL".into();
+                markets.insert("SOL".into(), sol);
+            }
+            append_frame(path, start, &markets)?;
+            append_frame(path, end, &Default::default())?;
+        }
+        let mut report = inspect_snapshots(&cfg, &inputs)?;
+        assert!(report.ok);
+        let summary = &report.summary;
+        assert_eq!(
+            (
+                summary.sessions_total,
+                summary.sessions_valid,
+                summary.sessions_invalid
+            ),
+            (4, 4, 0)
+        );
+        assert_eq!((summary.total_frames, summary.total_empty_frames), (8, 4));
+        assert_eq!(summary.coins, ["BTC", "SOL"]);
+        assert_eq!(
+            (summary.start_ts_ms, summary.end_ts_ms),
+            (Some(0), Some(9000))
+        );
+        assert_eq!(summary.start_bjt.as_deref(), Some("1970-01-01 08:00:00"));
+        assert_eq!(summary.end_bjt.as_deref(), Some("1970-01-01 08:00:09"));
+        assert_eq!(summary.overlapping_transitions, 1);
+        assert_eq!(summary.transitions.len(), 3);
+        for (index, (relation, gap, from_end, to_start)) in [
+            ("gap", 3.0, 2000, 5000),
+            ("contiguous", 0.0, 6000, 6000),
+            ("overlap", -9.0, 9000, 0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let transition = &summary.transitions[index];
+            assert_eq!(transition.from_path, inputs[index]);
+            assert_eq!(transition.to_path, inputs[index + 1]);
+            assert_eq!(
+                (transition.relation.as_str(), transition.gap_seconds),
+                (relation, gap)
+            );
+            assert_eq!(
+                (transition.from_end_ts_ms, transition.to_start_ts_ms),
+                (from_end, to_start)
+            );
+        }
+        write_report(&mut report, &root)?;
+        let markdown = fs::read_to_string(report.report_dir.unwrap().join("snapshots_inspect.md"))?;
+        assert!(markdown.contains("## Sessions"));
+        assert!(markdown.contains("## Cross-session transitions"));
+        assert!(markdown.contains("first&#124;line break.jsonl | true | 2 | 1 |"));
+        assert!(markdown.contains("fourth.jsonl | overlap | -9.000 |"));
+        let invalid = root.join("invalid.jsonl");
+        fs::write(&invalid, "{")?;
+        let mut mixed = inputs.to_vec();
+        mixed.insert(1, invalid);
+        let report = inspect_snapshots(&cfg, &mixed)?;
+        assert!(!report.ok);
+        assert_eq!(report.summary.sessions_invalid, 1);
+        assert_eq!(report.summary.transitions.len(), 2);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
 
     #[test]
     fn computes_exact_metrics_per_session() -> Result<()> {

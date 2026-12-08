@@ -707,6 +707,10 @@ fn snapshots_inspect_is_read_only_and_strict_failures_create_no_reports() {
     assert_eq!(doc["ok"], true);
     assert_eq!(doc["sessions"][0]["frames"], 1);
     assert!(doc["report_dir"].is_null());
+    assert_eq!(doc["summary"]["sessions_valid"], 1);
+    assert_eq!(doc["summary"]["total_frames"], 1);
+    assert_eq!(doc["summary"]["total_empty_frames"], 1);
+    assert_eq!(doc["summary"]["transitions"], serde_json::json!([]));
     assert_eq!(tmp.0.read_dir().unwrap().count(), 1);
     assert_eq!(fs::read(&input).unwrap(), bytes);
     let corrupt = tmp.write("corrupt.jsonl", "{");
@@ -740,6 +744,11 @@ fn snapshots_inspect_is_read_only_and_strict_failures_create_no_reports() {
         &reports,
     );
     assert_eq!(doc["ok"], false);
+    assert_eq!(doc["summary"]["sessions_invalid"], 1);
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    let markdown = fs::read_to_string(dir.join("snapshots_inspect.md")).unwrap();
+    assert!(markdown.contains("## Sessions"));
+    assert!(markdown.contains("corrupt.jsonl | false | 0 | 0 |"));
     assert_eq!(fs::read_to_string(corrupt).unwrap(), "{");
 }
 
