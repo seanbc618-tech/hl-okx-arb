@@ -152,6 +152,9 @@ enum Cmd {
         /// Use an isolated directory for logs and state.
         #[arg(long)]
         run_dir: Option<PathBuf>,
+        /// Append complete public L2 frames to snapshots.jsonl.
+        #[arg(long)]
+        record_books: bool,
     },
     /// Measure public endpoint latency (five samples per endpoint).
     Rtt {
@@ -418,6 +421,7 @@ fn main() -> Result<()> {
             interval_seconds,
             strategy,
             run_dir,
+            record_books,
         } => {
             if let Some(dir) = &run_dir {
                 validate_report_dir(dir)?;
@@ -429,6 +433,7 @@ fn main() -> Result<()> {
                 duration_seconds,
                 interval_seconds,
                 run_dir.as_deref(),
+                record_books,
             )?;
             0
         }

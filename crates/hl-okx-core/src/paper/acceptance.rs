@@ -475,3 +475,97 @@ mod entry_funding_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod recording_tests {
+    use super::*;
+    use crate::paper::record::{append_frame, read_frames, SCHEMA_VERSION};
+    use std::{
+        fs::{self, File},
+        io::BufReader,
+    };
+
+    #[test]
+    fn recorded_book_frames_round_trip_and_drive_identical_engine_steps() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("hl-okx-record-unit-{}", std::process::id()));
+        fs::create_dir(&dir)?;
+        let path = dir.join("snapshots.jsonl");
+        let cfg = crate::config::load_config(None)?;
+        let mut original = Engine::new(cfg.clone(), None, 60_000)?;
+        let mut decoded = Engine::new(cfg, None, 60_000)?;
+        let mut originals = Vec::new();
+        for ts in [60_000, 65_000] {
+            let mut markets = fixture(ts, 99.5, 100.0);
+            let market = markets.get_mut("BTC").unwrap();
+            market.previous_okx_time = Some(0);
+            market.settled_okx.insert(0, -0.00012345678912345678);
+            market.settled_hl.insert(0, 0.00003219876543219876);
+            market.snap.okx_funding_time_ms = Some(28_800_000);
+            market.snap.usdc_usdt_mid = Some(f64::from_bits(1.0f64.to_bits() + 1));
+            for book in [&mut market.snap.okx_book, &mut market.snap.hl_book] {
+                book.request_sent_ms = Some(ts - 10);
+                book.bids.push(Level {
+                    px: book.bid().unwrap() - 0.01,
+                    sz_base: 0.12345678912345678,
+                });
+                book.asks.push(Level {
+                    px: book.ask().unwrap() + 0.01,
+                    sz_base: 0.9876543219876543,
+                });
+            }
+            append_frame(&path, ts, &markets)?;
+            originals.push((ts, markets));
+        }
+        let frames = read_frames(BufReader::new(File::open(&path)?)).collect::<Result<Vec<_>>>()?;
+        fs::remove_file(&path)?;
+        fs::remove_dir(&dir)?;
+        assert_eq!(frames.len(), originals.len());
+        for ((ts, markets), frame) in originals.into_iter().zip(frames) {
+            assert_eq!(frame.schema_version, SCHEMA_VERSION);
+            assert_eq!(frame.ts_ms, ts);
+            assert_eq!(
+                serde_json::to_vec(&frame.markets)?,
+                serde_json::to_vec(&markets)?
+            );
+            original.step(&markets, ts)?;
+            decoded.step(&frame.markets, frame.ts_ms)?;
+            assert_eq!(
+                serde_json::to_vec(&original.state)?,
+                serde_json::to_vec(&decoded.state)?
+            );
+            assert_eq!(original.events, decoded.events);
+            assert_eq!(original.fx.to_bits(), decoded.fx.to_bits());
+            assert_eq!(original.signals.len(), decoded.signals.len());
+            for ((coin, expected), (other_coin, actual)) in
+                original.signals.iter().zip(&decoded.signals)
+            {
+                assert_eq!(
+                    (coin, &expected.action, &expected.reason, &expected.details),
+                    (other_coin, &actual.action, &actual.reason, &actual.details)
+                );
+            }
+        }
+        assert!(original.state.portfolio.positions.contains_key("BTC"));
+        Ok(())
+    }
+
+    #[test]
+    fn recording_reader_stops_on_bad_json_or_unknown_version() {
+        let valid = r#"{"schema_version":1,"ts_ms":42,"markets":{}}"#;
+        for (bad, detail) in [
+            (
+                r#"{"schema_version":2,"ts_ms":42,"markets":{}}"#,
+                "unsupported market frame schema_version 2",
+            ),
+            ("{", "EOF"),
+        ] {
+            let text = format!("{valid}\n{bad}\n{valid}\n");
+            let mut frames = read_frames(text.as_bytes());
+            assert!(frames.next().unwrap().is_ok());
+            let error = frames.next().unwrap().err().unwrap();
+            assert!(error.to_string().contains("line 2"));
+            assert!(format!("{error:#}").contains(detail));
+            assert!(frames.next().is_none());
+        }
+    }
+}

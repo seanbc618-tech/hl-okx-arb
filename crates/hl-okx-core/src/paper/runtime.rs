@@ -248,7 +248,13 @@ fn log_step(dir: &Path, eng: &mut Engine, m: &Markets, ms: i64) -> Result<()> {
     }
     Ok(())
 }
-pub fn run(cfg: Config, duration: u64, interval: f64, run_dir: Option<&Path>) -> Result<()> {
+pub fn run(
+    cfg: Config,
+    duration: u64,
+    interval: f64,
+    run_dir: Option<&Path>,
+    record_books: bool,
+) -> Result<()> {
     ensure!(
         duration > 0 && interval.is_finite() && interval > 0.,
         "duration and interval must be positive"
@@ -287,7 +293,7 @@ pub fn run(cfg: Config, duration: u64, interval: f64, run_dir: Option<&Path>) ->
         .context("duration too long")?;
     event(
         &events,
-        json!({"type":"paper_start","strategy":e.cfg.strategy,"duration_seconds":duration,"interval_seconds":interval.as_secs_f64(),"wall_clock":true}),
+        json!({"type":"paper_start","strategy":e.cfg.strategy,"duration_seconds":duration,"interval_seconds":interval.as_secs_f64(),"wall_clock":true,"record_books":record_books}),
         now(),
     )?;
     while Instant::now() < until && !STOP_REQUESTED.load(Ordering::SeqCst) {
@@ -310,6 +316,9 @@ pub fn run(cfg: Config, duration: u64, interval: f64, run_dir: Option<&Path>) ->
             e.clear_confirmation();
             event(&events, json!({"type":"poll_empty","errors":errors}), ms)?;
         } else {
+            if record_books {
+                super::record::append_frame(&logs.join("snapshots.jsonl"), ms, &markets)?;
+            }
             e.step(&markets, ms)?;
             persist(&path, &e.state)?;
             log_step(&logs, &mut e, &markets, ms)?;

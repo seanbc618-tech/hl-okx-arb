@@ -34,13 +34,15 @@ impl Intent {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Level {
     pub px: f64,
     pub sz_base: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Book {
     pub bids: Vec<Level>,
     pub asks: Vec<Level>,

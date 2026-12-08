@@ -15,6 +15,8 @@ use crate::timeutil::HOUR_MS;
 use crate::types::{Book, Decision, Level};
 use crate::universe::{is_banned_from_cfg, same_underlying_ok};
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Snapshot {
     pub coin: String,
     pub ts_ms: i64,

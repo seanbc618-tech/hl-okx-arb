@@ -59,6 +59,8 @@ struct Sample {
     raw: Value,
     sent: i64,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Market {
     pub snap: Snapshot,
     pub okx_tiers: Vec<Value>,
