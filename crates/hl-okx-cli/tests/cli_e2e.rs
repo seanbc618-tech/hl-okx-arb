@@ -381,3 +381,39 @@ fn watch_report_merges_inputs_and_guards_reports_dir() {
         "contains historical artifacts",
     );
 }
+
+#[test]
+fn archive_inspect_checks_frozen_btc_and_guards_output() {
+    let output = run(cli().args([
+        "archive-inspect",
+        "--path",
+        "backtest/data/btc_30d.json",
+        "--strict",
+    ]));
+    success(&output);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["complete"], true);
+    assert_eq!(doc["archives"][0]["okx_candles"]["matched_count"], 720);
+    assert!(doc.get("report_dir").is_none());
+    let temp = Temp::new();
+    let broken = temp.write("broken.json", "{");
+    let out = temp.0.join("reports");
+    let invalid = run(cli()
+        .args(["archive-inspect", "--strict", "--path"])
+        .arg(&broken)
+        .arg("--reports-dir")
+        .arg(&out));
+    refusal(&invalid, "strict validation");
+    assert!(!out.exists());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&invalid.stdout).unwrap()["archives"][0]["kind"],
+        "invalid"
+    );
+    refusal(
+        &run(cli()
+            .args(["archive-inspect", "--path"])
+            .arg(&broken)
+            .args(["--reports-dir", "backtest/data"])),
+        "contains historical artifacts",
+    );
+}

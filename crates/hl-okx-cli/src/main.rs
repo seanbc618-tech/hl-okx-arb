@@ -32,6 +32,15 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Audit archive coverage without modifying input files.
+    ArchiveInspect {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+        #[arg(long)]
+        strict: bool,
+    },
     /// Summarize one or more watch logs offline.
     WatchReport {
         #[arg(long, required = true)]
@@ -232,6 +241,7 @@ fn main() -> Result<()> {
         | Cmd::ReplayL2 { .. }
         | Cmd::PaperReport { .. }
         | Cmd::WatchReport { .. }
+        | Cmd::ArchiveInspect { .. }
         | Cmd::Download { .. }
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
@@ -244,6 +254,28 @@ fn main() -> Result<()> {
     }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
+        Cmd::ArchiveInspect {
+            path,
+            reports_dir,
+            strict,
+        } => {
+            if let Some(dir) = reports_dir.as_deref() {
+                let cfg = load_config(None)?;
+                validate_report_dir_under_with_rust_output(&cfg.repo_root, dir, true)?;
+            }
+            let mut doc = hl_okx_core::inspect::inspect_archives(&path)?;
+            let failed = strict && doc["complete"] != true;
+            if !failed {
+                if let Some(dir) = reports_dir.as_deref() {
+                    hl_okx_core::inspect::write_inspection(&mut doc, dir)?;
+                }
+            }
+            println!("{}", serde_json::to_string_pretty(&doc)?);
+            if failed {
+                bail!("archive inspection failed strict validation");
+            }
+            0
+        }
         Cmd::WatchReport { input, reports_dir } => {
             let cfg = load_config(None)?;
             let default = hl_okx_core::sim::default_reports(&cfg);
