@@ -32,6 +32,11 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Validate the paper configuration without writing any files.
+    ConfigCheck {
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
     /// Audit archive coverage without modifying input files.
     ArchiveInspect {
         #[arg(long)]
@@ -236,6 +241,7 @@ fn main() -> Result<()> {
     };
     let report_dir = match &cli.cmd {
         Cmd::ListStrategies
+        | Cmd::ConfigCheck { .. }
         | Cmd::Paper { .. }
         | Cmd::Scan { watch: true, .. }
         | Cmd::ReplayL2 { .. }
@@ -254,6 +260,20 @@ fn main() -> Result<()> {
     }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
+        Cmd::ConfigCheck { config } => {
+            let report = hl_okx_core::config_check::check_config(config.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if !report.ok {
+                let failed = report
+                    .checks
+                    .iter()
+                    .filter(|check| !check.ok)
+                    .map(|check| check.name)
+                    .collect::<Vec<_>>();
+                bail!("configuration failed checks: {}", failed.join(", "));
+            }
+            0
+        }
         Cmd::ArchiveInspect {
             path,
             reports_dir,

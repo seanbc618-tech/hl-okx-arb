@@ -417,3 +417,31 @@ fn archive_inspect_checks_frozen_btc_and_guards_output() {
         "contains historical artifacts",
     );
 }
+
+#[test]
+fn config_check_reports_valid_and_tampered_configurations() {
+    let output = run(cli().arg("config-check"));
+    success(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["ok"], true);
+
+    let dir = Temp::new();
+    let original = fs::read_to_string(repo().join("paper/config.yaml")).unwrap();
+    let invalid = dir.write(
+        "config.yaml",
+        &original.replacen("leverage: 2", "leverage: 4", 1),
+    );
+    let output = run(cli().args(["config-check", "--config"]).arg(&invalid));
+    assert!(!output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["ok"], false);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("shared_risk_caps, capital_and_margin")
+    );
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+
+    let malformed = dir.write("broken.yaml", "risk: [");
+    let output = run(cli().args(["config-check", "--config"]).arg(malformed));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("parse config yaml"));
+}

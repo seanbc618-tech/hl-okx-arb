@@ -49,6 +49,8 @@ paper/run.sh research-snapshot --detailed
 
 ---
 
+运行 `./paper/run.sh config-check` 可只读校验纸面配置并输出逐项 JSON 结果。使用 `--config /tmp/paper-config.yaml` 可检查配置副本。
+
 ## 2. 锁定配置与策略口径
 
 主配置位于 [paper/config.yaml](paper/config.yaml)。以下口径保持锁定（**不要为了「做出交易」放宽任何门槛或加杠杆**）：
