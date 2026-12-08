@@ -1,0 +1,273 @@
+use serde_json::Value;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn cli() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hl-okx-arb"));
+    command.current_dir(repo());
+    for key in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        command.env(key, "http://127.0.0.1:1");
+    }
+    command.env_remove("NO_PROXY").env_remove("no_proxy");
+    command
+}
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "hl-okx-cli-e2e-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("create {}: {e}", path.display()),
+            }
+        }
+    }
+
+    fn write(&self, name: &str, content: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, content).unwrap();
+        path
+    }
+
+    fn recording(&self) -> PathBuf {
+        self.write(
+            "snapshots.jsonl",
+            "{\"schema_version\":1,\"ts_ms\":1000,\"markets\":{}}\n",
+        )
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).expect("remove isolated CLI test directory");
+    }
+}
+
+fn run(command: &mut Command) -> Output {
+    command.output().expect("run CLI")
+}
+
+fn success(output: &Output) {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn refusal(output: &Output, expected: &str) {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "expected refusal: {expected}");
+    assert!(stderr.contains(expected), "{stderr}");
+}
+
+#[test]
+fn list_strategies_and_accept_succeed() {
+    let output = run(cli().arg("list-strategies"));
+    success(&output);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("hl_okx_basis"));
+    let output = run(cli().arg("accept"));
+    success(&output);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["ok"], true);
+}
+
+#[test]
+fn backtest_refresh_is_refused() {
+    refusal(&run(cli().args(["backtest", "--refresh"])), "refusing");
+}
+
+#[test]
+fn protected_dirs_are_refused() {
+    let root = repo();
+    let traversal = PathBuf::from("..")
+        .join(root.file_name().unwrap())
+        .join("research");
+    for dest in [
+        PathBuf::from("paper/reports"),
+        PathBuf::from("backtest/data"),
+        PathBuf::from("research"),
+        traversal,
+    ] {
+        for (subcommand, flag, required) in [
+            ("backtest", "--reports-dir", &[][..]),
+            (
+                "replay-l2",
+                "--reports-dir",
+                &["--input", "missing.jsonl"][..],
+            ),
+            (
+                "paper-report",
+                "--reports-dir",
+                &["--run-dir", "missing-run"][..],
+            ),
+            ("paper", "--run-dir", &[][..]),
+            ("download", "--output-dir", &[][..]),
+        ] {
+            let output = run(cli().arg(subcommand).args(required).arg(flag).arg(&dest));
+            refusal(&output, "contains historical artifacts");
+        }
+    }
+}
+
+#[test]
+fn directional_and_cross_venue_strategies_rejected_by_paper_and_replay() {
+    let temp = Temp::new();
+    let paper = temp.0.join("paper");
+    refusal(
+        &run(cli()
+            .args(["paper", "--strategy", "directional_carry", "--run-dir"])
+            .arg(&paper)),
+        "directional_carry",
+    );
+    let reports = temp.0.join("reports");
+    let output = run(cli()
+        .args(["replay-l2", "--strategy", "cross_venue_basis", "--input"])
+        .arg(temp.recording())
+        .arg("--reports-dir")
+        .arg(&reports));
+    refusal(&output, "cross_venue_basis");
+    assert!(!paper.join("events.jsonl").exists());
+    assert!(!reports.exists());
+}
+
+fn report(output: Output, stem: &str, root: &Path) -> Value {
+    success(&output);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let directory = Path::new(doc["report_dir"].as_str().unwrap());
+    assert_eq!(directory.parent(), Some(root));
+    assert!(directory
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("run_"));
+    let artifact: Value =
+        serde_json::from_slice(&fs::read(directory.join(format!("{stem}.json"))).unwrap()).unwrap();
+    assert_eq!(artifact, doc);
+    assert!(fs::read_to_string(directory.join(format!("{stem}.md")))
+        .unwrap()
+        .starts_with("# "));
+    doc
+}
+
+#[test]
+fn replay_l2_and_paper_report_cli_end_to_end() {
+    let temp = Temp::new();
+    let reports = temp.0.join("reports");
+    let output = run(cli()
+        .args(["replay-l2", "--input"])
+        .arg(temp.recording())
+        .arg("--reports-dir")
+        .arg(&reports));
+    assert_eq!(report(output, "replay_l2", &reports)["frames"], 1);
+    temp.write(
+        "events.jsonl",
+        "{\"type\":\"paper_start\",\"ts_ms\":1000}\n{\"type\":\"paper_stop\",\"ts_ms\":2000}\n",
+    );
+    temp.write("equity.csv","ts_ms,equity,fees,funding,spread_pnl,unrealized,usdc_usdt,n_positions,soft_circuit,hard_circuit,okx_usdt,hl_usdc\n1000,10000,0,0,0,0,1,0,false,false,5000,5000\n");
+    temp.write("signals.csv","ts_ms,coin,action,reason,exec_losh_bps,exec_lhso_bps,edge_losh_bps,edge_lhso_bps,threshold_bps,details_json\n1000,BTC,flat,below,1,2,3,4,32,{}\n");
+    let output = run(cli()
+        .args(["paper-report", "--run-dir"])
+        .arg(&temp.0)
+        .arg("--reports-dir")
+        .arg(&reports));
+    let doc = report(output, "paper_report", &reports);
+    assert_eq!(doc["clean_stop"], true);
+    assert_eq!(doc["signal_rows"], 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn paper_sigterm_graceful_stop_and_lock_cleanup() {
+    use std::{
+        process::Child,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    struct Running(Child);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            if matches!(self.0.try_wait(), Ok(None)) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+    }
+
+    fn wait_until(mut ready: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready() {
+            assert!(
+                Instant::now() < deadline,
+                "paper command did not reach expected state within 5 seconds"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    let temp = Temp::new();
+    let lock = temp.0.join("paper.lock");
+    let events = temp.0.join("events.jsonl");
+    let mut child = Running(
+        cli()
+            .args([
+                "paper",
+                "--duration-seconds",
+                "30",
+                "--interval-seconds",
+                "2",
+                "--run-dir",
+            ])
+            .arg(&temp.0)
+            .spawn()
+            .unwrap(),
+    );
+    wait_until(|| {
+        assert!(
+            child.0.try_wait().unwrap().is_none(),
+            "paper exited before startup"
+        );
+        lock.is_file()
+            && fs::read_to_string(&events).is_ok_and(|log| log.contains("\"type\":\"paper_start\""))
+    });
+    let signal = Command::new("kill")
+        .args(["-TERM", &child.0.id().to_string()])
+        .output()
+        .unwrap();
+    success(&signal);
+    let mut exit = None;
+    wait_until(|| {
+        exit = child.0.try_wait().unwrap();
+        exit.is_some()
+    });
+    assert!(exit.unwrap().success());
+    assert!(!lock.exists());
+    assert!(fs::read_to_string(events)
+        .unwrap()
+        .contains("\"type\":\"paper_stop\""));
+}
