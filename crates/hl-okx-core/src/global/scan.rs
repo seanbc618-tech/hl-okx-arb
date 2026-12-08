@@ -1,8 +1,8 @@
 //! Public HTTP orchestration for global scans.
 use super::{
     scoring::selected_candidates,
-    venues::{build_adapter, GlobalVenueAdapter},
-    MarketQuote,
+    venues::{build_adapter, hip3::HlHip3Adapter, GlobalVenueAdapter},
+    GlobalVenueId, MarketQuote,
 };
 use crate::{http::PublicClient, venues::paths::resolve_output_dir, Config};
 use anyhow::{ensure, Result};
@@ -24,7 +24,7 @@ impl Default for GlobalScanConfig {
     fn default() -> Self {
         Self {
             venues: VENUES.to_vec(),
-            hip3_dex: "xyz".into(),
+            hip3_dexs: vec!["xyz".into()],
             asset_classes: vec![],
             assets: vec![],
             notional_usd: 1000.,
@@ -182,9 +182,80 @@ pub fn run_global_scan(
 }
 
 fn make_adapters(config: &GlobalScanConfig) -> Vec<Box<dyn GlobalVenueAdapter>> {
-    config
-        .venues
-        .iter()
-        .map(|&id| build_adapter(id, &config.hip3_dex))
-        .collect()
+    let mut adapters: Vec<Box<dyn GlobalVenueAdapter>> = Vec::with_capacity(config.venue_count());
+    for &id in &config.venues {
+        if id == GlobalVenueId::HlHip3 {
+            for dex in &config.hip3_dexs {
+                adapters.push(Box::new(HlHip3Adapter::new(dex)));
+            }
+        } else {
+            adapters.push(build_adapter(id, ""));
+        }
+    }
+    adapters
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::load_config, global::venues::hip3::parse_hl_hip3};
+    use serde_json::json;
+
+    #[test]
+    fn multiple_hip3_builders_are_distinct_venues() -> Result<()> {
+        let cfg = load_config(None)?;
+        let options = GlobalScanConfig {
+            venues: vec![GlobalVenueId::HlHip3, GlobalVenueId::KrakenPerp],
+            hip3_dexs: vec!["xyz".into(), "flx".into()],
+            ..GlobalScanConfig::default()
+        };
+        options.validate(&cfg)?;
+        assert_eq!(options.venue_count(), 3);
+        let adapters = make_adapters(&options);
+        assert_eq!(
+            adapters.iter().map(|a| a.venue_name()).collect::<Vec<_>>(),
+            ["hl_hip3_xyz", "hl_hip3_flx", "kraken_perp"]
+        );
+        assert_eq!(GlobalScanConfig::default().venue_count(), 15);
+        let snapshots = ["xyz","flx"].map(|dex| parse_hl_hip3(&cfg,dex,&json!([
+            {"universe":[{"name":format!("{dex}:NVDA")}]},[{"midPx":"100","funding":"0.0001"}]
+        ])));
+        let opportunities = score_snapshots(&cfg, &snapshots, &options, 0).spread_opportunities;
+        assert_eq!(opportunities.len(), 2);
+        assert!(opportunities
+            .iter()
+            .any(|o| o.long_venue == "hl_hip3_xyz" && o.short_venue == "hl_hip3_flx"));
+        Ok(())
+    }
+
+    #[test]
+    fn selected_hip3_rejects_missing_invalid_and_case_insensitive_duplicates() -> Result<()> {
+        let cfg = load_config(None)?;
+        for (dexs, expected) in [
+            (vec![], "at least one"),
+            (vec![""], "invalid --hip3-dex"),
+            (vec!["x/y"], "invalid --hip3-dex"),
+            (vec!["é"], "invalid --hip3-dex"),
+            (vec!["xyz", "XYZ"], "duplicate --hip3-dex"),
+        ] {
+            let options = GlobalScanConfig {
+                venues: vec![GlobalVenueId::HlHip3],
+                hip3_dexs: dexs.into_iter().map(str::to_owned).collect(),
+                ..GlobalScanConfig::default()
+            };
+            assert!(options
+                .validate(&cfg)
+                .unwrap_err()
+                .to_string()
+                .contains(expected));
+        }
+        let options = GlobalScanConfig {
+            venues: vec![GlobalVenueId::KrakenPerp],
+            hip3_dexs: vec![],
+            ..GlobalScanConfig::default()
+        };
+        options.validate(&cfg)?;
+        assert_eq!(options.venue_count(), 1);
+        Ok(())
+    }
 }

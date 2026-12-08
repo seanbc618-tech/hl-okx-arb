@@ -21,8 +21,9 @@ pub(crate) struct GlobalScanArgs {
     /// Select a registered global venue (default all).
     #[arg(long)]
     venue: Vec<String>,
+    /// Select one or more HIP-3 builders (repeatable).
     #[arg(long, default_value = "xyz")]
-    hip3_dex: String,
+    hip3_dex: Vec<String>,
     #[arg(long, value_parser = ["crypto", "equity", "pre_ipo", "etf", "commodity", "fx"])]
     asset_class: Vec<String>,
     #[arg(long)]
@@ -150,7 +151,7 @@ fn global_scan_options(args: GlobalScanArgs) -> Result<(GlobalScanConfig, Option
         .collect::<Result<Vec<_>>>()?;
     let options = GlobalScanConfig {
         venues,
-        hip3_dex,
+        hip3_dexs: hip3_dex,
         asset_classes,
         assets: asset,
         notional_usd,

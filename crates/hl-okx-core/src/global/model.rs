@@ -121,6 +121,9 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         }
         base = left;
     }
+    if venue == "kraken_perp" {
+        base = upper.strip_prefix("PF_")?.strip_suffix("USD")?;
+    }
     if venue == "gate_perp" {
         base = base.strip_suffix("_USDT").unwrap_or(base);
     } else if venue == "backpack_perp" {
@@ -182,6 +185,8 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("okx_perp", "QNT") => "OKX.QNT",
         ("okx_perp", "AI") => "OKX.AI",
         ("lighter", "PRL") => "LIGHTER.PRL",
+        ("kraken_perp", "XBT") => "BTC",
+        ("kraken_perp", "XDG") => "DOGE",
         ("hl_hip3_xyz", "QNT") => "XYZ.QNT",
         _ => base,
     };
@@ -240,7 +245,7 @@ pub fn is_rwa_class(class: AssetClass) -> bool {
 #[derive(Clone)]
 pub struct GlobalScanConfig {
     pub venues: Vec<GlobalVenueId>,
-    pub hip3_dex: String,
+    pub hip3_dexs: Vec<String>,
     pub asset_classes: Vec<AssetClass>,
     pub assets: Vec<String>,
     pub notional_usd: f64,
@@ -252,6 +257,19 @@ pub struct GlobalScanConfig {
 }
 
 impl GlobalScanConfig {
+    pub(super) fn venue_count(&self) -> usize {
+        self.venues
+            .iter()
+            .map(|id| {
+                if *id == GlobalVenueId::HlHip3 {
+                    self.hip3_dexs.len()
+                } else {
+                    1
+                }
+            })
+            .sum()
+    }
+
     pub(crate) fn validate(&self, cfg: &Config) -> anyhow::Result<()> {
         anyhow::ensure!(!self.venues.is_empty(), "at least one venue is required");
         anyhow::ensure!(
@@ -263,14 +281,23 @@ impl GlobalScanConfig {
                 == self.venues.len(),
             "duplicate --venue"
         );
-        anyhow::ensure!(
-            !self.hip3_dex.is_empty()
-                && self
-                    .hip3_dex
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
-            "invalid --hip3-dex"
-        );
+        if self.venues.contains(&GlobalVenueId::HlHip3) {
+            anyhow::ensure!(
+                !self.hip3_dexs.is_empty(),
+                "at least one --hip3-dex is required"
+            );
+            let mut seen = BTreeSet::new();
+            for dex in &self.hip3_dexs {
+                anyhow::ensure!(
+                    !dex.is_empty() && dex.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+                    "invalid --hip3-dex {dex:?}"
+                );
+                anyhow::ensure!(
+                    seen.insert(dex.to_ascii_lowercase()),
+                    "duplicate --hip3-dex {dex:?}"
+                );
+            }
+        }
         anyhow::ensure!(
             self.notional_usd.is_finite() && self.notional_usd > 0.,
             "--notional-usd must be finite and positive"

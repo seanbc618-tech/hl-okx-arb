@@ -1479,6 +1479,36 @@ fn global_scan_rejects_invalid_options_before_creating_outputs() {
         &run(cli().args(["global-scan", "--reports-dir", "paper/reports"])),
         "historical artifacts",
     );
+    refusal(
+        &run(cli()
+            .args([
+                "global-scan",
+                "--hip3-dex",
+                "xyz",
+                "--hip3-dex",
+                "XYZ",
+                "--reports-dir",
+            ])
+            .arg(&reports)),
+        "duplicate --hip3-dex",
+    );
+    assert!(!reports.exists());
+    refusal(
+        &run(cli().args([
+            "global-scan",
+            "--venue",
+            "hl_hip3",
+            "--venue",
+            "kraken_perp",
+            "--hip3-dex",
+            "xyz",
+            "--hip3-dex",
+            "flx",
+            "--reports-dir",
+            "paper/reports",
+        ])),
+        "historical artifacts",
+    );
 }
 
 #[test]
@@ -1528,6 +1558,25 @@ fn global_watch_refuses_invalid_options_before_creating_outputs() {
         &run(cli().args(["global-watch", "--reports-dir", "paper/reports"])),
         "historical artifacts",
     );
+    for (dex, expected) in [
+        ("XYZ", "duplicate --hip3-dex"),
+        ("x/y", "invalid --hip3-dex"),
+    ] {
+        refusal(
+            &run(cli()
+                .args([
+                    "global-watch",
+                    "--hip3-dex",
+                    "xyz",
+                    "--hip3-dex",
+                    dex,
+                    "--reports-dir",
+                ])
+                .arg(&reports)),
+            expected,
+        );
+        assert!(!reports.exists());
+    }
 }
 
 #[test]

@@ -64,6 +64,7 @@ macro_rules! venue_registry {
             gate => [GatePerp("gate_perp", _dex) => gate::GatePerpAdapter::default()],
             dydx => [DydxPerp("dydx_perp", _dex) => dydx::DydxPerpAdapter],
             backpack => [BackpackPerp("backpack_perp", _dex) => backpack::BackpackPerpAdapter],
+            kraken => [KrakenPerp("kraken_perp", _dex) => kraken::KrakenPerpAdapter],
         }
     };
 }

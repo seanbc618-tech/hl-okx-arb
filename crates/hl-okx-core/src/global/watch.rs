@@ -697,7 +697,7 @@ pub fn run_global_watch(
             .timestamp_millis()
             .max(previous_ts.saturating_add(1));
         previous_ts = ts;
-        let sample = sample_from_poll(ts, scan_cfg.venues.len(), result);
+        let sample = sample_from_poll(ts, scan_cfg.venue_count(), result);
         agg.observe(cfg, &sample)?;
         serde_json::to_writer(&mut file, &sample)?;
         writeln!(file)?;

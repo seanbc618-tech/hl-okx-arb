@@ -86,7 +86,7 @@ flowchart LR
 
 Each exchange family implements the public adapter trait and registers its constructor in `global/venues/mod.rs`. Scoring consumes snapshots and depth as data. Markdown rendering consumes scored results, and the report writer publishes both files together by renaming their staged directory. Lighter's public funding endpoint supplies 8-hour-normalized decimal rates, so hourly comparisons divide those values by eight.
 
-The default registry covers fourteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `dydx_perp`, and `backpack_perp` feed the same scanner and watch pipeline. OKX converts contract counts using confirmed instrument `ctVal` and leaves funding empty. Hyperliquid main publishes hourly rates. Bybit and Bitget use published settlement periods when available. Gate converts contract depth with its published multiplier. dYdX and Backpack use indicative discovery prices and fetch executable book levels during verification.
+The default registry covers fifteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `dydx_perp`, `backpack_perp`, and `kraken_perp` feed the same scanner and watch pipeline. OKX converts contract counts using confirmed instrument `ctVal` and leaves funding empty. Hyperliquid main publishes hourly rates. Bybit and Bitget use published settlement periods when available. Gate converts contract depth with its published multiplier. dYdX and Backpack use indicative discovery prices and fetch executable book levels during verification.
 
 
 
@@ -94,3 +94,6 @@ The default registry covers fourteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`
 
 
 `global/risk.rs` compares raw oracle or index prices for matching quote currencies and USD/stablecoin crosses. It annotates Pre-IPO (`pre_ipo`) and commodity roll risks and computes fee breakeven from positive hourly funding and either the indicative spread or the verified L2 spread. `--max-index-diverge-bps` sets the warning threshold. `--clean-only` removes flagged comparability hazards and RWA market-hours warnings before L2 selection. Missing reference prices remain unknown, and a quote-currency mismatch by itself is informational. Watch summaries preserve warning tags and the median verified breakeven time, with older logs still readable.
+
+
+Kraken Futures contributes USD-quoted linear perpetuals. The adapter preserves Kraken's relative hourly funding rate, canonicalizes XBT and XDG aliases, and sorts depth before truncation. Repeating `--hip3-dex` on the scan or watch command expands the HIP-3 registry entry into separate concurrent adapters. Each builder has its own venue identity for health, opportunity matching, and depth caching.
