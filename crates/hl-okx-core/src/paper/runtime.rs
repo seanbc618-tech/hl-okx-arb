@@ -164,7 +164,7 @@ fn csv(path: &Path, header: &str, row: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn csv_row(row: impl IntoIterator<Item = String>) -> String {
+pub(crate) fn csv_row(row: impl IntoIterator<Item = String>) -> String {
     let cells: Vec<_> = row
         .into_iter()
         .map(|s| {

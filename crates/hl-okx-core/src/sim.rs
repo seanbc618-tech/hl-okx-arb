@@ -1506,6 +1506,94 @@ pub(crate) fn read_linear_archive(cfg: &Config, path: &Path) -> Result<(Value, b
     Ok((data, legacy))
 }
 
+pub(crate) struct LinearBacktestArtifacts {
+    curve: Vec<(i64, f64)>,
+    trades: Vec<Value>,
+    capital: f64,
+}
+
+fn append_csv_row(out: &mut String, fields: impl IntoIterator<Item = String>) {
+    out.push_str(&crate::paper::runtime::csv_row(fields));
+    out.push_str("\r\n");
+}
+
+fn csv_bjt(ts: i64) -> String {
+    use chrono::TimeZone;
+    crate::timeutil::bjt()
+        .timestamp_millis_opt(ts)
+        .single()
+        .map_or_else(String::new, |dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+}
+
+impl LinearBacktestArtifacts {
+    pub(crate) fn write_csv(self, dir: &Path, suffix: &str) -> Result<(PathBuf, PathBuf)> {
+        let mut equity = String::from("ts_ms,bjt,equity,drawdown_pct\r\n");
+        let mut peak = self.capital;
+        let mut hour_drawdown: f64 = 0.0;
+        let mut marks = self.curve.into_iter().peekable();
+        while let Some((ts, value)) = marks.next() {
+            peak = peak.max(value);
+            if peak > 0.0 {
+                hour_drawdown = hour_drawdown.max((peak - value) / peak * 100.0);
+            }
+            // The final bar can also contain a liquidation mark at the same timestamp.
+            // Keep the closing equity and the worst drawdown observed within that hour.
+            if marks.peek().is_some_and(|&(next_ts, _)| next_ts == ts) {
+                continue;
+            }
+            append_csv_row(
+                &mut equity,
+                [
+                    ts.to_string(),
+                    csv_bjt(ts),
+                    value.to_string(),
+                    hour_drawdown.to_string(),
+                ],
+            );
+            hour_drawdown = 0.0;
+        }
+        let mut trades = String::from("trade_id,coin,tag,opened_ms,opened_bjt,closed_ms,closed_bjt,reason,fees,funding,price_pnl,pnl,venues\r\n");
+        for trade in &self.trades {
+            let field = |key: &str| match &trade[key] {
+                Value::String(value) => value.clone(),
+                Value::Null => String::new(),
+                value => value.to_string(),
+            };
+            let venues = trade["venues"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("+");
+            let stamp = |key: &str| trade[key].as_i64().map_or_else(String::new, csv_bjt);
+            append_csv_row(
+                &mut trades,
+                [
+                    field("trade_id"),
+                    field("coin"),
+                    field("tag"),
+                    field("opened_ms"),
+                    stamp("opened_ms"),
+                    field("closed_ms"),
+                    stamp("closed_ms"),
+                    field("reason"),
+                    field("fees"),
+                    field("funding"),
+                    field("price_pnl"),
+                    field("pnl"),
+                    venues,
+                ],
+            );
+        }
+        let equity_path = dir.join(format!("backtest_equity{suffix}.csv"));
+        let trades_path = dir.join(format!("backtest_trades{suffix}.csv"));
+        fs::write(&equity_path, equity)?;
+        fs::write(&trades_path, trades)?;
+        Ok((equity_path, trades_path))
+    }
+}
+
 pub fn run_backtest_from_archive(
     cfg: &Config,
     strategy_name: Option<&str>,
@@ -1516,8 +1604,74 @@ pub fn run_backtest_from_archive(
     coin: &str,
     archive: Option<&Path>,
 ) -> Result<Value> {
+    run_backtest_capturing(
+        cfg,
+        strategy_name,
+        days,
+        refresh,
+        reports_dir,
+        write,
+        coin,
+        archive,
+        None,
+    )
+}
+
+/// Run an offline linear backtest and optionally export its equity and closed trades.
+#[allow(clippy::too_many_arguments)]
+pub fn run_backtest_with_csv(
+    cfg: &Config,
+    strategy_name: Option<&str>,
+    days: i64,
+    reports_dir: Option<&Path>,
+    write: bool,
+    coin: &str,
+    archive: Option<&Path>,
+    export_csv: bool,
+) -> Result<Value> {
+    let mut artifacts = None;
+    let report = run_backtest_capturing(
+        cfg,
+        strategy_name,
+        days,
+        false,
+        reports_dir,
+        write,
+        coin,
+        archive,
+        export_csv.then_some(&mut artifacts),
+    )?;
+    if let Some(artifacts) = artifacts.filter(|_| write) {
+        let out = reports_dir
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| rust_reports_dir(&cfg.repo_root));
+        artifacts.write_csv(&out, "")?;
+    }
+    Ok(report)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_backtest_capturing(
+    cfg: &Config,
+    strategy_name: Option<&str>,
+    days: i64,
+    refresh: bool,
+    reports_dir: Option<&Path>,
+    write: bool,
+    coin: &str,
+    archive: Option<&Path>,
+    artifacts: Option<&mut Option<LinearBacktestArtifacts>>,
+) -> Result<Value> {
     let coin = coin.to_uppercase();
     let name = resolve_strategy_name(cfg, strategy_name)?;
+    anyhow::ensure!(
+        artifacts.is_none()
+            || !matches!(
+                name.as_str(),
+                "cross_venue_basis" | "cross_venue_funding" | "okx_perp_vs_expiry"
+            ),
+        "--export-csv requires a linear strategy"
+    );
     if archive.is_some()
         && matches!(
             name.as_str(),
@@ -1595,7 +1749,7 @@ pub fn run_backtest_from_archive(
     } else {
         let mut host = BacktestHost::new(&cfg, &name, &coin)?;
         host.run_bars(&bars, &okx, &hl, interval_h, interval_source);
-        build_report(
+        let report = build_report(
             &cfg,
             &name,
             &pack,
@@ -1606,7 +1760,15 @@ pub fn run_backtest_from_archive(
             interval_h,
             interval_source,
             &coin,
-        )
+        );
+        if let Some(out) = artifacts {
+            *out = Some(LinearBacktestArtifacts {
+                curve: host.equity_curve,
+                trades: host.book.trades,
+                capital: cfg.capital_usd,
+            });
+        }
+        report
     };
     if coin == "BTC"
         && days == 30
@@ -1650,4 +1812,97 @@ pub fn run_backtest_from_archive(
 
 pub fn default_reports(cfg: &Config) -> PathBuf {
     rust_reports_dir(&cfg.repo_root)
+}
+
+#[cfg(test)]
+mod csv_tests {
+    use super::*;
+
+    #[test]
+    fn linear_csv_matches_hourly_and_trade_metrics() -> Result<()> {
+        let mut escaped = String::new();
+        append_csv_row(
+            &mut escaped,
+            ["one".into(), "comma, quote \" and \r\n".into()],
+        );
+        assert_eq!(escaped, "one,\"comma, quote \"\" and \r\n\"\r\n");
+        let cfg = crate::config::load_config(None)?;
+        let archive = cfg.repo_root.join("backtest/data/btc_30d.json");
+        let root = crate::download::report_directory(&std::env::temp_dir())?;
+        for strategy in ["hl_okx_basis", "grid"] {
+            let plain = root.join(format!("{strategy}-plain"));
+            let exported = root.join(strategy);
+            let run = |dir: &Path, export| {
+                run_backtest_with_csv(
+                    &cfg,
+                    Some(strategy),
+                    30,
+                    Some(dir),
+                    true,
+                    "BTC",
+                    Some(&archive),
+                    export,
+                )
+            };
+            let baseline = run(&plain, false)?;
+            let report = run(&exported, true)?;
+            assert_eq!(baseline["performance"], report["performance"]);
+            assert_eq!(fs::read_dir(&plain)?.count(), 2);
+            for extension in ["json", "md"] {
+                let filename = format!("backtest_{strategy}.{extension}");
+                assert_eq!(
+                    fs::read(plain.join(&filename))?,
+                    fs::read(exported.join(&filename))?
+                );
+            }
+            let equity = fs::read_to_string(exported.join("backtest_equity.csv"))?;
+            let mut rows = equity.lines();
+            assert_eq!(rows.next(), Some("ts_ms,bjt,equity,drawdown_pct"));
+            let mut timestamps = Vec::new();
+            let mut max_drawdown: f64 = 0.0;
+            let mut end_equity = 0.0;
+            for row in rows {
+                let fields: Vec<_> = row.split(',').collect();
+                assert_eq!(fields.len(), 4);
+                let ts = fields[0].parse()?;
+                timestamps.push(ts);
+                chrono::NaiveDateTime::parse_from_str(fields[1], "%Y-%m-%d %H:%M:%S")?;
+                assert_eq!(fields[1], csv_bjt(ts));
+                end_equity = fields[2].parse()?;
+                let drawdown = fields[3].parse::<f64>()?;
+                assert!(drawdown >= 0.0);
+                max_drawdown = max_drawdown.max(drawdown);
+            }
+            assert_eq!(
+                json!(timestamps.len()),
+                report["sample"]["matched_hourly_bars"]
+            );
+            assert!(timestamps.windows(2).all(|w| w[0] < w[1]));
+            assert_eq!(json!(end_equity), report["performance"]["end_equity"]);
+            assert_eq!(
+                json!(max_drawdown),
+                report["performance"]["max_drawdown_pct"]
+            );
+            let trades = fs::read_to_string(exported.join("backtest_trades.csv"))?;
+            let mut rows = trades.lines();
+            assert_eq!(rows.next(), Some("trade_id,coin,tag,opened_ms,opened_bjt,closed_ms,closed_bjt,reason,fees,funding,price_pnl,pnl,venues"));
+            let ledger: Vec<_> = rows.collect();
+            assert_eq!(json!(ledger.len()), report["performance"]["trades"]);
+            assert_eq!(ledger.is_empty(), strategy == "hl_okx_basis");
+            if let Some(row) = ledger.first() {
+                let fields: Vec<_> = row.split(',').collect();
+                let trade = &report["trades"][0];
+                assert_eq!(fields.len(), 13);
+                assert_eq!(fields[0], trade["trade_id"].as_str().unwrap());
+                assert_eq!(fields[1], "BTC");
+                assert_eq!(fields[4], csv_bjt(fields[3].parse()?));
+                assert_eq!(fields[6], csv_bjt(fields[5].parse()?));
+                assert_eq!(fields[7], trade["reason"].as_str().unwrap());
+                assert_eq!(fields[11].parse::<f64>()?, trade["pnl"].as_f64().unwrap());
+                assert!(!fields[12].is_empty());
+            }
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
 }

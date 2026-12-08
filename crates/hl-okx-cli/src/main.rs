@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 use hl_okx_core::config::load_config;
 use hl_okx_core::expiry::run_expiry_backtest;
 use hl_okx_core::intrabar;
-use hl_okx_core::sim::{run_backtest, run_backtest_from_archive};
+use hl_okx_core::sim::{run_backtest, run_backtest_with_csv};
 use hl_okx_core::strategy::{list_strategies, resolve_strategy_name};
 use hl_okx_core::stress;
 use hl_okx_core::universe_run::run_universe;
@@ -169,6 +169,9 @@ enum Cmd {
         strategy: Vec<String>,
         #[arg(long, allow_negative_numbers = true)]
         days: Option<i64>,
+        /// Export hourly equity and closed trades for linear backtests.
+        #[arg(long, conflicts_with = "venue_archive_dir")]
+        export_csv: bool,
         #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
@@ -218,6 +221,9 @@ enum Cmd {
         left: Option<String>,
         #[arg(long)]
         right: Option<String>,
+        /// Export hourly equity and closed trades for linear backtests.
+        #[arg(long)]
+        export_csv: bool,
         #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
@@ -580,6 +586,7 @@ fn main() -> Result<()> {
             pair,
             strategy,
             days,
+            export_csv,
             reports_dir,
         } => {
             let cfg = load_config(None)?;
@@ -595,12 +602,13 @@ fn main() -> Result<()> {
                     destination,
                 )?)?
             } else {
-                serde_json::to_string_pretty(&hl_okx_core::compare::compare_archives(
+                serde_json::to_string_pretty(&hl_okx_core::compare::compare_archives_with_options(
                     &cfg,
                     &archive,
                     &strategy,
                     days,
                     destination,
+                    export_csv,
                 )?)?
             };
             println!("{json}");
@@ -675,6 +683,7 @@ fn main() -> Result<()> {
             venue_archive_dir,
             left,
             right,
+            export_csv,
             reports_dir,
         } => {
             if refresh {
@@ -703,6 +712,10 @@ fn main() -> Result<()> {
             for venue in [left.as_deref(), right.as_deref()].into_iter().flatten() {
                 hl_okx_core::venues::registry::get_venue(venue)?;
             }
+            ensure!(
+                !export_csv || !(cross_venue || name == "okx_perp_vs_expiry"),
+                "--export-csv requires a linear strategy"
+            );
             let report_dir = Some(output(reports_dir.as_deref())?);
             cfg.strategy = name.clone();
             if name.starts_with("cross_venue") {
@@ -731,15 +744,15 @@ fn main() -> Result<()> {
             } else if name == "okx_perp_vs_expiry" && archive.is_none() {
                 run_expiry_backtest(&cfg, report_dir.as_deref(), true)?
             } else {
-                run_backtest_from_archive(
+                run_backtest_with_csv(
                     &cfg,
                     Some(&name),
                     days,
-                    false,
                     report_dir.as_deref(),
                     true,
                     &coin,
                     archive.as_deref(),
+                    export_csv,
                 )?
             };
             let perf = &report["performance"];

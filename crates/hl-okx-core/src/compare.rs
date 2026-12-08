@@ -2,7 +2,7 @@
 
 use crate::{
     download::report_directory,
-    sim::{read_linear_archive, run_backtest_from_archive},
+    sim::{read_linear_archive, run_backtest_capturing},
     strategy::resolve_strategy_name,
     universe::is_banned_from_cfg,
     venues::paths::resolve_output_dir,
@@ -44,6 +44,10 @@ pub struct BacktestCompareRow {
     pub max_abs_close_spread_bps: Option<f64>,
     pub soft_circuit: bool,
     pub hard_circuit: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equity_csv: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trades_csv: Option<PathBuf>,
 }
 
 /// Run every archive and strategy before creating the comparison report.
@@ -53,6 +57,18 @@ pub fn compare_archives(
     strategies: &[String],
     days: Option<i64>,
     reports_dir: &Path,
+) -> Result<BacktestCompareReport> {
+    compare_archives_with_options(cfg, archives, strategies, days, reports_dir, false)
+}
+
+/// Compare linear archive runs and optionally write equity and trade CSVs for each row.
+pub fn compare_archives_with_options(
+    cfg: &Config,
+    archives: &[PathBuf],
+    strategies: &[String],
+    days: Option<i64>,
+    reports_dir: &Path,
+    export_csv: bool,
 ) -> Result<BacktestCompareReport> {
     let destination = resolve_output_dir(&cfg.repo_root, reports_dir, true)?;
     ensure!(!archives.is_empty(), "at least one archive is required");
@@ -77,6 +93,7 @@ pub fn compare_archives(
             .collect::<Result<Vec<_>>>()?
     };
     let mut runs = Vec::new();
+    let mut exports = Vec::new();
     for archive in archives {
         let (meta, _) = read_linear_archive(cfg, archive)?;
         let coin = meta["coin"]
@@ -107,7 +124,8 @@ pub fn compare_archives(
             archive.display()
         );
         for name in &names {
-            let doc = run_backtest_from_archive(
+            let mut artifacts = None;
+            let doc = run_backtest_capturing(
                 cfg,
                 Some(name),
                 archive_days,
@@ -116,6 +134,7 @@ pub fn compare_archives(
                 false,
                 coin,
                 Some(archive),
+                export_csv.then_some(&mut artifacts),
             )
             .with_context(|| format!("{name} on {}", archive.display()))?;
             ensure!(
@@ -163,11 +182,28 @@ pub fn compare_archives(
                 max_abs_close_spread_bps: doc["spread_stats_bps"]["max_abs"].as_f64(),
                 soft_circuit: boolean("soft_circuit")?,
                 hard_circuit: boolean("hard_circuit")?,
+                equity_csv: None,
+                trades_csv: None,
             });
+            if let Some(artifacts) = artifacts {
+                exports.push(artifacts);
+            }
         }
     }
+    let report_dir = report_directory(&destination)?;
+    for (index, (row, artifacts)) in runs.iter_mut().zip(exports).enumerate() {
+        let suffix = format!(
+            "_{:02}_{}_{}",
+            index + 1,
+            row.coin.to_ascii_lowercase(),
+            row.strategy
+        );
+        let (equity, trades) = artifacts.write_csv(&report_dir, &suffix)?;
+        row.equity_csv = Some(equity);
+        row.trades_csv = Some(trades);
+    }
     let report = BacktestCompareReport {
-        report_dir: report_directory(&destination)?,
+        report_dir,
         archives: archives.to_vec(),
         strategies: names,
         runs,
@@ -379,6 +415,49 @@ pub fn compare_venue_archives(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::run_backtest_from_archive;
+
+    #[test]
+    fn csv_exports_distinguish_duplicate_archive_runs() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        let archive = cfg.repo_root.join("backtest/data/btc_30d.json");
+        let archives = [archive.clone(), archive];
+        let strategies = ["hl_okx_basis".into()];
+        let root = report_directory(&std::env::temp_dir())?;
+        let plain = compare_archives(&cfg, &archives, &strategies, None, &root)?;
+        let exported =
+            compare_archives_with_options(&cfg, &archives, &strategies, None, &root, true)?;
+        assert_eq!(fs::read_dir(&plain.report_dir)?.count(), 2);
+        assert_eq!(fs::read_dir(&exported.report_dir)?.count(), 6);
+        assert_eq!(
+            fs::read(plain.report_dir.join("backtest_compare.md"))?,
+            fs::read(exported.report_dir.join("backtest_compare.md"))?
+        );
+        for (index, (before, after)) in plain.runs.iter().zip(&exported.runs).enumerate() {
+            let before = serde_json::to_value(before)?;
+            let mut after = serde_json::to_value(after)?;
+            for kind in ["equity", "trades"] {
+                let field = format!("{kind}_csv");
+                assert!(before.get(&field).is_none());
+                let file = exported.report_dir.join(format!(
+                    "backtest_{kind}_{:02}_btc_hl_okx_basis.csv",
+                    index + 1
+                ));
+                assert_eq!(
+                    after.as_object_mut().unwrap().remove(&field),
+                    Some(serde_json::to_value(&file)?)
+                );
+                let rows = fs::read_to_string(file)?.lines().count() - 1;
+                assert_eq!(
+                    serde_json::json!(rows),
+                    before[if kind == "equity" { "bars" } else { "trades" }]
+                );
+            }
+            assert_eq!(before, after);
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
 
     #[test]
     fn venue_comparison_matches_direct_runs() -> Result<()> {

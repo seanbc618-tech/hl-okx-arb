@@ -1337,3 +1337,95 @@ fn backtest_compare_discovers_venue_archives_and_rejects_invalid_requests() {
     assert_eq!(doc["runs"][0]["left"], "hl");
     assert_eq!(doc["runs"][0]["strategy"], "cross_venue_funding");
 }
+
+#[test]
+fn linear_backtest_csv_exports_are_opt_in() {
+    let temp = Temp::new();
+    let archive = "backtest/data/btc_30d.json";
+    for command in ["backtest", "backtest-compare"] {
+        let root = temp.0.canonicalize().unwrap().join(command);
+        for enabled in [false, true] {
+            let destination = root.join(enabled.to_string());
+            let mut cmd = cli();
+            cmd.args([
+                command,
+                "--archive",
+                archive,
+                "--strategy",
+                "hl_okx_basis",
+                "--reports-dir",
+            ])
+            .arg(&destination);
+            if enabled {
+                cmd.arg("--export-csv");
+            }
+            let output = run(&mut cmd);
+            success(&output);
+            let dir = fs::read_dir(&destination)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            let extension_count = |extension: &str| {
+                fs::read_dir(&dir)
+                    .unwrap()
+                    .filter(|entry| {
+                        entry
+                            .as_ref()
+                            .unwrap()
+                            .path()
+                            .extension()
+                            .is_some_and(|e| e == extension)
+                    })
+                    .count()
+            };
+            assert_eq!(extension_count("csv"), if enabled { 2 } else { 0 });
+            if command == "backtest-compare" {
+                let doc = report(output, "backtest_compare", &destination);
+                assert_eq!(doc["runs"][0].get("equity_csv").is_some(), enabled);
+                assert_eq!(doc["runs"][0].get("trades_csv").is_some(), enabled);
+            } else if enabled {
+                let curve = fs::read_to_string(dir.join("backtest_equity.csv")).unwrap();
+                assert_eq!(curve.lines().count(), 721);
+                let ledger = fs::read_to_string(dir.join("backtest_trades.csv")).unwrap();
+                assert_eq!(ledger.lines().count(), 1);
+                assert!(ledger.starts_with("trade_id,coin,tag,"));
+            }
+        }
+    }
+
+    let refused = temp.0.join("refused");
+    for strategy in [
+        "cross_venue_basis",
+        "cross_venue_funding",
+        "okx_perp_vs_expiry",
+    ] {
+        refusal(
+            &run(cli()
+                .args([
+                    "backtest",
+                    "--strategy",
+                    strategy,
+                    "--export-csv",
+                    "--reports-dir",
+                ])
+                .arg(&refused)),
+            "requires a linear strategy",
+        );
+        assert!(!refused.exists());
+    }
+    refusal(
+        &run(cli()
+            .args([
+                "backtest-compare",
+                "--venue-archive-dir",
+                ".",
+                "--export-csv",
+                "--reports-dir",
+            ])
+            .arg(&refused)),
+        "cannot be used with",
+    );
+    assert!(!refused.exists());
+}
