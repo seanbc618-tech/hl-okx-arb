@@ -120,6 +120,16 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         }
         base = left;
     }
+    if venue == "gate_perp" {
+        base = base.strip_suffix("_USDT").unwrap_or(base);
+    } else if venue == "backpack_perp" {
+        if let Some((underlying, _)) = base
+            .strip_suffix("_PERP")
+            .and_then(|symbol| symbol.rsplit_once('_'))
+        {
+            base = underlying;
+        }
+    }
     if let Some((left, _)) = base.split_once('-') {
         base = left;
     } else if matches!(

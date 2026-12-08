@@ -61,6 +61,9 @@ macro_rules! venue_registry {
             okx => [OkxPerp("okx_perp", _dex) => okx::OkxPerpAdapter::default()],
             bybit => [BybitPerp("bybit_perp", _dex) => bybit::BybitPerpAdapter],
             bitget => [BitgetPerp("bitget_perp", _dex) => bitget::BitgetPerpAdapter],
+            gate => [GatePerp("gate_perp", _dex) => gate::GatePerpAdapter::default()],
+            dydx => [DydxPerp("dydx_perp", _dex) => dydx::DydxPerpAdapter],
+            backpack => [BackpackPerp("backpack_perp", _dex) => backpack::BackpackPerpAdapter],
         }
     };
 }

@@ -86,7 +86,7 @@ flowchart LR
 
 Each exchange family implements the public adapter trait and registers its constructor in `global/venues/mod.rs`. Scoring consumes snapshots and depth as data. Markdown rendering consumes scored results, and the report writer publishes both files together by renaming their staged directory. Lighter's public funding endpoint supplies 8-hour-normalized decimal rates, so hourly comparisons divide those values by eight.
 
-The default registry covers eleven venues. `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, and `bitget_perp` feed the same scanner and watch pipeline. OKX converts contract counts using confirmed instrument `ctVal` and leaves funding empty. Hyperliquid main publishes hourly rates. Bybit and Bitget use published settlement periods when available.
+The default registry covers fourteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `dydx_perp`, and `backpack_perp` feed the same scanner and watch pipeline. OKX converts contract counts using confirmed instrument `ctVal` and leaves funding empty. Hyperliquid main publishes hourly rates. Bybit and Bitget use published settlement periods when available. Gate converts contract depth with its published multiplier. dYdX and Backpack use indicative discovery prices and fetch executable book levels during verification.
 
 
 
