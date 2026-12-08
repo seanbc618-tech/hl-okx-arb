@@ -13,6 +13,9 @@
 
 The [CLI reference](CLI_REFERENCE.md) lists every subcommand and its options. `./paper/run.sh --help` shows the command inventory.
 
+The CLI entry point in `crates/hl-okx-cli/src/main.rs` defines the command surface and dispatches to `commands/{backtest,paper,venues,ops}.rs`. Each command owns its argument handling and calls the core library. Shared output allocation and protected-path validation live in `paths.rs`.
+
+
 `doctor` runs configuration validation, paper acceptance, six L2 stress scenarios, frozen BTC archive inspection, and protected-directory readability checks. It collects all five outcomes, reports the default paper lock as informational, and emits JSON to stdout. An explicit `--reports-dir` adds JSON and Markdown artifacts after destination validation.
 
 | Input | Command | Result |
