@@ -160,6 +160,11 @@ fn csv(path: &Path, header: &str, row: Vec<String>) -> Result<()> {
     if f.metadata()?.len() == 0 {
         writeln!(f, "{header}")?;
     }
+    writeln!(f, "{}", csv_row(row))?;
+    Ok(())
+}
+
+pub(super) fn csv_row(row: impl IntoIterator<Item = String>) -> String {
     let cells: Vec<_> = row
         .into_iter()
         .map(|s| {
@@ -170,10 +175,10 @@ fn csv(path: &Path, header: &str, row: Vec<String>) -> Result<()> {
             }
         })
         .collect();
-    writeln!(f, "{}", cells.join(","))?;
-    Ok(())
+    cells.join(",")
 }
-fn display(v: &Value) -> String {
+
+pub(super) fn display(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),

@@ -753,3 +753,54 @@ fn root_help_lists_documented_core_commands() {
         );
     }
 }
+
+#[test]
+fn replay_export_csv_is_opt_in_and_batch_paths_are_distinct() {
+    let tmp = Temp::new();
+    let input = tmp.recording();
+    let reports = tmp.0.join("reports");
+    let command = || {
+        let mut cmd = cli();
+        cmd.args(["replay-l2", "--input"])
+            .arg(&input)
+            .args(["--export-csv", "--reports-dir"])
+            .arg(&reports);
+        cmd
+    };
+    let single = report(run(&mut command()), "replay_l2", &reports);
+    let batch = report(
+        run(command().arg("--compare-strategies")),
+        "replay_l2_compare",
+        &reports,
+    );
+    let runs = batch["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 3);
+    let mut paths = std::collections::BTreeSet::new();
+    for doc in runs.iter().chain(std::iter::once(&single)) {
+        for (key,header) in [
+            ("equity_csv","ts_ms,bjt,utc,equity,drawdown_pct,fees,funding,spread_pnl,unrealized,okx_usdt,hl_usdc,usdc_usdt,open_positions,soft_circuit,hard_circuit"),
+            ("trades_csv","ts_ms,bjt,utc,event_type,coin,direction,qty,okx_px,hl_px,fee,spread_pnl,funding_amount,reason"),
+        ] {
+            let path=Path::new(doc[key].as_str().unwrap());
+            assert_eq!(path.parent().unwrap(),Path::new(doc["report_dir"].as_str().unwrap()));
+            assert!(paths.insert(path));
+            assert_eq!(fs::read_to_string(path).unwrap(),format!("{header}\n"));
+        }
+    }
+    let invalid = tmp.0.join("invalid");
+    refusal(
+        &run(cli()
+            .args([
+                "replay-l2",
+                "--export-csv",
+                "--entry-bps-grid",
+                "1",
+                "--input",
+            ])
+            .arg(&input)
+            .arg("--reports-dir")
+            .arg(&invalid)),
+        "below locked floor",
+    );
+    assert!(!invalid.exists());
+}

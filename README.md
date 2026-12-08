@@ -109,6 +109,8 @@ caffeinate -i paper/run.sh paper --duration-seconds 86400 --interval-seconds 10 
 
 可按时间顺序重复传入 `--input`，会话之间不能重叠。可独立指定 `--start-ms` 和 `--end-ms`，单位为 Unix 毫秒，两端均包含。窗口外的帧也会校验。跨会话保留仓位和风控状态，开仓确认重新计数。对照和网格回放也支持这些参数。
 
+加 `--export-csv` 可导出逐帧权益 `replay_equity.csv` 和模拟成交、资金费及结算缺口流水 `replay_trades.csv`。对照和网格回放会为每个策略与门槛写独立文件。资金费金额保留事件的原始结算币种，OKX 为 USDT，HL 为 USDC。
+
 `replay-l2 --compare-strategies` 对照运行 `hl_okx_basis`、`funding_carry` 和 `patient_funding_carry`。可加 `--entry-bps-grid 32,36,40` 扫描各策略的门槛，也可用 `--strategy NAME --entry-bps-grid ...` 单独扫描一个策略。网格值必须达到适用的锁定下限，只可收紧门槛。价差门槛主力至少 32 bps，次级保留至少 40 bps，并随更高的网格值收紧。资金费门槛至少 27 bps，同时受策略自身更高配置约束。比较和扫描生成 `replay_l2_compare.json` 和 `replay_l2_compare.md`。价差扫描沿用引擎规则，资金费反转退出也会使用调整后主力门槛的一半。
 
 `paper-report` 离线读取事件、权益和信号日志，以及可选的最终状态。它将 `paper_report.json` 和 `paper_report.md` 写入新的 `run_*` 目录，并向标准输出打印 JSON。报告根目录默认是 `paper/reports/rust`，可以用 `--reports-dir` 指定独立目录。

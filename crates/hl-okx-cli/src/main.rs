@@ -95,6 +95,9 @@ enum Cmd {
         compare_strategies: bool,
         #[arg(long)]
         entry_bps_grid: Option<String>,
+        /// Export per-frame equity and simulated trade and funding CSVs.
+        #[arg(long)]
+        export_csv: bool,
         #[arg(long)]
         reports_dir: Option<PathBuf>,
     },
@@ -409,6 +412,7 @@ fn main() -> Result<()> {
             strategy,
             compare_strategies,
             entry_bps_grid,
+            export_csv,
             reports_dir,
         } => {
             let mut cfg = load_config(None)?;
@@ -416,23 +420,28 @@ fn main() -> Result<()> {
             let default = hl_okx_core::sim::default_reports(&cfg);
             let destination = reports_dir.as_deref().unwrap_or(&default);
             validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
+            let options = hl_okx_core::paper::replay::ReplayOptions {
+                start_ms,
+                end_ms,
+                export_csv,
+            };
             let summary = if compare_strategies || entry_bps_grid.is_some() {
-                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay_batch_many(
-                    cfg,
-                    &input,
-                    destination,
-                    compare_strategies,
-                    entry_bps_grid.as_deref(),
-                    start_ms,
-                    end_ms,
-                )?)?
+                serde_json::to_string_pretty(
+                    &hl_okx_core::paper::replay::replay_batch_with_options(
+                        &cfg,
+                        &input,
+                        destination,
+                        compare_strategies,
+                        entry_bps_grid.as_deref(),
+                        options,
+                    )?,
+                )?
             } else {
-                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay_many(
+                serde_json::to_string_pretty(&hl_okx_core::paper::replay::replay_with_options(
                     cfg,
                     &input,
                     destination,
-                    start_ms,
-                    end_ms,
+                    options,
                 )?)?
             };
             println!("{summary}");

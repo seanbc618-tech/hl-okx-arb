@@ -800,6 +800,97 @@ mod replay_tests {
     }
 
     #[test]
+    fn replay_csv_matches_equity_and_settlement_events() -> Result<()> {
+        use crate::paper::replay::{replay_with_options, ReplayOptions};
+        let dir = TempDir::new("replay-csv")?;
+        let input = dir.0.join("snapshots.jsonl");
+        let cfg = crate::config::load_config(None)?;
+        let start = 60_000;
+        let boundary = crate::timeutil::HOUR_MS;
+        let mut engine = Engine::new(cfg.clone(), None, start)?;
+        let mut equities = Vec::new();
+        for (ts, price) in [
+            (start, 99.5),
+            (start + 5000, 99.5),
+            (boundary, 99.5),
+            (boundary + 5000, 100.),
+        ] {
+            let mut markets = fixture(ts, price, 100.);
+            if ts == boundary {
+                let market = markets.get_mut("BTC").unwrap();
+                market.previous_okx_time = Some(ts);
+                market.settled_okx.insert(ts, 0.0001);
+                market.settled_hl.insert(ts, 0.0002);
+                market.snap.okx_funding_time_ms = Some(ts + 8 * crate::timeutil::HOUR_MS);
+            }
+            append_frame(&input, ts, &markets)?;
+            engine.step(&markets, ts)?;
+            equities.push(engine.equity(&markets).unwrap());
+        }
+        let summary = replay_with_options(
+            cfg.clone(),
+            std::slice::from_ref(&input),
+            &dir.0,
+            ReplayOptions {
+                export_csv: true,
+                ..Default::default()
+            },
+        )?;
+        let equity = fs::read_to_string(summary.equity_csv.as_ref().unwrap())?;
+        let rows: Vec<_> = equity.lines().skip(1).collect();
+        assert_eq!(rows.len(), summary.frames - summary.empty_frames);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.split(',').nth(3).unwrap().parse::<f64>().unwrap())
+                .collect::<Vec<_>>(),
+            equities
+        );
+        assert_eq!(equities.last().copied(), summary.end_equity);
+        let trades = fs::read_to_string(summary.trades_csv.as_ref().unwrap())?;
+        let records: Vec<Vec<_>> = trades
+            .lines()
+            .skip(1)
+            .map(|row| row.split(',').collect())
+            .collect();
+        assert_eq!(
+            records.iter().map(|row| row[3]).collect::<Vec<_>>(),
+            ["open", "funding_okx", "funding_hl", "close"]
+        );
+        for (row, event) in records.iter().zip(engine.events.iter().filter(|ev| {
+            matches!(
+                ev["type"].as_str(),
+                Some("open" | "close" | "funding_okx" | "funding_hl")
+            )
+        })) {
+            assert_eq!(row[4], event["coin"]);
+            if row[3].starts_with("funding_") {
+                assert_eq!(row[11].parse::<f64>()?, event["amount"].as_f64().unwrap());
+            }
+        }
+        assert_eq!(records[0][5], "losh");
+        assert_eq!(records[3][5], "losh");
+        assert_eq!(
+            records[3][10].parse::<f64>()?,
+            engine.state.portfolio.spread_pnl
+        );
+        let charged = records[0][9].parse::<f64>()? + records[3][9].parse::<f64>()?;
+        assert_eq!(charged, summary.fees_paid);
+        let plain = replay(cfg, &input, &dir.0)?;
+        let mut exported = serde_json::to_value(summary)?;
+        let mut default = serde_json::to_value(&plain)?;
+        for key in ["report_dir", "equity_csv", "trades_csv"] {
+            exported.as_object_mut().unwrap().remove(key);
+            default.as_object_mut().unwrap().remove(key);
+        }
+        assert_eq!(exported, default);
+        let written: Value =
+            serde_json::from_slice(&fs::read(plain.report_dir.join("replay_l2.json"))?)?;
+        assert!(written.get("equity_csv").is_none() && written.get("trades_csv").is_none());
+        assert_eq!(fs::read_dir(plain.report_dir)?.count(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn replay_confirms_enters_and_closes_with_engine_accounting() -> Result<()> {
         let dir = TempDir::new("trade")?;
         let input = dir.0.join("frames.jsonl");
