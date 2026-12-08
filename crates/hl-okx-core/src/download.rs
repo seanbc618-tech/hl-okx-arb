@@ -278,6 +278,14 @@ pub fn report_directory(parent: &Path) -> Result<PathBuf> {
     Ok(directory)
 }
 
+fn bitget_previous_page_end(oldest: i64, cursor: i64) -> Result<i64> {
+    ensure!(oldest < cursor, "Bitget pagination stalled");
+    // Bitget rounds the boundary down and can exclude it. Keep the
+    // previous page's oldest hour aligned; trim deduplicates any overlap.
+    ensure!(oldest % HOUR_MS == 0, "unaligned Bitget candle timestamp");
+    Ok(oldest)
+}
+
 /// Archive one venue's public hourly closes and settled funding.
 pub fn venue_history(
     cfg: &Config,
@@ -415,8 +423,7 @@ pub fn venue_history(
                 if oldest <= start {
                     break;
                 }
-                ensure!(oldest < cursor, "Bitget pagination stalled");
-                cursor = oldest - 1;
+                cursor = bitget_previous_page_end(oldest, cursor)?;
                 throttle();
             }
             for page in 1..=20 {
@@ -625,6 +632,16 @@ pub fn fx_history(start: i64, end: i64, out: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bitget_page_boundary_keeps_the_preceding_hour_reachable() {
+        let oldest = 41 * HOUR_MS;
+        assert_eq!(
+            bitget_previous_page_end(oldest, 240 * HOUR_MS).unwrap(),
+            oldest
+        );
+        assert!(bitget_previous_page_end(oldest, oldest).is_err());
+    }
 
     #[test]
     fn trim_preserves_missing_hours_and_excludes_end() {
