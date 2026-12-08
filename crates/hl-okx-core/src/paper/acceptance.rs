@@ -569,3 +569,123 @@ mod recording_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+    use crate::paper::{record::append_frame, replay::replay};
+    use std::{fs, path::PathBuf};
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(name: &str) -> Result<Self> {
+            let path =
+                std::env::temp_dir().join(format!("hl-okx-replay-{name}-{}", std::process::id()));
+            fs::create_dir(&path)?;
+            Ok(Self(path))
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).expect("remove isolated replay test directory");
+        }
+    }
+
+    #[test]
+    fn flat_replay_writes_reports() -> Result<()> {
+        let dir = TempDir::new("flat")?;
+        let input = dir.0.join("frames.jsonl");
+        for ts in [60_000, 65_000, 70_000] {
+            let markets = if ts == 65_000 {
+                Markets::new()
+            } else {
+                fixture(ts, 100.0, 100.0)
+            };
+            append_frame(&input, ts, &markets)?;
+        }
+        let summary = replay(crate::config::load_config(None)?, &input, &dir.0)?;
+        assert_eq!(
+            (summary.frames, summary.empty_frames, summary.closed_trades),
+            (3, 1, 0)
+        );
+        assert_eq!(summary.max_drawdown_pct, 0.0);
+        assert_eq!(summary.net_pnl, Some(0.0));
+        assert_eq!(summary.per_coin["BTC"].frames_seen, 2);
+        let doc: Value =
+            serde_json::from_slice(&fs::read(summary.report_dir.join("replay_l2.json"))?)?;
+        assert_eq!(doc, serde_json::to_value(&summary)?);
+        assert!(
+            fs::read_to_string(summary.report_dir.join("replay_l2.md"))?.contains("## Per coin")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn replay_confirms_enters_and_closes_with_engine_accounting() -> Result<()> {
+        let dir = TempDir::new("trade")?;
+        let input = dir.0.join("frames.jsonl");
+        let cfg = crate::config::load_config(None)?;
+        let mut direct = Engine::new(cfg.clone(), None, 60_000)?;
+        for (ts, price) in [(60_000, 99.5), (65_000, 99.5), (70_000, 100.0)] {
+            let markets = fixture(ts, price, 100.0);
+            append_frame(&input, ts, &markets)?;
+            direct.step(&markets, ts)?;
+        }
+        let summary = replay(cfg, &input, &dir.0)?;
+        let wallet = &direct.state.portfolio;
+        assert_eq!(summary.closed_trades, 1);
+        assert_eq!(summary.per_coin["BTC"].closed_trades, 1);
+        assert_eq!(summary.open_positions_at_end, 0);
+        assert!(summary.fees_paid > 0.0);
+        assert_eq!(summary.fees_paid, wallet.fees);
+        assert_eq!(summary.funding_settled, wallet.funding);
+        assert_eq!(
+            summary.realized_pnl,
+            wallet.spread_pnl + wallet.funding - wallet.fees
+        );
+        assert!((summary.net_pnl.unwrap() - summary.realized_pnl).abs() < 1e-9);
+        assert_eq!(summary.unrealized_pnl, Some(0.0));
+        assert!(summary.report_dir.join("replay_l2.md").is_file());
+        assert!(summary.report_dir.join("replay_l2.json").is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn replay_rejects_invalid_streams_without_creating_reports() -> Result<()> {
+        let dir = TempDir::new("invalid")?;
+        let input = dir.0.join("frames.jsonl");
+        let reports = dir.0.join("reports");
+        let cfg = crate::config::load_config(None)?;
+        let valid = r#"{"schema_version":1,"ts_ms":42,"markets":{}}"#;
+        for (contents, error) in [
+            (String::new(), "0 frames"),
+            (format!("{valid}\n{{\n"), "line 2"),
+            (
+                valid.replace(":1,", ":2,"),
+                "unsupported market frame schema_version",
+            ),
+            (format!("{valid}\n{valid}\n"), "non-increasing timestamp"),
+            (
+                format!("{valid}\n{}\n", valid.replace(":42,", ":41,")),
+                "non-increasing timestamp",
+            ),
+        ] {
+            fs::write(&input, contents)?;
+            let result = replay(cfg.clone(), &input, &reports);
+            assert!(
+                format!("{:#}", result.err().expect("invalid replay accepted")).contains(error)
+            );
+            assert!(!reports.exists());
+        }
+        fs::write(&input, valid)?;
+        for name in ["directional_carry", "grid", "cross_venue_basis"] {
+            let mut config = cfg.clone();
+            config.strategy = name.into();
+            assert!(replay(config, &input, &reports).is_err());
+            assert!(!reports.exists());
+        }
+        assert!(replay(cfg, &dir.0.join("missing"), &reports).is_err());
+        assert!(!reports.exists());
+        Ok(())
+    }
+}

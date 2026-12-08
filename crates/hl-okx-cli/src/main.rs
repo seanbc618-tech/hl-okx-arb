@@ -32,6 +32,15 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Replay recorded public L2 frames offline.
+    ReplayL2 {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        strategy: Option<String>,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Run the deterministic paper acceptance replay.
     Accept,
     /// Archive a public market research snapshot.
@@ -189,6 +198,7 @@ fn main() -> Result<()> {
     let report_dir = match &cli.cmd {
         Cmd::ListStrategies
         | Cmd::Paper { .. }
+        | Cmd::ReplayL2 { .. }
         | Cmd::Download { .. }
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
@@ -201,6 +211,20 @@ fn main() -> Result<()> {
     }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
+        Cmd::ReplayL2 {
+            input,
+            strategy,
+            reports_dir,
+        } => {
+            let mut cfg = load_config(None)?;
+            cfg.strategy = resolve_strategy_name(&cfg, strategy.as_deref())?;
+            let default = hl_okx_core::sim::default_reports(&cfg);
+            let destination = reports_dir.as_deref().unwrap_or(&default);
+            validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
+            let summary = hl_okx_core::paper::replay::replay(cfg, &input, destination)?;
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+            0
+        }
         Cmd::Download {
             coin,
             days,
@@ -469,6 +493,14 @@ fn validate_report_dir(dir: &std::path::Path) -> Result<()> {
 }
 
 fn validate_report_dir_under(repo_root: &std::path::Path, dir: &std::path::Path) -> Result<()> {
+    validate_report_dir_under_with_rust_output(repo_root, dir, false)
+}
+
+fn validate_report_dir_under_with_rust_output(
+    repo_root: &std::path::Path,
+    dir: &std::path::Path,
+    allow_rust: bool,
+) -> Result<()> {
     use std::path::Component;
 
     let root = std::fs::canonicalize(repo_root)?;
@@ -503,6 +535,9 @@ fn validate_report_dir_under(repo_root: &std::path::Path, dir: &std::path::Path)
                 }
             }
         }
+    }
+    if allow_rust && resolved == root.join("paper/reports/rust") {
+        return Ok(());
     }
     for protected in ["paper/reports", "backtest/data", "research"] {
         if resolved.starts_with(root.join(protected)) {

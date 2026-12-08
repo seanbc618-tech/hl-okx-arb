@@ -74,11 +74,18 @@ paper/run.sh research-snapshot --detailed
 ```bash
 # 短时前台验证（2 分钟）
 paper/run.sh paper --duration-seconds 120 --interval-seconds 10 --run-dir /tmp/hl-okx-paper-run
+paper/run.sh paper --duration-seconds 120 --interval-seconds 10 --record-books --run-dir /tmp/hl-okx-record
+paper/run.sh replay-l2 --input /tmp/hl-okx-record/snapshots.jsonl --reports-dir /tmp/hl-okx-replay
 
 # 24 小时墙钟运行示例（macOS 建议套 caffeinate -i 防系统休眠）
 caffeinate -i paper/run.sh paper --duration-seconds 86400 --interval-seconds 10 \
   --run-dir paper/logs/rust_24h_$(date +%Y%m%d)
 ```
+
+`--record-books` 默认关闭。启用后，纸面进程将有效行情帧追加到运行目录中的 `snapshots.jsonl`，默认日志目录为 `paper/logs`。
+
+`replay-l2` 从初始纸面资本离线重跑录制帧，沿用当前配置及纸面引擎。可用 `--strategy NAME` 选择支持纸面运行的策略。默认在 `paper/reports/rust/run_*` 写入 `replay_l2.json` 和 `replay_l2.md`，并向标准输出打印 JSON 摘要。结束权益使用最近一个非空帧，若该帧缺少所持标的的快照则显示未知。期末持仓按当时盘口盯市。已实现损益为已实现价差加已结算资金费减已付费用。每币资金费差为两所公布费率的原始差值，两个费率各自对应其结算周期。软熔断由回撤触发，日亏损熔断为硬熔断。
+
 
 - **节拍与停机**：默认每 `10 秒` 启动一轮（抓取与处理计入该周期），落在 `3–15 秒` 确认窗口内。支持 `Ctrl+C`（`SIGINT`）和 `kill -TERM`（`SIGTERM`）优雅停机——自动写入 `paper_stop` 并删除 `paper.lock`；若历史进程异常强杀遗留失效锁文件，启动时会自动检测 PID 存活状态并回收死锁。停机路径默认**不清仓**，退出后以 `state.json` 与 `events.jsonl` 为准。
 - **结构化日志**：
