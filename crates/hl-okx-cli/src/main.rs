@@ -32,6 +32,13 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Summarize a paper run directory offline.
+    PaperReport {
+        #[arg(long)]
+        run_dir: PathBuf,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Replay recorded public L2 frames offline.
     ReplayL2 {
         #[arg(long)]
@@ -199,6 +206,7 @@ fn main() -> Result<()> {
         Cmd::ListStrategies
         | Cmd::Paper { .. }
         | Cmd::ReplayL2 { .. }
+        | Cmd::PaperReport { .. }
         | Cmd::Download { .. }
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
@@ -211,6 +219,18 @@ fn main() -> Result<()> {
     }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
+        Cmd::PaperReport {
+            run_dir,
+            reports_dir,
+        } => {
+            let cfg = load_config(None)?;
+            let default = hl_okx_core::sim::default_reports(&cfg);
+            let destination = reports_dir.as_deref().unwrap_or(&default);
+            validate_report_dir_under_with_rust_output(&cfg.repo_root, destination, true)?;
+            let report = hl_okx_core::paper::report::summarize_run(&run_dir, destination)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            0
+        }
         Cmd::ReplayL2 {
             input,
             strategy,

@@ -4,4 +4,5 @@ pub mod execution;
 pub mod market;
 pub mod record;
 pub mod replay;
+pub mod report;
 pub mod runtime;
