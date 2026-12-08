@@ -90,6 +90,7 @@ paper/run.sh research-snapshot --detailed
 # 短时前台验证（2 分钟）
 paper/run.sh paper --duration-seconds 120 --interval-seconds 10 --run-dir /tmp/hl-okx-paper-run
 paper/run.sh paper --duration-seconds 120 --interval-seconds 10 --record-books --run-dir /tmp/hl-okx-record
+paper/run.sh snapshots-inspect --input /tmp/hl-okx-record/snapshots.jsonl --strict
 paper/run.sh replay-l2 --input /tmp/hl-okx-record/snapshots.jsonl --reports-dir /tmp/hl-okx-replay
 paper/run.sh replay-l2 --input /tmp/session-a/snapshots.jsonl --input /tmp/session-b/snapshots.jsonl --start-ms 1796083200000 --end-ms 1796086800000 --reports-dir /tmp/hl-okx-replay
 paper/run.sh paper-report --run-dir /tmp/hl-okx-record --reports-dir /tmp/hl-okx-paper-report
@@ -100,6 +101,8 @@ caffeinate -i paper/run.sh paper --duration-seconds 86400 --interval-seconds 10 
 ```
 
 `--record-books` 默认关闭。启用后，纸面进程将有效行情帧追加到运行目录中的 `snapshots.jsonl`，默认日志目录为 `paper/logs`。
+
+`snapshots-inspect` 可在回放前离线检查录制完整性、轮询间隔、盘口价差和深度、盘口年龄与标记价偏差。可重复传入 `--input`，每个文件独立统计。默认只输出 JSON。可用 `--reports-dir` 另存 JSON 和 Markdown。加 `--strict` 后，任何文件无效都会返回非零状态，并跳过报告文件输出。
 
 `replay-l2` 从初始纸面资本离线重跑录制帧，沿用当前配置及纸面引擎。可用 `--strategy NAME` 选择支持纸面运行的策略。默认在 `paper/reports/rust/run_*` 写入 `replay_l2.json` 和 `replay_l2.md`，并向标准输出打印 JSON 摘要。结束权益使用最近一个非空帧，若该帧缺少所持标的的快照则显示未知。期末持仓按当时盘口盯市。已实现损益为已实现价差加已结算资金费减已付费用。每币资金费差为两所公布费率的原始差值，两个费率各自对应其结算周期。软熔断由回撤触发，日亏损熔断为硬熔断。
 

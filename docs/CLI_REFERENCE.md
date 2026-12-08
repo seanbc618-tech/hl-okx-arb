@@ -2,7 +2,7 @@
 
 Run from the repository root. All commands support `-h, --help`; use `./paper/run.sh help <command>` to display command help. The wrapper also supports `./paper/run.sh test` and forwards any remaining arguments to `cargo test --workspace --locked`.
 
-Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`. `doctor`, `archive-inspect`, and `stress-l2` write only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
+Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`. `doctor`, `snapshots-inspect`, `archive-inspect`, and `stress-l2` write only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
 
 ## Paper, replay and reports
 
@@ -14,6 +14,7 @@ Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` 
 | `stress-l2` | Optional `--reports-dir <DIR>`. Drives six deterministic offline scenarios through the paper engine. Prints JSON and exits nonzero if a scenario fails. |
 | `accept` | None. Runs the deterministic paper acceptance scenario and prints JSON. |
 | `paper` | `--duration-seconds <N>` (120), `--interval-seconds <N>` (10), `--strategy <NAME>`, `--run-dir <DIR>`, `--record-books`. By default logs go to `paper/logs` and state to `paper/state`. An explicit run directory holds both. |
+| `snapshots-inspect` | Required repeatable `--input <PATH>`, one session per file. Validates JSONL and reports gaps, FX, spread, top-of-book depth, exchange book age and mark divergence. Optional `--reports-dir <DIR>` saves JSON and Markdown. With `--strict`, any invalid session exits nonzero before writing reports. |
 | `replay-l2` | Repeatable required `--input <PATH>`. Optional inclusive `--start-ms <i64>` and `--end-ms <i64>` (Unix milliseconds). Optional `--strategy <NAME>`, `--compare-strategies`, `--entry-bps-grid <CSV>`, `--reports-dir <DIR>`. Compare conflicts with an explicit strategy and runs `hl_okx_basis`, `funding_carry`, and `patient_funding_carry`. Grid values must be finite and can only tighten the active floors. |
 | `paper-report` | Required `--run-dir <DIR>`. Repeatable `--compare-dir <DIR>` enables multi-run comparison. Optional `--reports-dir <DIR>`. |
 | `scan` | `--watch`, `--duration-seconds <N>` (300), `--interval-seconds <N>` (15), `--reports-dir <DIR>`. Duration and interval apply to watch mode. Without watch it takes a single public scan. |
@@ -31,6 +32,7 @@ demo="$(mktemp -d /tmp/hl-okx-cli.XXXXXX)"
 cp paper/config.yaml "$demo/config.yaml"
 ./paper/run.sh config-check --config "$demo/config.yaml"
 ./paper/run.sh paper --duration-seconds 25 --interval-seconds 10 --record-books --run-dir "$demo/paper"
+./paper/run.sh snapshots-inspect --input "$demo/paper/snapshots.jsonl" --strict
 ./paper/run.sh replay-l2 --input "$demo/paper/snapshots.jsonl" --compare-strategies --entry-bps-grid 32,36,40 --reports-dir "$demo/reports"
 ./paper/run.sh replay-l2 --input /tmp/session-a/snapshots.jsonl --input /tmp/session-b/snapshots.jsonl --start-ms 1796083200000 --end-ms 1796086800000 --reports-dir "$demo/reports"
 ./paper/run.sh paper-report --run-dir "$demo/paper" --reports-dir "$demo/reports"

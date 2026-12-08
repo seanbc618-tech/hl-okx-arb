@@ -15,7 +15,7 @@ use std::{
 type Counts = BTreeMap<String, usize>;
 
 #[derive(Default, Serialize)]
-struct Stats {
+pub(super) struct Stats {
     min: Option<f64>,
     p50: Option<f64>,
     median: Option<f64>,
@@ -24,7 +24,7 @@ struct Stats {
     mean: Option<f64>,
 }
 impl Stats {
-    fn compute(mut values: Vec<f64>) -> Self {
+    pub(super) fn compute(mut values: Vec<f64>) -> Self {
         if values.is_empty() {
             return Self::default();
         }

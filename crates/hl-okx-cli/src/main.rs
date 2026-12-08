@@ -47,6 +47,15 @@ enum Cmd {
         #[arg(long)]
         config: Option<PathBuf>,
     },
+    /// Inspect recorded L2 snapshot sessions offline.
+    SnapshotsInspect {
+        #[arg(long, required = true)]
+        input: Vec<PathBuf>,
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+        #[arg(long)]
+        strict: bool,
+    },
     /// Audit archive coverage without modifying input files.
     ArchiveInspect {
         #[arg(long)]
@@ -264,6 +273,7 @@ fn main() -> Result<()> {
         | Cmd::PaperReport { .. }
         | Cmd::WatchReport { .. }
         | Cmd::ArchiveInspect { .. }
+        | Cmd::SnapshotsInspect { .. }
         | Cmd::Download { .. }
         | Cmd::DownloadVenue { .. }
         | Cmd::DownloadFx { .. }
@@ -313,6 +323,27 @@ fn main() -> Result<()> {
                     .map(|check| check.name)
                     .collect::<Vec<_>>();
                 bail!("configuration failed checks: {}", failed.join(", "));
+            }
+            0
+        }
+        Cmd::SnapshotsInspect {
+            input,
+            reports_dir,
+            strict,
+        } => {
+            use hl_okx_core::paper::inspect_snapshots::{inspect_snapshots, write_report};
+            let cfg = load_config(None)?;
+            if let Some(dir) = reports_dir.as_deref() {
+                validate_report_dir_under_with_rust_output(&cfg.repo_root, dir, true)?;
+            }
+            let mut report = inspect_snapshots(&cfg, &input)?;
+            let failed = strict && !report.ok;
+            if let Some(dir) = reports_dir.as_deref().filter(|_| !failed) {
+                write_report(&mut report, dir)?;
+            }
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if failed {
+                bail!("snapshot inspection failed strict validation");
             }
             0
         }

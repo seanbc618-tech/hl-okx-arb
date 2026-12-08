@@ -628,3 +628,53 @@ fn doctor_is_offline_and_only_writes_when_requested() {
     assert_eq!(doc["checks"][3]["name"], "frozen_btc_archive");
     assert_eq!(doc["checks"][4]["ok"], true);
 }
+
+#[test]
+fn snapshots_inspect_is_read_only_and_strict_failures_create_no_reports() {
+    let tmp = Temp::new();
+    let input = tmp.recording();
+    let bytes = fs::read(&input).unwrap();
+    let output = run(cli()
+        .args(["snapshots-inspect", "--input"])
+        .arg(&input)
+        .arg("--strict"));
+    success(&output);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["ok"], true);
+    assert_eq!(doc["sessions"][0]["frames"], 1);
+    assert!(doc["report_dir"].is_null());
+    assert_eq!(tmp.0.read_dir().unwrap().count(), 1);
+    assert_eq!(fs::read(&input).unwrap(), bytes);
+    let corrupt = tmp.write("corrupt.jsonl", "{");
+    let reports = tmp.0.join("reports");
+    let output = run(cli()
+        .args(["snapshots-inspect", "--input"])
+        .arg(&input)
+        .arg("--input")
+        .arg(&corrupt)
+        .args(["--strict", "--reports-dir"])
+        .arg(&reports));
+    refusal(&output, "strict validation");
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["sessions"][0]["valid"], true);
+    assert_eq!(doc["sessions"][1]["valid"], false);
+    assert!(!reports.exists());
+    refusal(
+        &run(cli()
+            .args(["snapshots-inspect", "--input"])
+            .arg(&input)
+            .args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+    let doc = report(
+        run(cli()
+            .args(["snapshots-inspect", "--input"])
+            .arg(&corrupt)
+            .arg("--reports-dir")
+            .arg(&reports)),
+        "snapshots_inspect",
+        &reports,
+    );
+    assert_eq!(doc["ok"], false);
+    assert_eq!(fs::read_to_string(corrupt).unwrap(), "{");
+}
