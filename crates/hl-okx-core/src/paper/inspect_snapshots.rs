@@ -1,6 +1,7 @@
 //! Read-only integrity and L2 diagnostics for recorded paper frames.
 
-use super::{record::read_frames, report::Stats};
+use super::record::read_frames;
+use crate::stats::SummaryStats;
 use crate::{
     download::report_directory, timeutil::clocks, types::Book, universe::is_banned_from_cfg, Config,
 };
@@ -32,7 +33,7 @@ pub struct SnapshotSession {
     start_bjt: Option<String>,
     end_bjt: Option<String>,
     non_increasing_timestamps: usize,
-    poll_gap_seconds: Stats,
+    poll_gap_seconds: SummaryStats,
     fx_min: Option<f64>,
     fx_max: Option<f64>,
     fx_missing_count: usize,
@@ -44,12 +45,12 @@ pub struct SnapshotSession {
 struct CoinSnapshotStats {
     frames_seen: usize,
     blacklisted_count: usize,
-    okx_spread_bps: Stats,
-    hl_spread_bps: Stats,
-    okx_book_age_ms: Stats,
-    hl_book_age_ms: Stats,
-    okx_mark_mid_diverge_bps: Stats,
-    hl_mark_mid_diverge_bps: Stats,
+    okx_spread_bps: SummaryStats,
+    hl_spread_bps: SummaryStats,
+    okx_book_age_ms: SummaryStats,
+    hl_book_age_ms: SummaryStats,
+    okx_mark_mid_diverge_bps: SummaryStats,
+    hl_mark_mid_diverge_bps: SummaryStats,
     min_okx_top_notional_usd: Option<f64>,
     min_hl_top_notional_usd: Option<f64>,
     raw_basis_abs_bps_max: Option<f64>,
@@ -114,12 +115,12 @@ impl From<CoinSamples> for CoinSnapshotStats {
         Self {
             frames_seen: s.frames_seen,
             blacklisted_count: s.blacklisted_count,
-            okx_spread_bps: Stats::compute(s.okx.spreads),
-            hl_spread_bps: Stats::compute(s.hl.spreads),
-            okx_book_age_ms: Stats::compute(s.okx.ages),
-            hl_book_age_ms: Stats::compute(s.hl.ages),
-            okx_mark_mid_diverge_bps: Stats::compute(s.okx.divergence),
-            hl_mark_mid_diverge_bps: Stats::compute(s.hl.divergence),
+            okx_spread_bps: SummaryStats::compute(s.okx.spreads),
+            hl_spread_bps: SummaryStats::compute(s.hl.spreads),
+            okx_book_age_ms: SummaryStats::compute(s.okx.ages),
+            hl_book_age_ms: SummaryStats::compute(s.hl.ages),
+            okx_mark_mid_diverge_bps: SummaryStats::compute(s.okx.divergence),
+            hl_mark_mid_diverge_bps: SummaryStats::compute(s.hl.divergence),
             min_okx_top_notional_usd: s.okx.min_top,
             min_hl_top_notional_usd: s.hl.min_top,
             raw_basis_abs_bps_max: s.max_basis,
@@ -224,7 +225,7 @@ fn inspect_session(cfg: &Config, path: &Path) -> SnapshotSession {
     };
     session.start_bjt = session.start_ts_ms.and_then(bjt);
     session.end_bjt = session.end_ts_ms.and_then(bjt);
-    session.poll_gap_seconds = Stats::compute(gaps);
+    session.poll_gap_seconds = SummaryStats::compute(gaps);
     session.per_coin = coins
         .into_iter()
         .map(|(coin, stats)| (coin, stats.into()))

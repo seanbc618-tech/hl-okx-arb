@@ -1602,6 +1602,8 @@ pub fn run_scan(
 }
 
 /// Test helper: quotes keyed by "venue|coin".
+// Keep the owning signature for existing callers.
+#[allow(clippy::needless_pass_by_value)]
 pub fn scan_from_keyed(
     cfg: &Config,
     quotes: Map<String, Value>,

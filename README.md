@@ -10,7 +10,7 @@ Rust 工程文档见 [架构与风控](docs/ARCHITECTURE.md) 和 [CLI 命令参�
 
 ## 1. 环境与快速开始
 
-需要 Rust **1.88 或更新**（本机已用 `rustc 1.100.1` 验证）和可访问 OKX / Hyperliquid 等公开接口的网络。日常命令可直接用 `cargo` 或封装脚本 [paper/run.sh](paper/run.sh) 执行。
+需要 Rust **1.88 或更新**（本机已用 `rustc 1.100.1` 验证）。行情采集类命令需要可访问相应公开接口的网络。日常命令可直接用 `cargo` 或封装脚本 [paper/run.sh](paper/run.sh) 执行。
 
 ```bash
 # 离线单测 + 数值一致性回归（35 项测试，不碰外网、不覆盖锁定文件）

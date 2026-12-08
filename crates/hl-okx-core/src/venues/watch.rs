@@ -156,21 +156,16 @@ impl WatchAggregator {
         let mut pairs: Vec<_> = self
             .pairs
             .into_iter()
-            .map(|((coin, pair), mut s)| {
-                s.spreads.sort_by(f64::total_cmp);
-                let quantile = |p: f64| {
-                    let position = p * s.spreads.len().checked_sub(1)? as f64;
-                    let low = s.spreads[position.floor() as usize];
-                    Some(low + (s.spreads[position.ceil() as usize] - low) * position.fract())
-                };
+            .map(|((coin, pair), s)| {
+                let spread = crate::stats::SummaryStats::compute(s.spreads);
                 PairStats {
                     coin,
                     pair,
                     hurdle_bps: s.hurdle,
                     samples_seen: s.seen,
-                    max_exec_spread_bps: s.spreads.last().copied(),
-                    p50_exec_spread_bps: quantile(0.5),
-                    p95_exec_spread_bps: quantile(0.95),
+                    max_exec_spread_bps: spread.max,
+                    p50_exec_spread_bps: spread.p50,
+                    p95_exec_spread_bps: spread.p95,
                     max_net_edge_bps: s.max_net,
                     clear_samples: s.clears,
                     clear_rate_pct: 100. * s.clears as f64 / s.seen as f64,

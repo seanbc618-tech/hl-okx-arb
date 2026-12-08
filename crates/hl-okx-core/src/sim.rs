@@ -1277,7 +1277,7 @@ fn build_report(
     })
 }
 
-pub(crate) fn gap_report(strategy: &str, coin: &str, reason: &str, coverage: Value) -> Value {
+pub(crate) fn gap_report(strategy: &str, coin: &str, reason: &str, coverage: &Value) -> Value {
     json!({
         "strategy":strategy,"coin":coin,"status":"INVALID_DECLARED_GAP","coverage":coverage,
         "performance":{"trades":null,"pnl":null,"entered":null,"end_equity":null,"max_drawdown_pct":null},
@@ -1574,7 +1574,7 @@ pub fn run_backtest_from_archive(
             &name,
             &coin,
             "incomplete candles or settled funding",
-            coverage.clone(),
+            &coverage,
         );
         gap["sample"] = coverage;
         gap

@@ -35,7 +35,7 @@ fn require(failures: &mut Failures, valid: bool, detail: impl Into<String>) {
     }
 }
 
-fn finish(report: &mut ConfigCheckReport, name: &'static str, failures: Failures) {
+fn finish(report: &mut ConfigCheckReport, name: &'static str, failures: &[String]) {
     report
         .issues
         .extend(failures.iter().map(|f| format!("{name}: {f}")));
@@ -86,7 +86,7 @@ pub fn check_config(path: Option<&Path>) -> Result<ConfigCheckReport> {
             format!("{field} must be finite and positive (got {value})"),
         );
     }
-    finish(&mut report, "shared_risk_caps", shared);
+    finish(&mut report, "shared_risk_caps", &shared);
 
     let mut capital = Failures::new();
     for (valid, detail) in [
@@ -116,7 +116,7 @@ pub fn check_config(path: Option<&Path>) -> Result<ConfigCheckReport> {
     ] {
         require(&mut capital, valid, detail);
     }
-    finish(&mut report, "capital_and_margin", capital);
+    finish(&mut report, "capital_and_margin", &capital);
 
     let mut costs = Failures::new();
     let (taker, slip) = taker_leg_bps(&cfg);
@@ -143,7 +143,7 @@ pub fn check_config(path: Option<&Path>) -> Result<ConfigCheckReport> {
             format!("{field} must be finite and at least {floor} bps (got {value})"),
         );
     }
-    finish(&mut report, "fee_and_entry_floors", costs);
+    finish(&mut report, "fee_and_entry_floors", &costs);
 
     let mut timing = Failures::new();
     for (field, value, max) in [
@@ -196,7 +196,7 @@ pub fn check_config(path: Option<&Path>) -> Result<ConfigCheckReport> {
         risk.hl_meta_refresh_ms > 0,
         "hl_meta_refresh_ms must be positive",
     );
-    finish(&mut report, "timing_and_freshness", timing);
+    finish(&mut report, "timing_and_freshness", &timing);
 
     let mut blacklist = Failures::new();
     require(
@@ -227,7 +227,7 @@ pub fn check_config(path: Option<&Path>) -> Result<ConfigCheckReport> {
     }
     blacklist.sort();
     blacklist.dedup();
-    finish(&mut report, "blacklist_integrity", blacklist);
+    finish(&mut report, "blacklist_integrity", &blacklist);
 
     let mut specs = Failures::new();
     for coin in &report.enabled_coins {
@@ -266,7 +266,7 @@ pub fn check_config(path: Option<&Path>) -> Result<ConfigCheckReport> {
             format!("{coin}.hl_sz_decimals must be non-negative"),
         );
     }
-    finish(&mut report, "symbol_specs_and_underlying", specs);
+    finish(&mut report, "symbol_specs_and_underlying", &specs);
 
     let mut strategies = Failures::new();
     let names = known_names();
@@ -299,7 +299,7 @@ pub fn check_config(path: Option<&Path>) -> Result<ConfigCheckReport> {
             }
         }
     }
-    finish(&mut report, "strategy_registry", strategies);
+    finish(&mut report, "strategy_registry", &strategies);
 
     report.ok = report.issues.is_empty();
     Ok(report)

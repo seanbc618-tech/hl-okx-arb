@@ -1126,7 +1126,7 @@ pub fn run_cross_backtest_from_archive(
             strategy_name,
             &coin_owned,
             "insufficient paired prices, FX or settled funding",
-            pack["coverage"].clone(),
+            &pack["coverage"],
         );
         gap["left"] = json!(left_owned);
         gap["right"] = json!(right_owned);

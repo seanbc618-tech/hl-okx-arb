@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-fn archive(http: &PublicClient, request: Request, dir: &Path) -> Result<Value> {
+fn archive(http: &PublicClient, request: &Request, dir: &Path) -> Result<Value> {
     let value = request.send(http, Duration::from_secs(12))?;
     write_new_json(
         &dir.join(format!("{}.json", request.name)),
@@ -40,7 +40,7 @@ pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
     let http = PublicClient::new()?;
     let instruments = archive(
         &http,
-        Request::okx(
+        &Request::okx(
             "okx_instruments_swap_raw",
             "public/instruments?instType=SWAP".into(),
         ),
@@ -48,7 +48,7 @@ pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
     )?;
     let tickers = archive(
         &http,
-        Request::okx(
+        &Request::okx(
             "okx_tickers_swap_raw",
             "market/tickers?instType=SWAP".into(),
         ),
@@ -56,7 +56,7 @@ pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
     )?;
     let meta = archive(
         &http,
-        Request::hl(
+        &Request::hl(
             "hl_metaAndAssetCtxs_raw",
             json!({"type":"metaAndAssetCtxs"}),
         ),
@@ -74,7 +74,7 @@ pub fn collect(cfg: &Config, dir: &Path) -> Result<()> {
         ),
     ] {
         let name = request.name.clone();
-        if let Err(err) = archive(&http, request, dir) {
+        if let Err(err) = archive(&http, &request, dir) {
             errors.push(format!("{name}: {err:#}"));
         }
     }

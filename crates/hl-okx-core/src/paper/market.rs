@@ -19,6 +19,8 @@ pub struct Request {
     pub body: Option<Value>,
 }
 impl Request {
+    // Keep the owning signature for existing callers.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn okx(name: &str, path: String) -> Self {
         Self {
             name: name.into(),

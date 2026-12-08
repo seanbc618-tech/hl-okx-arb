@@ -26,6 +26,22 @@ The [CLI reference](CLI_REFERENCE.md) lists every subcommand and its options. `.
 | Linear HL/OKX, cross-venue or FX archives | `archive-inspect` | Read-only coverage, schema and funding-cadence audit. |
 | Hourly archives | `backtest` | Hourly-close simulation with the selected strategy. L2 replay uses recorded books. |
 
+## Command map
+
+| Subcommands | Responsibility |
+|---|---|
+| `help`, `list-strategies` | CLI usage and strategy discovery. |
+| `paper`, `replay-l2` | Public market capture with simulated execution, and offline replay through the same engine. |
+| `doctor`, `config-check`, `accept`, `stress-l2` | Offline configuration checks, deterministic engine acceptance and L2 stress. |
+| `snapshots-inspect`, `archive-inspect` | Read-only integrity and coverage checks for recorded L2 streams and historical archives. |
+| `paper-report`, `watch-report` | Offline log summaries. The former reports stop reasons and the latter aggregates persistence by session. |
+| `scan`, `edge-search`, `rtt`, `research-snapshot` | Public market observation, edge diagnostics, endpoint timing and evidence capture. |
+| `download`, `download-venue`, `download-fx` | Public history and conversion series written to explicit archive destinations. |
+| `backtest`, `backtest-btc`, `backtest-universe`, `backtest-venues` | Single-strategy, frozen BTC, cached universe and cross-venue historical simulation. |
+| `stress-alt-basis`, `stress-alt-intrabar` | Hourly close-fill stress and finer candle alignment checks. Intrabar uses frozen data by default and supports an explicit public fetch. |
+
+Paper reports, snapshot inspection and watch reports use the same finite-sample percentile interpolation.
+
 ## Safety and risk
 
 Values below are from [paper/config.yaml](../paper/config.yaml) and the shared caps in [risk.rs](../crates/hl-okx-core/src/risk.rs).

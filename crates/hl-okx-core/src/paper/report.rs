@@ -1,5 +1,6 @@
 //! Read-only summaries of paper run logs.
 use super::engine::State;
+use crate::stats::SummaryStats;
 use crate::{download::report_directory, timeutil::clocks, universe::is_banned};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
@@ -13,38 +14,6 @@ use std::{
 };
 
 type Counts = BTreeMap<String, usize>;
-
-#[derive(Default, Serialize)]
-pub(super) struct Stats {
-    min: Option<f64>,
-    p50: Option<f64>,
-    median: Option<f64>,
-    p95: Option<f64>,
-    max: Option<f64>,
-    mean: Option<f64>,
-}
-impl Stats {
-    pub(super) fn compute(mut values: Vec<f64>) -> Self {
-        if values.is_empty() {
-            return Self::default();
-        }
-        values.sort_by(f64::total_cmp);
-        let percentile = |p: f64| {
-            let index = p * (values.len() - 1) as f64;
-            let lower = index.floor() as usize;
-            let upper = index.ceil() as usize;
-            Some(values[lower] + (values[upper] - values[lower]) * index.fract())
-        };
-        Self {
-            min: values.first().copied(),
-            p50: percentile(0.5),
-            median: percentile(0.5),
-            p95: percentile(0.95),
-            max: values.last().copied(),
-            mean: Some(values.iter().sum::<f64>() / values.len() as f64),
-        }
-    }
-}
 
 #[derive(Default, Serialize)]
 pub struct CoinRunStats {
@@ -149,9 +118,9 @@ pub struct PaperRunReport {
     poll_ends: usize,
     poll_empty_count: usize,
     total_fetch_errors: u64,
-    fetch_ms: Stats,
-    elapsed_ms: Stats,
-    poll_gap_seconds: Stats,
+    fetch_ms: SummaryStats,
+    elapsed_ms: SummaryStats,
+    poll_gap_seconds: SummaryStats,
     #[serde(flatten)]
     equity: EquityStats,
     event_type_counts: Counts,
@@ -563,7 +532,7 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
                 .with_timezone(&crate::timeutil::bjt())
                 .format("%Y-%m-%d %H:%M")
                 .to_string();
-            let stats = Stats::compute(accumulator.fetch);
+            let stats = SummaryStats::compute(accumulator.fetch);
             bucket.fetch_ms_p95 = stats.p95;
             bucket.fetch_ms_max = stats.max;
             bucket.top_reject_reason = accumulator
@@ -599,9 +568,9 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
         poll_ends: count("poll_end"),
         poll_empty_count: count("poll_empty"),
         total_fetch_errors,
-        fetch_ms: Stats::compute(fetch),
-        elapsed_ms: Stats::compute(elapsed),
-        poll_gap_seconds: Stats::compute(gaps),
+        fetch_ms: SummaryStats::compute(fetch),
+        elapsed_ms: SummaryStats::compute(elapsed),
+        poll_gap_seconds: SummaryStats::compute(gaps),
         equity,
         signals,
         open_count: count("open"),

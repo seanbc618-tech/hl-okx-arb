@@ -402,6 +402,8 @@ pub fn replay_batch(
     )
 }
 
+// Keep the owning signature for existing callers.
+#[allow(clippy::needless_pass_by_value)]
 pub fn replay_batch_many(
     cfg: Config,
     inputs: &[PathBuf],

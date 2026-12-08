@@ -197,7 +197,7 @@ pub fn load_config(path: Option<&Path>) -> Result<Config> {
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     let yaml: serde_yaml::Value = serde_yaml::from_str(&text).context("parse config yaml")?;
     let json = yaml_to_json(&yaml);
-    let obj = as_map(&json)?.clone();
+    let obj = as_map(&json)?;
     parse_config(obj, path)
 }
 
@@ -226,7 +226,7 @@ fn find_default_config() -> Result<PathBuf> {
     bail!("paper/config.yaml not found from the working directory; set HL_OKX_ROOT")
 }
 
-fn parse_config(obj: Map<String, Value>, path: PathBuf) -> Result<Config> {
+fn parse_config(obj: &Map<String, Value>, path: PathBuf) -> Result<Config> {
     let fees_v = as_map(obj.get("fees").ok_or_else(|| anyhow!("missing fees"))?)?;
     let risk_v = as_map(obj.get("risk").ok_or_else(|| anyhow!("missing risk"))?)?;
     let bl_v = obj
@@ -275,11 +275,11 @@ fn parse_config(obj: Map<String, Value>, path: PathBuf) -> Result<Config> {
         }
     }
     Ok(Config {
-        strategy: req_s(&obj, "strategy").unwrap_or_else(|_| "hl_okx_basis".into()),
-        capital_usd: req_f(&obj, "capital_usd")?,
-        leverage: req_f(&obj, "leverage")?,
-        leverage_cap: req_f(&obj, "leverage_cap")?,
-        margin_mode: req_s(&obj, "margin_mode").unwrap_or_else(|_| "isolated".into()),
+        strategy: req_s(obj, "strategy").unwrap_or_else(|_| "hl_okx_basis".into()),
+        capital_usd: req_f(obj, "capital_usd")?,
+        leverage: req_f(obj, "leverage")?,
+        leverage_cap: req_f(obj, "leverage_cap")?,
+        margin_mode: req_s(obj, "margin_mode").unwrap_or_else(|_| "isolated".into()),
         majors: str_list(obj.get("majors")),
         secondaries: str_list(obj.get("secondaries")),
         fees: Fees {

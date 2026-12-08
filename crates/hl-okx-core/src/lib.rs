@@ -22,6 +22,7 @@ pub mod research;
 pub mod risk;
 pub mod signals;
 pub mod sim;
+pub mod stats;
 pub mod strategy;
 pub mod stress;
 pub mod timeutil;

@@ -157,7 +157,8 @@ fn directional_and_cross_venue_strategies_rejected_by_paper_and_replay() {
 
 fn report(output: Output, stem: &str, root: &Path) -> Value {
     success(&output);
-    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let stdout = output.stdout;
+    let doc: Value = serde_json::from_slice(&stdout).unwrap();
     let directory = Path::new(doc["report_dir"].as_str().unwrap());
     assert_eq!(directory.parent(), Some(root));
     assert!(directory
@@ -715,4 +716,40 @@ fn snapshots_inspect_is_read_only_and_strict_failures_create_no_reports() {
     );
     assert_eq!(doc["ok"], false);
     assert_eq!(fs::read_to_string(corrupt).unwrap(), "{");
+}
+
+#[test]
+fn root_help_lists_documented_core_commands() {
+    let output = run(cli().arg("--help"));
+    success(&output);
+    let help = String::from_utf8(output.stdout).unwrap();
+    let commands = help
+        .split("Commands:")
+        .nth(1)
+        .unwrap()
+        .split("Options:")
+        .next()
+        .unwrap();
+    for name in [
+        "doctor",
+        "config-check",
+        "stress-l2",
+        "archive-inspect",
+        "snapshots-inspect",
+        "replay-l2",
+        "paper-report",
+        "watch-report",
+        "scan",
+        "paper",
+        "accept",
+        "backtest",
+        "download",
+    ] {
+        assert!(
+            commands
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(name)),
+            "missing help entry for {name}"
+        );
+    }
 }

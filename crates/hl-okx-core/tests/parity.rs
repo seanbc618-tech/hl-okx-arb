@@ -77,7 +77,7 @@ fn strategies_and_locked_caps() {
         .any(|r| r.name == "grid" && r.directional));
     assert_eq!(resolve_strategy_name(&cfg, None).unwrap(), "hl_okx_basis");
     assert!(resolve_strategy_name(&cfg, Some("cross_exchange_basis")).is_err());
-    let mut loose = cfg.clone();
+    let mut loose = cfg;
     loose.leverage_cap = 4.0;
     assert!(assert_shared_caps(&loose).is_err());
     assert!(assert_public_header("Authorization").is_err());

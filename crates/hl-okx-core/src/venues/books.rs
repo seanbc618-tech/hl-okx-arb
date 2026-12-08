@@ -700,7 +700,7 @@ fn book_value(
     })
 }
 
-fn error_book(venue: &str, coin: &str, symbol: &str, err: String) -> Value {
+fn error_book(venue: &str, coin: &str, symbol: &str, err: &str) -> Value {
     json!({
         "venue": venue,
         "coin": coin,
@@ -1003,7 +1003,7 @@ fn fetch_one(http: &PublicClient, coin: &str, venue: &str) -> Value {
     })();
     match result {
         Ok(v) => v,
-        Err(err) => error_book(venue, coin, &symbol, err.to_string()),
+        Err(err) => error_book(venue, coin, &symbol, &err.to_string()),
     }
 }
 
