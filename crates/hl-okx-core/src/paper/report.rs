@@ -1,7 +1,7 @@
 //! Read-only summaries of paper run logs.
 use super::engine::State;
-use crate::stats::SummaryStats;
 use crate::{download::report_directory, timeutil::clocks, universe::is_banned};
+use crate::{stats::SummaryStats, timeutil::bjt_full};
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use serde_json::Value;
@@ -96,6 +96,101 @@ fn hour(hours: &mut BTreeMap<i64, HourAccumulator>, ts: i64) -> Result<&mut Hour
     Ok(hours.entry(start).or_default())
 }
 
+/// Diagnostic highlights from the run's local logs.
+#[derive(Default, Serialize)]
+pub struct RunAnomalies {
+    pub slowest_polls: Vec<SlowPoll>,
+    pub longest_poll_gap: Option<PollGap>,
+    pub max_drawdown_episode: Option<DrawdownEpisode>,
+    pub top_error_hours: Vec<ErrorHour>,
+}
+
+#[derive(Serialize)]
+pub struct SlowPoll {
+    pub ts_ms: i64,
+    pub bjt: String,
+    pub fetch_ms: f64,
+    pub elapsed_ms: Option<f64>,
+    pub errors: u64,
+}
+
+#[derive(Serialize)]
+pub struct PollGap {
+    pub start_ts_ms: i64,
+    pub end_ts_ms: i64,
+    pub start_bjt: String,
+    pub end_bjt: String,
+    pub gap_seconds: f64,
+}
+
+#[derive(Serialize)]
+pub struct DrawdownEpisode {
+    pub peak_ts_ms: i64,
+    pub peak_bjt: String,
+    pub peak_equity: f64,
+    pub trough_ts_ms: i64,
+    pub trough_bjt: String,
+    pub trough_equity: f64,
+    pub drawdown_pct: f64,
+    pub recovered_ts_ms: Option<i64>,
+    pub recovered_bjt: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ErrorHour {
+    pub utc_hour: String,
+    pub bjt_hour: String,
+    pub fetch_errors: u64,
+    pub poll_empty: usize,
+    pub fetch_ms_max: Option<f64>,
+    pub top_reject_reason: Option<String>,
+}
+
+fn longest_poll_gap(timestamps: &[i64]) -> Option<PollGap> {
+    timestamps
+        .windows(2)
+        .map(|pair| (pair[0], pair[1]))
+        .max_by_key(|&(start, end)| {
+            (
+                i128::from(end) - i128::from(start),
+                std::cmp::Reverse(start),
+            )
+        })
+        .map(|(start, end)| PollGap {
+            start_ts_ms: start,
+            end_ts_ms: end,
+            start_bjt: bjt_full(start),
+            end_bjt: bjt_full(end),
+            gap_seconds: (i128::from(end) - i128::from(start)) as f64 / 1000.0,
+        })
+}
+
+fn top_error_hours(hours: &[HourlyBucket]) -> Vec<ErrorHour> {
+    let mut errors: Vec<_> = hours
+        .iter()
+        .filter(|h| h.fetch_errors > 0 || h.poll_empty > 0)
+        .collect();
+    errors.sort_by_key(|h| {
+        (
+            std::cmp::Reverse(h.fetch_errors),
+            std::cmp::Reverse(h.poll_empty),
+            h.hour_start_ts_ms,
+        )
+    });
+    errors
+        .into_iter()
+        .take(5)
+        .map(|h| ErrorHour {
+            utc_hour: h.utc_hour.clone(),
+            bjt_hour: h.bjt_hour.clone(),
+            fetch_errors: h.fetch_errors,
+            poll_empty: h.poll_empty,
+            fetch_ms_max: h.fetch_ms_max,
+            top_reject_reason: h.top_reject_reason.clone(),
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 pub struct PaperRunReport {
     run_dir: PathBuf,
@@ -132,6 +227,7 @@ pub struct PaperRunReport {
     #[serde(flatten)]
     signals: SignalStats,
     pub hourly: Vec<HourlyBucket>,
+    pub anomalies: RunAnomalies,
 }
 
 fn count(counts: &mut Counts, key: &str) {
@@ -247,8 +343,10 @@ fn number(cell: &str) -> Result<Option<f64>> {
     Ok(Some(value))
 }
 
-fn equity(path: &Path, state: Option<&State>) -> Result<EquityStats> {
+fn equity(path: &Path, state: Option<&State>) -> Result<(EquityStats, Option<DrawdownEpisode>)> {
     let mut stats = EquityStats::default();
+    let mut peak_ts = 0;
+    let mut episode: Option<DrawdownEpisode> = None;
     csv(
         path,
         &[
@@ -266,15 +364,46 @@ fn equity(path: &Path, state: Option<&State>) -> Result<EquityStats> {
             "hl_usdc",
         ],
         |row| {
-            row[0].parse::<i64>()?;
+            let ts = row[0].parse::<i64>()?;
             stats.equity_rows += 1;
             stats.end_equity = number(row[1])?;
             if let Some(value) = stats.end_equity {
                 stats.start_equity.get_or_insert(value);
                 min(&mut stats.min_equity, value);
+                if let Some(active) = &mut episode {
+                    if active.recovered_ts_ms.is_none()
+                        && ts > active.trough_ts_ms
+                        && value >= active.peak_equity
+                    {
+                        active.recovered_ts_ms = Some(ts);
+                        active.recovered_bjt = Some(bjt_full(ts));
+                    }
+                }
+                if stats.max_equity.is_none_or(|peak| value > peak) {
+                    peak_ts = ts;
+                }
                 max(&mut stats.max_equity, value);
                 if let Some(peak) = stats.max_equity.filter(|x| *x > 0.0) {
-                    max(&mut stats.max_drawdown_pct, (peak - value) / peak * 100.0);
+                    let drawdown_pct = (peak - value) / peak * 100.0;
+                    max(&mut stats.max_drawdown_pct, drawdown_pct);
+                    if drawdown_pct > 0.0
+                        && episode.as_ref().is_none_or(|old| {
+                            drawdown_pct > old.drawdown_pct
+                                || (drawdown_pct == old.drawdown_pct && ts < old.trough_ts_ms)
+                        })
+                    {
+                        episode = Some(DrawdownEpisode {
+                            peak_ts_ms: peak_ts,
+                            peak_bjt: bjt_full(peak_ts),
+                            peak_equity: peak,
+                            trough_ts_ms: ts,
+                            trough_bjt: bjt_full(ts),
+                            trough_equity: value,
+                            drawdown_pct,
+                            recovered_ts_ms: None,
+                            recovered_bjt: None,
+                        });
+                    }
                 }
             }
             stats.fees_paid = Some(number(row[2])?.context("missing fees")?);
@@ -312,7 +441,7 @@ fn equity(path: &Path, state: Option<&State>) -> Result<EquityStats> {
         stats.pending_okx_funding_count = Some(state.pending_okx_len());
         stats.pending_hl_funding_count = Some(state.pending_hl_len());
     }
-    Ok(stats)
+    Ok((stats, episode))
 }
 
 fn signals(path: &Path, hours: &mut BTreeMap<i64, HourAccumulator>) -> Result<SignalStats> {
@@ -414,6 +543,7 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
     let mut stop = None;
     let mut stop_reason = None;
     let mut total_fetch_errors = 0_u64;
+    let mut slowest_polls = Vec::new();
     let (mut fetch, mut elapsed, mut poll_ends, mut heartbeat) = (vec![], vec![], vec![], vec![]);
     for (index, line) in
         BufReader::new(File::open(run_dir.join("events.jsonl")).context("open events.jsonl")?)
@@ -467,21 +597,30 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
                     }
                     poll_ends.push(ts);
                     total_fetch_errors = total_fetch_errors
-                        .checked_add(
-                            event["errors"]
-                                .as_u64()
-                                .context("invalid poll error count")?,
-                        )
+                        .checked_add(errors)
                         .context("poll error count overflow")?;
-                    for (field, values) in [("fetch_ms", &mut fetch), ("elapsed_ms", &mut elapsed)]
-                    {
-                        if let Some(raw) = event.get(field) {
-                            values.push(
+                    let duration = |field| {
+                        event
+                            .get(field)
+                            .map(|raw| {
                                 raw.as_f64()
                                     .filter(|x| x.is_finite() && *x >= 0.0)
-                                    .with_context(|| format!("invalid {field}"))?,
-                            );
-                        }
+                                    .with_context(|| format!("invalid {field}"))
+                            })
+                            .transpose()
+                    };
+                    let fetch_ms = duration("fetch_ms")?;
+                    let elapsed_ms = duration("elapsed_ms")?;
+                    fetch.extend(fetch_ms);
+                    elapsed.extend(elapsed_ms);
+                    if let Some(fetch_ms) = fetch_ms {
+                        slowest_polls.push(SlowPoll {
+                            ts_ms: ts,
+                            bjt: stamp().1,
+                            fetch_ms,
+                            elapsed_ms,
+                            errors,
+                        });
                     }
                 }
                 _ => {}
@@ -509,7 +648,7 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => return Err(err).context("open state.json"),
     };
-    let mut equity = equity(&run_dir.join("equity.csv"), state.as_ref())?;
+    let (mut equity, max_drawdown_episode) = equity(&run_dir.join("equity.csv"), state.as_ref())?;
     let signals = signals(&run_dir.join("signals.csv"), &mut hours)?;
     let count = |key: &str| event_type_counts.get(key).copied().unwrap_or(0);
     equity.soft_circuit_triggered |= count("soft_circuit") != 0;
@@ -543,10 +682,29 @@ fn parse_run(run_dir: &Path) -> Result<PaperRunReport> {
             Ok(bucket)
         })
         .collect::<Result<Vec<_>>>()?;
+    slowest_polls.sort_by(|a, b| {
+        b.fetch_ms
+            .partial_cmp(&a.fetch_ms)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                b.elapsed_ms
+                    .partial_cmp(&a.elapsed_ms)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| a.ts_ms.cmp(&b.ts_ms))
+    });
+    slowest_polls.truncate(5);
+    let anomalies = RunAnomalies {
+        slowest_polls,
+        longest_poll_gap: longest_poll_gap(gap_source),
+        max_drawdown_episode,
+        top_error_hours: top_error_hours(&hourly),
+    };
     Ok(PaperRunReport {
         run_dir: run_dir.into(),
         report_dir: PathBuf::new(),
         hourly,
+        anomalies,
         strategy: meta["strategy"]
             .as_str()
             .map(str::to_owned)
@@ -685,6 +843,64 @@ impl PaperRunReport {
                 let _ = writeln!(out, "- {kind}: {n}");
             }
         }
+        out.push_str("\n## Anomalies\n\n");
+        if let Some(gap) = &self.anomalies.longest_poll_gap {
+            let _ = writeln!(
+                out,
+                "- Longest poll gap: {:.2} s ({} → {})",
+                gap.gap_seconds, gap.start_bjt, gap.end_bjt
+            );
+        } else {
+            out.push_str("- Longest poll gap: —\n");
+        }
+        if let Some(episode) = &self.anomalies.max_drawdown_episode {
+            let _ = writeln!(
+                out,
+                "- Max drawdown episode: {:.4}% ({} at {:.4} → {} at {:.4}). Recovery: {}",
+                episode.drawdown_pct,
+                episode.peak_bjt,
+                episode.peak_equity,
+                episode.trough_bjt,
+                episode.trough_equity,
+                episode.recovered_bjt.as_deref().unwrap_or("unrecovered")
+            );
+        } else {
+            out.push_str("- Max drawdown episode: None (0% drawdown)\n");
+        }
+        if !self.anomalies.slowest_polls.is_empty() {
+            out.push_str("\n### Slowest polls\n\n| BJT | Fetch ms | Elapsed ms | Errors |\n|---|---:|---:|---:|\n");
+            for poll in &self.anomalies.slowest_polls {
+                let _ = writeln!(
+                    out,
+                    "| {} | {} | {} | {} |",
+                    poll.bjt,
+                    number(Some(poll.fetch_ms)),
+                    number(poll.elapsed_ms),
+                    poll.errors
+                );
+            }
+        }
+        if !self.anomalies.top_error_hours.is_empty() {
+            out.push_str("\n### Top error or empty hours\n\n| UTC hour | BJT hour | Errors | Empty | Max fetch ms | Top reject reason |\n|---|---|---:|---:|---:|---|\n");
+            for hour in &self.anomalies.top_error_hours {
+                let reason = hour
+                    .top_reject_reason
+                    .as_deref()
+                    .unwrap_or("—")
+                    .replace(['\r', '\n'], " ")
+                    .replace('|', "&#124;");
+                let _ = writeln!(
+                    out,
+                    "| {} | {} | {} | {} | {} | {} |",
+                    hour.utc_hour,
+                    hour.bjt_hour,
+                    hour.fetch_errors,
+                    hour.poll_empty,
+                    number(hour.fetch_ms_max),
+                    reason
+                );
+            }
+        }
         out
     }
 }
@@ -798,6 +1014,116 @@ mod tests {
             ("signals.csv", SIGNALS),
         ] {
             fs::write(dir.join(name), contents)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn anomaly_poll_order_gaps_and_error_hours() -> Result<()> {
+        use serde_json::json;
+
+        let dir = Temp::new("anomaly-polls")?;
+        sample(&dir.0)?;
+        let mut events = Vec::new();
+        for (ts, fetch, elapsed, errors) in [
+            (1000, 90, 100, 0),
+            (2000, 90, 120, 2),
+            (3000, 90, 120, 0),
+            (4000, 50, 500, 0),
+            (5000, 100, 110, 0),
+            (6000, 95, 100, 0),
+            (7000, 20, 100, 0),
+            (3_600_000, 10, 20, 2),
+            (7_193_000, 10, 20, 3),
+        ] {
+            events.push(json!({"type":"poll_end","ts_ms":ts,"fetch_ms":fetch,"elapsed_ms":elapsed,"errors":errors}).to_string());
+        }
+        for ts in [3_600_001, 10_800_000] {
+            events.push(json!({"type":"poll_empty","ts_ms":ts}).to_string());
+        }
+        let path = dir.0.join("events.jsonl");
+        fs::write(&path, events.join("\n"))?;
+        let report = parse_run(&dir.0)?;
+        let anomalies = &report.anomalies;
+        let order: Vec<_> = anomalies.slowest_polls.iter().map(|p| p.ts_ms).collect();
+        assert_eq!(order, [5000, 6000, 2000, 3000, 1000]);
+        let gap = anomalies.longest_poll_gap.as_ref().unwrap();
+        assert_eq!(
+            (gap.start_ts_ms, gap.end_ts_ms, gap.gap_seconds),
+            (7000, 3_600_000, 3593.0)
+        );
+        assert_eq!(gap.start_bjt, bjt_full(7000));
+        assert_eq!(gap.end_bjt, bjt_full(3_600_000));
+        let hours: Vec<_> = anomalies
+            .top_error_hours
+            .iter()
+            .map(|h| (h.utc_hour.as_str(), h.fetch_errors, h.poll_empty))
+            .collect();
+        assert_eq!(
+            hours,
+            [
+                ("1970-01-01 01:00 UTC", 5, 1),
+                ("1970-01-01 00:00 UTC", 2, 0),
+                ("1970-01-01 03:00 UTC", 0, 1),
+            ]
+        );
+        let markdown = report.markdown();
+        for text in [
+            "## Anomalies",
+            "3593.00 s",
+            "### Slowest polls",
+            "### Top error or empty hours",
+        ] {
+            assert!(markdown.contains(text));
+        }
+        fs::write(&path, &events[0])?;
+        assert!(parse_run(&dir.0)?.anomalies.longest_poll_gap.is_none());
+        fs::write(&path, format!("{}\n{{\"type\":\"heartbeat\",\"ts_ms\":1000}}\n{{\"type\":\"heartbeat\",\"ts_ms\":3500}}", events[0]))?;
+        assert_eq!(
+            parse_run(&dir.0)?
+                .anomalies
+                .longest_poll_gap
+                .unwrap()
+                .gap_seconds,
+            2.5
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn drawdown_episode_recovery_and_equal_troughs() -> Result<()> {
+        let dir = Temp::new("anomaly-equity")?;
+        sample(&dir.0)?;
+        let path = dir.0.join("equity.csv");
+        for (values, recovered) in [
+            (&[100, 110, 90, 90, 109, 110, 120][..], Some(6000)),
+            (&[100, 110, 90, 90, 109][..], None),
+            (&[100, 110, 120][..], None),
+        ] {
+            let mut csv = format!("{}\n", EQUITY.lines().next().unwrap());
+            for (index, value) in values.iter().enumerate() {
+                writeln!(
+                    csv,
+                    "{},{value},0,0,0,0,1,0,false,false,50,50",
+                    (index + 1) * 1000
+                )?;
+            }
+            fs::write(&path, csv)?;
+            let run = parse_run(&dir.0)?;
+            if values.len() == 3 {
+                assert!(run.anomalies.max_drawdown_episode.is_none());
+                assert!(run.markdown().contains("None (0% drawdown)"));
+                continue;
+            }
+            if recovered.is_none() {
+                assert!(run.markdown().contains("unrecovered"));
+            }
+            let episode = run.anomalies.max_drawdown_episode.unwrap();
+            assert_eq!((episode.peak_ts_ms, episode.peak_equity), (2000, 110.0));
+            assert_eq!((episode.trough_ts_ms, episode.trough_equity), (3000, 90.0));
+            assert_eq!(episode.drawdown_pct, (110.0 - 90.0) / 110.0 * 100.0);
+            assert_eq!(episode.recovered_ts_ms, recovered);
+            assert_eq!(episode.recovered_bjt, recovered.map(bjt_full));
         }
         Ok(())
     }

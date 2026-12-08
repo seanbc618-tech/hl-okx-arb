@@ -199,6 +199,12 @@ fn replay_l2_and_paper_report_cli_end_to_end() {
     let doc = report(output, "paper_report", &reports);
     assert_eq!(doc["clean_stop"], true);
     assert_eq!(doc["signal_rows"], 1);
+    assert_eq!(doc["anomalies"]["slowest_polls"], serde_json::json!([]));
+    assert!(doc["anomalies"]["max_drawdown_episode"].is_null());
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    assert!(fs::read_to_string(dir.join("paper_report.md"))
+        .unwrap()
+        .contains("## Anomalies"));
 }
 
 #[cfg(unix)]
