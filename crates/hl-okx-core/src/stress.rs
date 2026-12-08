@@ -562,3 +562,46 @@ pub fn write_reports(
     fs::write(&md, render_markdown(doc))?;
     Ok((md, js))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn higher_slippage_cannot_improve_trade_or_run_pnl() {
+        let mut previous = f64::INFINITY;
+        let mut per_trade = [f64::INFINITY; 4];
+        for slip in [0., 10., 25., 50.] {
+            let mut running = 0.;
+            for (i, (side, op, hp, exit)) in [
+                ("losh", 99., 100., 100.),
+                ("lhso", 101., 100., 100.),
+                ("losh", 99., 100., 97.),
+                ("lhso", 101., 100., 104.),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let fill = fill(side, op, hp, exit, 100., slip, 10_000., 2.);
+                let net = fill["net"].as_f64().unwrap();
+                assert!(net.is_finite() && net < per_trade[i]);
+                per_trade[i] = net;
+                running += net;
+            }
+            assert!(running < previous);
+            previous = running;
+        }
+    }
+
+    #[test]
+    fn no_trades_have_zero_aggregate_pnl() {
+        let bars = aligned_bars(&json!({}));
+        let trades = replay_close_trades(&bars);
+        let nets = trades
+            .iter()
+            .map(|trade| trade.exit_spread - trade.entry_spread)
+            .sum::<f64>();
+        assert_eq!(nets, 0.);
+        assert!(verdict(&[], &[]).contains("no confirmation backtest opened a trade"));
+    }
+}

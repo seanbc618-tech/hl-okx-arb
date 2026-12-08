@@ -289,6 +289,7 @@ pub fn run_edge_search(cfg: &Config, write: bool, reports_dir: Option<&Path>) ->
     for coin in EXTENSION_COINS {
         book_coins.push((*coin).to_string());
     }
+    book_coins.retain(|coin| !crate::universe::is_banned_from_cfg(coin, cfg));
     let books = fetch_and_score(cfg, &book_coins, now)?;
     let mut doc = json!({
         "clock": clocks(now),
@@ -334,4 +335,41 @@ pub fn run_edge_search(cfg: &Config, write: bool, reports_dir: Option<&Path>) ->
         );
     }
     Ok(doc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_empty_and_zero_clear_documents() -> Result<()> {
+        for books in [
+            json!({}),
+            json!({"rows":[{"coin":"BTC","clears_shared_notional":false}]}),
+        ] {
+            let closes = json!({"rows":[]});
+            let text = verdict(&closes, &books);
+            assert!(text.contains("own hurdle: 0"));
+            let doc = json!({"closes":closes,"books":books,"verdict":text});
+            let decoded: Value = serde_json::from_str(&serde_json::to_string_pretty(&doc)?)?;
+            assert_eq!(decoded, doc);
+            assert!(render_edge_markdown(&decoded).contains(&text));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn shortlist_skips_configured_blacklist_before_cache_lookup() -> Result<()> {
+        let mut cfg = crate::config::load_config(None)?;
+        let root = crate::download::report_directory(&std::env::temp_dir())?;
+        cfg.repo_root = root.clone();
+        cfg.blacklist.exact_tokens.push("SOL".into());
+        let doc = run_liquid_closes(&cfg)?;
+        fs::remove_dir_all(root)?;
+        let rows = doc["rows"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        assert!(!rows.iter().any(|r| r["coin"] == "SOL"));
+        assert!(rows.iter().any(|r| r["status"] == "missing_cache"));
+        Ok(())
+    }
 }

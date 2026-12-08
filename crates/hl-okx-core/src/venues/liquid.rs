@@ -37,6 +37,9 @@ pub fn run_liquid_closes(cfg: &Config) -> Result<Value> {
     let root = xvenue_dir(cfg);
     let mut rows = Vec::new();
     for coin in EXTENSION_COINS {
+        if crate::universe::is_banned_from_cfg(coin, cfg) {
+            continue;
+        }
         for (left, right) in PAIRS {
             if is_locked_hl_okx(left, right) {
                 rows.push(json!({

@@ -14,7 +14,7 @@ use crate::venues::paths::rust_reports_dir;
 pub const DATA_NAME: &str = "alt_basis_intrabar_1m_5m.json";
 
 fn close_spread(okx_c: f64, hl_c: f64) -> Option<f64> {
-    let mid = (okx_c + hl_c) / 2.0;
+    let mid = okx_c / 2.0 + hl_c / 2.0;
     if mid == 0.0 {
         None
     } else {
@@ -23,6 +23,10 @@ fn close_spread(okx_c: f64, hl_c: f64) -> Option<f64> {
 }
 
 pub fn measure_paired(okx_bars: &[Value], hl_bars: &[Value]) -> Value {
+    measure_with_step(okx_bars, hl_bars, None)
+}
+
+fn measure_with_step(okx_bars: &[Value], hl_bars: &[Value], step_ms: Option<u64>) -> Value {
     if okx_bars.is_empty() || hl_bars.is_empty() {
         let mut missing = Vec::new();
         if okx_bars.is_empty() {
@@ -38,7 +42,9 @@ pub fn measure_paired(okx_bars: &[Value], hl_bars: &[Value]) -> Value {
         if let Some(arr) = row.as_array() {
             if arr.len() >= 5 {
                 if let (Some(ts), Some(c)) = (arr[0].as_i64(), json_f64(&arr[4])) {
-                    okx.insert(ts, c);
+                    if c.is_finite() && c > 0.0 {
+                        okx.insert(ts, c);
+                    }
                 }
             }
         }
@@ -49,7 +55,9 @@ pub fn measure_paired(okx_bars: &[Value], hl_bars: &[Value]) -> Value {
             row.get("t").and_then(|v| v.as_i64()),
             row.get("c").and_then(json_f64),
         ) {
-            hl.insert(ts, c);
+            if c.is_finite() && c > 0.0 {
+                hl.insert(ts, c);
+            }
         }
     }
     let paired: Vec<_> = okx
@@ -65,18 +73,26 @@ pub fn measure_paired(okx_bars: &[Value], hl_bars: &[Value]) -> Value {
         .collect();
     let mut longest = 0i64;
     let mut run = 0i64;
-    for flag in &past {
+    let step = step_ms.unwrap_or_else(|| {
+        okx.keys()
+            .zip(okx.keys().skip(1))
+            .map(|(a, b)| b.abs_diff(*a))
+            .min()
+            .unwrap_or(60_000)
+    });
+    let mut previous = None;
+    for ((ts, ..), flag) in paired.iter().zip(&past) {
+        if previous.is_some_and(|prev| ts.abs_diff(prev) != step) {
+            run = 0;
+        }
         if *flag {
             run += 1;
             longest = longest.max(run);
         } else {
             run = 0;
         }
+        previous = Some(*ts);
     }
-    let step = match paired.as_slice() {
-        [(first, ..), (second, ..), ..] => second.abs_diff(*first),
-        _ => 60_000,
-    };
     json!({"measured": true, "reason": "paired_closes", "n_paired": paired.len(), "n_past_40": past.iter().filter(|f| **f).count(), "longest_run_bars": longest, "longest_run_minutes": longest as f64 * step as f64 / 60_000.0})
 }
 
@@ -135,7 +151,11 @@ pub fn build_document(cfg: &Config, pack: &Value) -> Result<Value> {
                 .and_then(|v| v.as_array())
                 .cloned()
                 .unwrap_or_default();
-            let mut measured = measure_paired(&okx_bars, &hl_bars);
+            let mut measured = measure_with_step(
+                &okx_bars,
+                &hl_bars,
+                Some(if interval == "5m" { 300_000 } else { 60_000 }),
+            );
             if let Some(obj) = measured.as_object_mut() {
                 obj.insert("okx_n".into(), window["okx"][interval]["n"].clone());
                 obj.insert(
@@ -257,4 +277,37 @@ pub fn refuse_fetch_overwrite(cfg: &Config) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_and_misaligned_hl_bars_remain_unmeasured() {
+        let okx = [json!([0, 0, 0, 0, "101"])];
+        for (hl, reason) in [
+            (vec![], "missing_hl_candles"),
+            (vec![json!({"t":1,"c":"100"})], "no_overlapping_stamps"),
+            (vec![json!({"t":0,"c":"NaN"})], "no_overlapping_stamps"),
+        ] {
+            let out = measure_paired(&okx, &hl);
+            assert_eq!(out["reason"], reason);
+            assert_eq!(out["n_paired"], 0);
+            assert!(out["longest_run_minutes"].is_null());
+        }
+    }
+
+    #[test]
+    fn missing_sub_bars_break_streak_at_configured_cadence() {
+        for step in [60_000, 300_000] {
+            let okx = [0, step, 2 * step, 3 * step].map(|ts| json!([ts, 0, 0, 0, "101"]));
+            let hl = [0, 2 * step, 3 * step].map(|ts| json!({"t":ts,"c":"100"}));
+            let out = measure_with_step(&okx, &hl, Some(step as u64));
+            assert_eq!(out["n_paired"], 3);
+            assert_eq!(out["n_past_40"], 3);
+            assert_eq!(out["longest_run_bars"], 2);
+            assert_eq!(out["longest_run_minutes"], 2. * step as f64 / 60_000.);
+        }
+    }
 }
