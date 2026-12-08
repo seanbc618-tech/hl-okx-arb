@@ -1,7 +1,7 @@
 //! Load `paper/config.yaml`. Paths resolve from the repository root.
 //! Locked defaults stay in the YAML. This loader does not loosen them.
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fs;
@@ -99,19 +99,45 @@ impl Config {
 }
 
 fn num(v: &Value) -> Result<f64> {
-    match v {
-        Value::Number(n) => n.as_f64().ok_or_else(|| anyhow!("number out of range")),
-        Value::String(s) => s.parse().context("numeric string"),
+    let number = match v {
+        Value::Number(n) => n.as_f64().ok_or_else(|| anyhow!("number out of range"))?,
+        Value::String(s) => s.parse::<f64>().context("numeric string")?,
         other => bail!("expected number, got {other}"),
+    };
+    ensure!(number.is_finite(), "expected finite number, got {v}");
+    Ok(number)
+}
+
+fn integer(value: &Value) -> Result<i64> {
+    if let Some(value) = value.as_i64() {
+        return Ok(value);
     }
+    if let Some(value) = value.as_u64() {
+        return i64::try_from(value).context("integer out of i64 range");
+    }
+    if let Some(text) = value.as_str() {
+        let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return text.parse::<i64>().context("integer out of i64 range");
+        }
+    }
+    let number = num(value)?;
+    // i64::MAX rounds up to 2^63 as f64, so this upper bound is exclusive.
+    ensure!(
+        number.fract() == 0.0 && (i64::MIN as f64..-(i64::MIN as f64)).contains(&number),
+        "expected integer in i64 range, got {value}"
+    );
+    Ok(number as i64)
 }
 
 fn req_f(obj: &Map<String, Value>, key: &str) -> Result<f64> {
     num(obj.get(key).ok_or_else(|| anyhow!("missing {key}"))?)
+        .with_context(|| format!("invalid {key}: expected finite number"))
 }
 
 fn req_i(obj: &Map<String, Value>, key: &str) -> Result<i64> {
-    Ok(req_f(obj, key)? as i64)
+    integer(obj.get(key).ok_or_else(|| anyhow!("missing {key}"))?)
+        .with_context(|| format!("invalid {key}: expected finite integer in i64 range"))
 }
 
 fn req_s(obj: &Map<String, Value>, key: &str) -> Result<String> {
@@ -180,13 +206,44 @@ fn repo_root_from_config(path: &Path) -> PathBuf {
     if let Some(parent) = path.parent() {
         if parent.file_name().and_then(|s| s.to_str()) == Some("paper") {
             if let Some(root) = parent.parent() {
-                return root.to_path_buf();
+                return if root.as_os_str().is_empty() {
+                    PathBuf::from(".")
+                } else {
+                    root.to_path_buf()
+                };
             }
         }
     }
     path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn reject_non_finite_yaml(value: &serde_yaml::Value) -> Result<()> {
+    use serde_yaml::Value as Yaml;
+    match value {
+        Yaml::Number(number) => ensure!(
+            number.as_f64().is_none_or(f64::is_finite),
+            "non-finite YAML number: {number}"
+        ),
+        Yaml::Sequence(values) => {
+            for (index, value) in values.iter().enumerate() {
+                reject_non_finite_yaml(value)
+                    .with_context(|| format!("invalid YAML sequence item {index}"))?;
+            }
+        }
+        Yaml::Mapping(values) => {
+            for (key, value) in values {
+                reject_non_finite_yaml(key)?;
+                reject_non_finite_yaml(value)
+                    .with_context(|| format!("invalid YAML field {key:?}"))?;
+            }
+        }
+        Yaml::Tagged(value) => reject_non_finite_yaml(&value.value)?,
+        _ => {}
+    }
+    Ok(())
 }
 
 pub fn load_config(path: Option<&Path>) -> Result<Config> {
@@ -196,6 +253,7 @@ pub fn load_config(path: Option<&Path>) -> Result<Config> {
     };
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     let yaml: serde_yaml::Value = serde_yaml::from_str(&text).context("parse config yaml")?;
+    reject_non_finite_yaml(&yaml)?;
     let json = yaml_to_json(&yaml);
     let obj = as_map(&json)?;
     parse_config(obj, path)
@@ -251,8 +309,8 @@ fn parse_config(obj: &Map<String, Value>, path: PathBuf) -> Result<Config> {
                         .transpose()?
                         .unwrap_or(0.01),
                     min_base: m.get("min_base").map(num).transpose()?.unwrap_or(1e-8),
-                    hl_sz_decimals: m.get("hl_sz_decimals").map(num).transpose()?.unwrap_or(4.0)
-                        as i64,
+                    hl_sz_decimals: m.get("hl_sz_decimals").map(integer).transpose()
+                        .with_context(|| format!("invalid specs.{coin}.hl_sz_decimals: expected integer in i64 range"))?.unwrap_or(4),
                     bucket: req_s(m, "bucket").unwrap_or_else(|_| "alt".into()),
                     enforce_2bps_depth_multiple: m
                         .get("enforce_2bps_depth_multiple")
@@ -263,7 +321,8 @@ fn parse_config(obj: &Map<String, Value>, path: PathBuf) -> Result<Config> {
         }
     }
     let mut strategy_params = BTreeMap::new();
-    if let Some(Value::Object(raw)) = obj.get("strategy_params") {
+    if let Some(value) = obj.get("strategy_params").filter(|value| !value.is_null()) {
+        let raw = as_map(value).context("strategy_params must be a mapping")?;
         for (name, params) in raw {
             match params {
                 Value::Object(m) => {
@@ -341,10 +400,22 @@ fn parse_config(obj: &Map<String, Value>, path: PathBuf) -> Result<Config> {
 }
 
 pub fn planned_notional(cfg: &Config) -> Result<f64> {
+    for (key, value) in [
+        ("capital_usd", cfg.capital_usd),
+        ("leverage", cfg.leverage),
+        ("leverage_cap", cfg.leverage_cap),
+    ] {
+        ensure!(
+            value.is_finite() && value >= 0.0,
+            "{key} must be finite and non-negative"
+        );
+    }
     if cfg.leverage > cfg.leverage_cap + 1e-12 {
         bail!("configured leverage exceeds hard cap");
     }
-    Ok((cfg.capital_usd / 2.0) * cfg.leverage)
+    let notional = (cfg.capital_usd / 2.0) * cfg.leverage;
+    ensure!(notional.is_finite(), "planned notional must be finite");
+    Ok(notional)
 }
 
 pub fn is_major(cfg: &Config, coin: &str) -> bool {
@@ -379,8 +450,8 @@ pub fn converge_bps(cfg: &Config, coin: &str) -> f64 {
 }
 
 pub fn active_coins(cfg: &Config) -> Vec<String> {
-    let mut coins = cfg.majors.clone();
-    for c in &cfg.secondaries {
+    let mut coins = Vec::new();
+    for c in cfg.majors.iter().chain(&cfg.secondaries) {
         if !coins.iter().any(|x| x == c) {
             coins.push(c.clone());
         }
@@ -396,10 +467,10 @@ pub fn symbol_spec<'a>(cfg: &'a Config, coin: &str) -> Result<&'a SymbolSpec> {
 
 pub fn venue_symbol(cfg: &Config, coin: &str, venue: &str) -> Result<String> {
     let spec = symbol_spec(cfg, coin)?;
-    if venue == "okx" {
-        Ok(spec.okx_inst_id.clone())
-    } else {
-        Ok(spec.hl_coin.clone())
+    match venue {
+        "okx" => Ok(spec.okx_inst_id.clone()),
+        "hl" => Ok(spec.hl_coin.clone()),
+        _ => bail!("unknown venue {venue} for linear symbol {coin}"),
     }
 }
 
@@ -440,9 +511,195 @@ pub fn param_str(params: &Map<String, Value>, key: &str) -> Option<String> {
 }
 
 pub fn param_i64(params: &Map<String, Value>, key: &str) -> Option<i64> {
-    param_f64(params, key).map(|v| v as i64)
+    params.get(key).and_then(|v| integer(v).ok())
 }
 
 pub fn param_present(params: &Map<String, Value>, key: &str) -> bool {
     params.get(key).is_some_and(|v| !v.is_null())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use serde_yaml::Value as Yaml;
+
+    #[test]
+    fn default_config_and_linear_helpers() -> Result<()> {
+        let mut cfg = load_config(None)?;
+        assert_eq!(cfg.config_path, cfg.repo_root.join("paper/config.yaml"));
+        assert!(cfg.repo_root.join("Cargo.toml").is_file());
+        assert_eq!(
+            repo_root_from_config(Path::new("paper/config.yaml")),
+            Path::new(".")
+        );
+        assert_eq!(
+            repo_root_from_config(Path::new("config.yaml")),
+            Path::new(".")
+        );
+        assert_eq!(planned_notional(&cfg)?, 10_000.0);
+        for (coin, entry, stop, converge) in [
+            ("BTC", 32., 15., 4.),
+            ("SOL", 32., 20., 4.),
+            ("DOGE", 40., 20., 6.),
+        ] {
+            assert_eq!(entry_threshold_bps(&cfg, coin), entry);
+            assert_eq!(stop_adverse_bps(&cfg, coin), stop);
+            assert_eq!(converge_bps(&cfg, coin), converge);
+        }
+        cfg.majors.extend(["BTC".into(), "XRP".into()]);
+        cfg.secondaries = ["SOL", "DOGE", "ETH", "DOGE", "SUI"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            active_coins(&cfg),
+            ["BTC", "ETH", "SOL", "XRP", "DOGE", "SUI"]
+        );
+        ensure_coin_spec(&mut cfg, "BTC");
+        assert_eq!(symbol_spec(&cfg, "BTC")?.okx_ct_val, 0.01);
+        ensure_coin_spec(&mut cfg, "XRP");
+        ensure_coin_spec(&mut cfg, "DOGE");
+        assert_eq!(symbol_spec(&cfg, "XRP")?.bucket, "major");
+        assert_eq!(symbol_spec(&cfg, "DOGE")?.bucket, "alt");
+        cfg.majors.push("DOGE".into());
+        ensure_coin_spec(&mut cfg, "DOGE");
+        assert_eq!(symbol_spec(&cfg, "DOGE")?.bucket, "alt");
+        assert_eq!(venue_symbol(&cfg, "DOGE", "okx")?, "DOGE-USDT-SWAP");
+        assert_eq!(venue_symbol(&cfg, "DOGE", "hl")?, "DOGE");
+        assert!(venue_symbol(&cfg, "UNLISTED", "hl").is_err());
+        assert!(venue_symbol(&cfg, "DOGE", "unknown").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn yaml_loading_rejects_invalid_numeric_fields_and_sections() -> Result<()> {
+        let cfg = load_config(None)?;
+        let original: Yaml = serde_yaml::from_str(&fs::read_to_string(cfg.config_path)?)?;
+        let root = crate::download::report_directory(&std::env::temp_dir())?;
+        let path = root.join("config.yaml");
+        let load = |doc: &Yaml| -> Result<Config> {
+            fs::write(&path, serde_yaml::to_string(doc)?)?;
+            load_config(Some(&path))
+        };
+        for key in ["fees", "risk", "capital_usd"] {
+            let mut doc = original.clone();
+            doc.as_mapping_mut().unwrap().remove(Yaml::from(key));
+            assert!(load(&doc)
+                .unwrap_err()
+                .to_string()
+                .contains(&format!("missing {key}")));
+        }
+        for raw in [
+            "\"NaN\"",
+            "\"inf\"",
+            "\"-inf\"",
+            "\"infinity\"",
+            ".nan",
+            ".inf",
+        ] {
+            let mut doc = original.clone();
+            doc["capital_usd"] = serde_yaml::from_str(raw)?;
+            let error = format!("{:#}", load(&doc).unwrap_err());
+            assert!(
+                error.contains("capital_usd") && error.contains("finite"),
+                "{error}"
+            );
+        }
+        for raw in ["2.5", "1e80", "9223372036854775808", "\"NaN\""] {
+            let mut doc = original.clone();
+            doc["risk"]["confirm_snapshots"] = serde_yaml::from_str(raw)?;
+            assert!(format!("{:#}", load(&doc).unwrap_err()).contains("confirm_snapshots"));
+        }
+        let mut doc = original.clone();
+        doc["specs"]["BTC"]["hl_sz_decimals"] = serde_yaml::from_str("2.5")?;
+        assert!(load(&doc)
+            .unwrap_err()
+            .to_string()
+            .contains("hl_sz_decimals"));
+        doc = original;
+        doc["strategy_params"]["grid"] = Yaml::Bool(true);
+        assert!(load(&doc)
+            .unwrap_err()
+            .to_string()
+            .contains("strategy_params.grid"));
+        doc["strategy_params"]["grid"] = Yaml::Null;
+        doc["risk"]["confirm_snapshots"] = serde_yaml::from_str("2.0")?;
+        doc["blacklist"] =
+            serde_yaml::from_str("{exact_tokens: [skhy, skhx], prefixes: [skhynix]}")?;
+        let edited = load(&doc)?;
+        assert_eq!(edited.risk.confirm_snapshots, 2);
+        assert!(!edited.strategy_params.contains_key("grid"));
+        assert_eq!(edited.blacklist.exact_tokens, ["SKHY", "SKHX"]);
+        assert_eq!(edited.blacklist.prefixes, ["SKHYNIX"]);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn yaml_conversion_and_parameter_boundaries() -> Result<()> {
+        let yaml = serde_yaml::from_str("root: [true, null, {7: !custom value}, [1, false]]")?;
+        assert_eq!(
+            yaml_to_json(&yaml),
+            json!({"root":[true,null,{"7":"value"},[1,false]]})
+        );
+        let params = json!({"nan":"NaN","inf":"inf","fractional":2.5,"whole":2.0,"numeric":"12",
+            "max":i64::MAX,"min":i64::MIN,"max_string":"9223372036854775807","overflow":1e50,
+            "upper_float":9223372036854775808.0,"below_min":"-9223372036854775809","negative_overflow":-1e50,"nil":null,"flag":true});
+        let p = params.as_object().unwrap();
+        for key in ["nan", "inf", "nil", "flag", "missing"] {
+            assert_eq!(param_f64(p, key), None);
+        }
+        for key in [
+            "fractional",
+            "overflow",
+            "negative_overflow",
+            "upper_float",
+            "below_min",
+            "nan",
+            "missing",
+        ] {
+            assert_eq!(param_i64(p, key), None, "{key}");
+        }
+        assert_eq!(param_f64(p, "numeric"), Some(12.0));
+        assert_eq!(param_i64(p, "whole"), Some(2));
+        assert_eq!(param_i64(p, "max"), Some(i64::MAX));
+        assert_eq!(param_i64(p, "min"), Some(i64::MIN));
+        assert_eq!(param_i64(p, "max_string"), Some(i64::MAX));
+        assert_eq!(param_str(p, "numeric").as_deref(), Some("12"));
+        assert_eq!(param_str(p, "flag").as_deref(), Some("true"));
+        assert_eq!(param_str(p, "nil"), None);
+        assert_eq!(param_str(p, "missing"), None);
+        assert!(param_present(p, "flag"));
+        assert!(!param_present(p, "nil") && !param_present(p, "missing"));
+        Ok(())
+    }
+
+    #[test]
+    fn planned_notional_enforces_valid_inputs_and_cap() -> Result<()> {
+        let cfg = load_config(None)?;
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0] {
+            for field in ["capital_usd", "leverage", "leverage_cap"] {
+                let mut modified = cfg.clone();
+                match field {
+                    "capital_usd" => modified.capital_usd = invalid,
+                    "leverage" => modified.leverage = invalid,
+                    _ => modified.leverage_cap = invalid,
+                }
+                assert!(planned_notional(&modified)
+                    .unwrap_err()
+                    .to_string()
+                    .contains(field));
+            }
+        }
+        let mut cfg = cfg;
+        cfg.leverage = cfg.leverage_cap + 5e-13;
+        assert!(planned_notional(&cfg).is_ok());
+        cfg.leverage = cfg.leverage_cap + 2e-12;
+        assert!(planned_notional(&cfg).is_err());
+        cfg.leverage = cfg.leverage_cap;
+        assert_eq!(planned_notional(&cfg)?, 15_000.0);
+        cfg.capital_usd = f64::MAX;
+        assert!(planned_notional(&cfg).is_err());
+        Ok(())
+    }
 }

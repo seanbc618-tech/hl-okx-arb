@@ -116,3 +116,72 @@ pub fn create_strategy(name: &str, cfg: &Config) -> Result<Box<dyn Strategy>> {
     };
     Ok(boxed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::load_config;
+
+    #[test]
+    fn registry_metadata_and_factory_cover_all_strategies() -> Result<()> {
+        let cfg = load_config(None)?;
+        let names = known_names();
+        assert_eq!(names.len(), 10);
+        assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(names.contains(&DEFAULT_STRATEGY));
+        let list = list_strategies();
+        assert_eq!(list.iter().map(|info| info.name).collect::<Vec<_>>(), names);
+        let defaults: Vec<_> = list
+            .iter()
+            .filter(|info| info.default)
+            .map(|info| info.name)
+            .collect();
+        assert_eq!(defaults, ["hl_okx_basis"]);
+        let mut excessive_leverage = cfg.clone();
+        excessive_leverage.leverage = 3.5;
+        let mut loosened_risk = cfg.clone();
+        loosened_risk.risk.hard_drawdown_pct = 9.0;
+        for info in list {
+            assert!(!info.summary.trim().is_empty());
+            assert_eq!(info.directional, matches!(info.name, "grid" | "ma_trend"));
+            let strategy = create_strategy(info.name, &cfg)?;
+            assert_eq!(strategy.name(), info.name);
+            assert_eq!(strategy.directional(), info.directional);
+            for (invalid, diagnostic) in [
+                (&excessive_leverage, "hard cap"),
+                (&loosened_risk, "hard_drawdown_pct"),
+            ] {
+                let error = create_strategy(info.name, invalid)
+                    .err()
+                    .expect("shared cap refusal");
+                assert!(
+                    error.to_string().contains(diagnostic),
+                    "{}: {error}",
+                    info.name
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resolution_trims_defaults_and_lists_known_names() -> Result<()> {
+        let mut cfg = load_config(None)?;
+        cfg.strategy = " grid ".into();
+        assert_eq!(
+            resolve_strategy_name(&cfg, Some("  funding_carry  "))?,
+            "funding_carry"
+        );
+        for blank in [None, Some(""), Some("   ")] {
+            assert_eq!(resolve_strategy_name(&cfg, blank)?, "grid");
+        }
+        cfg.strategy.clear();
+        assert_eq!(resolve_strategy_name(&cfg, Some(" "))?, DEFAULT_STRATEGY);
+        let error = resolve_strategy_name(&cfg, Some("bogus"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("unknown strategy \"bogus\""));
+        assert!(error.contains(&known_names().join(", ")));
+        Ok(())
+    }
+}
