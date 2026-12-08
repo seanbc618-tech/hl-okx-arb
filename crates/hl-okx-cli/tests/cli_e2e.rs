@@ -565,3 +565,66 @@ fn replay_window_validation_does_not_create_reports() {
         assert!(!reports.exists());
     }
 }
+
+#[test]
+fn doctor_is_offline_and_only_writes_when_requested() {
+    let tmp = Temp::new();
+    let root = &tmp.0;
+    for directory in ["paper/reports", "paper/state", "backtest/data", "research"] {
+        fs::create_dir_all(root.join(directory)).unwrap();
+    }
+    for file in ["paper/config.yaml", "backtest/data/btc_30d.json"] {
+        fs::copy(repo().join(file), root.join(file)).unwrap();
+    }
+    tmp.write("paper/state/paper.lock", "test lock");
+    let doctor = || {
+        let mut command = cli();
+        command
+            .current_dir(root)
+            .env("HL_OKX_ROOT", root)
+            .arg("doctor");
+        command
+    };
+    let output = run(&mut doctor());
+    success(&output);
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["ok"], true);
+    assert_eq!(doc["checks_passed"], 5);
+    assert_eq!(doc["default_lock_present"], true);
+    assert!(doc["report_dir"].is_null());
+    assert!(root
+        .join("paper/reports")
+        .read_dir()
+        .unwrap()
+        .next()
+        .is_none());
+    assert_eq!(root.join("paper/state").read_dir().unwrap().count(), 1);
+
+    let reports = root.join("explicit");
+    let doc = report(
+        run(doctor().arg("--reports-dir").arg(&reports)),
+        "doctor",
+        &reports,
+    );
+    assert_eq!(doc["ok"], true);
+    refusal(
+        &run(doctor().args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+    assert!(root
+        .join("paper/reports")
+        .read_dir()
+        .unwrap()
+        .next()
+        .is_none());
+
+    tmp.write("paper/config.yaml", "broken: [");
+    let output = run(&mut doctor());
+    assert!(!output.status.success());
+    let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["ok"], false);
+    assert_eq!(doc["checks_total"], 5);
+    assert_eq!(doc["checks_passed"], 2);
+    assert_eq!(doc["checks"][3]["name"], "frozen_btc_archive");
+    assert_eq!(doc["checks"][4]["ok"], true);
+}

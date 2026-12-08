@@ -2,13 +2,14 @@
 
 Run from the repository root. All commands support `-h, --help`; use `./paper/run.sh help <command>` to display command help. The wrapper also supports `./paper/run.sh test` and forwards any remaining arguments to `cargo test --workspace --locked`.
 
-Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`. Both `archive-inspect` and `stress-l2` write only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
+Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` output directory. Its default is `paper/reports/rust`. `doctor`, `archive-inspect`, and `stress-l2` write only to stdout by default. Switches default to off. A missing `--strategy <NAME>` uses the configured strategy (`hl_okx_basis` in the checked-in configuration). All examples that write files use an isolated temporary directory.
 
 ## Paper, replay and reports
 
 | Command | Arguments |
 |---|---|
 | `list-strategies` | None. Lists registered plugins. |
+| `doctor` | Optional `--reports-dir <DIR>`. Runs all five offline preflight checks and prints JSON. Exits nonzero if any check fails. The default paper lock is informational. With an output directory, writes `doctor.json` and `doctor.md` in a fresh `run_*` directory. |
 | `config-check` | Optional `--config <PATH>` (repo `paper/config.yaml` by default). Prints the itemized validation report as JSON. Exits nonzero on failed checks or a load error. Read-only. |
 | `stress-l2` | Optional `--reports-dir <DIR>`. Drives six deterministic offline scenarios through the paper engine. Prints JSON and exits nonzero if a scenario fails. |
 | `accept` | None. Runs the deterministic paper acceptance scenario and prints JSON. |
@@ -24,6 +25,8 @@ demo="$(mktemp -d /tmp/hl-okx-cli.XXXXXX)"
 ./paper/run.sh list-strategies
 ./paper/run.sh accept
 ./paper/run.sh stress-l2 --reports-dir "$demo/reports"
+./paper/run.sh doctor
+./paper/run.sh doctor --reports-dir "$demo/reports"
 ./paper/run.sh config-check
 cp paper/config.yaml "$demo/config.yaml"
 ./paper/run.sh config-check --config "$demo/config.yaml"

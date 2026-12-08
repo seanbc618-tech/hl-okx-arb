@@ -32,6 +32,11 @@ struct Cli {
 enum Cmd {
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
+    /// Run all five offline preflight checks.
+    Doctor {
+        #[arg(long)]
+        reports_dir: Option<PathBuf>,
+    },
     /// Run six deterministic offline L2 stress scenarios.
     StressL2 {
         #[arg(long)]
@@ -250,6 +255,7 @@ fn main() -> Result<()> {
     };
     let report_dir = match &cli.cmd {
         Cmd::ListStrategies
+        | Cmd::Doctor { .. }
         | Cmd::ConfigCheck { .. }
         | Cmd::StressL2 { .. }
         | Cmd::Paper { .. }
@@ -270,6 +276,15 @@ fn main() -> Result<()> {
     }
     let code = match cli.cmd {
         Cmd::ListStrategies => cmd_list(),
+        Cmd::Doctor { reports_dir } => {
+            if let Some(dir) = reports_dir.as_deref() {
+                let root = hl_okx_core::config::default_repo_root()?;
+                validate_report_dir_under_with_rust_output(&root, dir, true)?;
+            }
+            let report = hl_okx_core::doctor::run_doctor(reports_dir.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            i32::from(!report.ok)
+        }
         Cmd::StressL2 { reports_dir } => {
             let cfg = load_config(None)?;
             if let Some(dir) = reports_dir.as_deref() {

@@ -8,6 +8,7 @@
 
 pub mod config;
 pub mod config_check;
+pub mod doctor;
 pub mod download;
 pub mod expiry;
 pub mod funding;

@@ -201,6 +201,11 @@ pub fn load_config(path: Option<&Path>) -> Result<Config> {
     parse_config(obj, path)
 }
 
+/// Locate the repository for the default configuration without parsing it.
+pub fn default_repo_root() -> Result<PathBuf> {
+    find_default_config().map(|path| repo_root_from_config(&path))
+}
+
 fn find_default_config() -> Result<PathBuf> {
     if let Ok(root) = std::env::var("HL_OKX_ROOT") {
         let p = PathBuf::from(root).join("paper/config.yaml");

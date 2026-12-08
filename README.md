@@ -49,6 +49,8 @@ paper/run.sh research-snapshot --detailed
 
 ---
 
+运行 `./paper/run.sh doctor` 可一次执行配置校验、纸面验收、六个 L2 压力场景、BTC 冻结归档和受保护目录可读性检查。默认离线且只向标准输出打印 JSON，全部检查都会返回结果。存在默认纸面锁时只报告状态。可用 `--reports-dir /tmp/hl-okx-doctor` 另存 JSON 和 Markdown。完整命令与参数见 [CLI 参考](docs/CLI_REFERENCE.md)，也可运行 `./paper/run.sh --help`。
+
 运行 `./paper/run.sh config-check` 可只读校验纸面配置并输出逐项 JSON 结果。使用 `--config /tmp/paper-config.yaml` 可检查配置副本。
 
 运行 `./paper/run.sh stress-l2` 可离线验证纸面引擎的六种极端 L2 场景。默认只输出 JSON，指定 `--reports-dir /tmp/hl-okx-stress` 可生成报告。

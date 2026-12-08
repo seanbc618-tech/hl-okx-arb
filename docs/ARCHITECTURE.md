@@ -11,9 +11,16 @@
 
 ## Replay and diagnostics
 
+The [CLI reference](CLI_REFERENCE.md) lists every subcommand and its options. `./paper/run.sh --help` shows the command inventory.
+
+`doctor` runs configuration validation, paper acceptance, six L2 stress scenarios, frozen BTC archive inspection, and protected-directory readability checks. It collects all five outcomes, reports the default paper lock as informational, and emits JSON to stdout. An explicit `--reports-dir` adds JSON and Markdown artifacts after destination validation.
+
 | Input | Command | Result |
 |---|---|---|
-| `snapshots.jsonl` | `replay-l2` | The same engine replays frames in timestamp order. Strategy comparisons and tighter entry-gate sweeps use independent engine instances. |
+| One or more `snapshots.jsonl` files | `replay-l2` | The same engine replays sessions in timestamp order with optional inclusive time bounds. Entry confirmation resets between sessions. Strategy comparisons and tighter entry-gate sweeps use independent engine instances. |
+| Paper configuration | `config-check` | Read-only configuration and risk validation. |
+| Synthetic L2 scenarios | `stress-l2` | Six offline stress checks with optional report files. |
+| Synthetic paper fixtures | `accept` | Deterministic paper engine acceptance. |
 | Paper run directory | `paper-report` | Poll health, equity, signals, hourly diagnostics and optional multi-run comparison. |
 | Public scan samples from `scan --watch` | `watch-report` | Offline spread distributions and clear streaks. Streaks break on missing or failed observations and at session boundaries. |
 | Linear HL/OKX, cross-venue or FX archives | `archive-inspect` | Read-only coverage, schema and funding-cadence audit. |
