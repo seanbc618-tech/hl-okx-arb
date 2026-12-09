@@ -1,8 +1,8 @@
-# 全球多资产套利操作系统（`hl-okx-arb`）
+# Meridian（`meridian-arb`）
 
 [English](README.md) | **简体中文**
 
-一套纯 Rust 实现的只读 **全球跨交易所套利发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检系统**，覆盖全球 **24 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
+**Meridian** 是一套纯 Rust 实现的只读 **全球多资产套利操作系统**——集跨市场机会发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检于一体，覆盖全球 **24 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
 
 > **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `271/271` 项离线测试全通过。
 
@@ -67,7 +67,7 @@ cargo test --workspace --locked
 cargo run -p hl-okx-cli --locked -- global-venues
 
 # 3. 实时 24 所跨市场价差扫描 + 顶部候选 L2 深度验证
-cargo run -p hl-okx-cli --locked -- global-scan --top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
+cargo run -p hl-okx-cli --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
 
 # 4. 60 天小时级基差 MTM + 已结算资金费矩阵回测（支持加密或 RWA 标的）
 cargo run -p hl-okx-cli --locked -- global-basis-matrix \

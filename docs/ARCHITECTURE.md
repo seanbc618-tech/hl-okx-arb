@@ -1,4 +1,4 @@
-# Rust architecture
+# Meridian (`meridian-arb`) — Rust Architecture
 
 `crates/hl-okx-core` contains the market adapters, strategy plugins, paper engine, simulators, and report readers. `crates/hl-okx-cli` builds the `hl-okx-arb` binary and owns argument parsing and output-path validation. `./paper/run.sh` runs the binary from the repository root with locked dependencies. Its `test` shortcut runs the locked workspace test suite.
 

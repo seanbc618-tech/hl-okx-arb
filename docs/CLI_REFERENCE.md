@@ -1,4 +1,4 @@
-# Rust CLI reference
+# Meridian (`meridian-arb`) — Rust CLI Reference
 
 Run from the repository root. All commands support `-h, --help`; use `./paper/run.sh help <command>` to display command help. The wrapper also supports `./paper/run.sh test` and forwards any remaining arguments to `cargo test --workspace --locked`.
 

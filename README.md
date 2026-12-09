@@ -1,8 +1,8 @@
-# Global Multi-Asset Arbitrage OS (`hl-okx-arb`)
+# Meridian (`meridian-arb`)
 
 **English** | [简体中文](README.zh-CN.md)
 
-A pure-Rust, read-only **global cross-venue arbitrage discovery, mark-to-market backtesting, walk-forward OOS research, institutional scoring, and L2 pre-trade verification engine** spanning **24 crypto & RWA (tokenized US equities, ETFs, commodities, FX) venues worldwide**.
+**Meridian** is a pure-Rust, read-only **global multi-asset arbitrage operating system** — spanning discovery, mark-to-market basis backtesting, zero-lookahead walk-forward OOS research, institutional scoring, and L2 pre-trade verification across **24 crypto & RWA (tokenized US equities, ETFs, commodities, FX) venues worldwide**.
 
 > **Zero-Risk Guarantee**: Public market data APIs only · Zero API keys · Zero live order submission (`orders_submitted: false`) · Zero production `.unwrap()` / `.expect()` · `271/271` offline workspace tests passing.
 
@@ -67,7 +67,7 @@ cargo test --workspace --locked
 cargo run -p hl-okx-cli --locked -- global-venues
 
 # 3. Live 24-venue spread scan with L2 order-book depth verification
-cargo run -p hl-okx-cli --locked -- global-scan --top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
+cargo run -p hl-okx-cli --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
 
 # 4. 60-day hourly MTM + settled funding matrix across crypto or RWA assets
 cargo run -p hl-okx-cli --locked -- global-basis-matrix \
