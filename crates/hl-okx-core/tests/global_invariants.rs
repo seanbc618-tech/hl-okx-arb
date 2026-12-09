@@ -963,3 +963,154 @@ fn shadow_replay_conservation_cap_and_circuit_invariants() -> Result<()> {
     assert!(tripped > 0 && entries > 0 && skipped_gaps > 0);
     Ok(())
 }
+
+#[test]
+fn basis_portfolio_conservation_cap_and_diversification_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::{
+            basis_carry::{BasisCarryArchive, CandlePoint},
+            basis_portfolio::{allocate_basis_portfolio, BasisPortfolioConfig, RankBy},
+            carry::{CarryArchive, FundingPoint},
+        },
+        timeutil::{DAY_MS, HOUR_MS},
+    };
+    let assets = ["BTC", "ETH", "SOL", "NVDA"];
+    let venues = ["hl_perp", "binance_perp", "lighter", "aster"];
+    for path in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(512 + path));
+        let mut pairs = BTreeSet::new();
+        let mut archives = Vec::new();
+        let count = 2 + rng.choice(10) as usize;
+        while archives.len() < count {
+            let a = assets[rng.choice(4) as usize];
+            let l = venues[rng.choice(4) as usize];
+            let s = venues[rng.choice(4) as usize];
+            if l == s || !pairs.insert((a, l, s)) {
+                continue;
+            }
+            let mut long = Vec::new();
+            let mut short = Vec::new();
+            let mut funding = Vec::new();
+            let mid = rng.range(10., 2000.);
+            for i in 1..=12 {
+                let ts = i * 3 * HOUR_MS;
+                let price = mid * rng.range(0.95, 1.05);
+                if i <= 2 || rng.choice(5) != 0 {
+                    long.push(CandlePoint {
+                        ts_ms: ts,
+                        close: price,
+                    });
+                    short.push(CandlePoint {
+                        ts_ms: ts,
+                        close: price * rng.range(0.99, 1.01),
+                    });
+                }
+                funding.push(FundingPoint {
+                    ts_ms: ts,
+                    rate: rng.range(-0.001, 0.001),
+                });
+            }
+            archives.push(BasisCarryArchive {
+                carry: CarryArchive {
+                    canonical_asset: a.into(),
+                    long_venue: l.into(),
+                    short_venue: s.into(),
+                    long_symbol: a.into(),
+                    short_symbol: a.into(),
+                    start_ms: rng.choice(1000) as i64,
+                    end_ms: 2 * DAY_MS,
+                    days: 2,
+                    long_taker_bps: rng.range(0., 10.),
+                    short_taker_bps: rng.range(0., 10.),
+                    long_funding: vec![],
+                    short_funding: funding,
+                },
+                long_candles: long,
+                short_candles: short,
+            });
+        }
+        let cfg = BasisPortfolioConfig {
+            capital_usd: rng.range(10_000., 250_000.),
+            extra_slip_bps: rng.range(0., 12.),
+            max_pairs: 1 + rng.choice(8) as usize,
+            max_per_asset_pct: rng.range(10., 90.),
+            max_per_venue_pct: rng.range(10., 90.),
+            max_long_venue_pct: (path & 1 != 0).then(|| rng.range(15., 100.)),
+            max_short_venue_pct: (path & 2 != 0).then(|| rng.range(15., 100.)),
+            min_combined_apr_pct: rng.range(-50., 10.),
+            max_combined_dd_bps: rng.range(30., 300.),
+            rank_by: if path % 3 == 0 {
+                RankBy::Calmar
+            } else {
+                RankBy::Apr
+            },
+            export_csv: false,
+        };
+        let r = allocate_basis_portfolio(&archives, &cfg)?;
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "path {path}: {a} != {b}");
+        close(
+            r.allocated_capital_usd + r.idle_capital_usd,
+            cfg.capital_usd,
+        );
+        assert!((0. ..=cfg.capital_usd + 1e-6).contains(&r.allocated_capital_usd));
+        assert!(r.allocations.len() <= cfg.max_pairs);
+        assert!(r
+            .asset_exposure
+            .values()
+            .all(|e| e.pct_of_capital <= cfg.max_per_asset_pct + 1e-6));
+        close(
+            r.asset_exposure.values().map(|e| e.usd).sum(),
+            r.allocated_capital_usd,
+        );
+        close(
+            r.venue_exposure.values().map(|e| e.usd).sum(),
+            2. * r.allocated_capital_usd,
+        );
+        if cfg.max_long_venue_pct.is_none() && cfg.max_short_venue_pct.is_none() {
+            assert!(r
+                .venue_exposure
+                .values()
+                .all(|e| e.pct_of_capital <= cfg.max_per_venue_pct + 1e-6));
+        } else {
+            for (rows, cap) in [
+                (&r.long_venue_exposure, cfg.max_long_venue_pct),
+                (&r.short_venue_exposure, cfg.max_short_venue_pct),
+            ] {
+                assert!(rows
+                    .values()
+                    .all(|e| e.pct_of_capital <= cap.unwrap_or(cfg.max_per_venue_pct) + 1e-6));
+                close(rows.values().map(|e| e.usd).sum(), r.allocated_capital_usd);
+            }
+        }
+        assert!(
+            r.portfolio_combined_max_dd_bps <= r.weighted_pair_dd_bps + 1e-6,
+            "path {path}"
+        );
+        close(
+            r.total_combined_net_usd,
+            r.total_funding_gross_usd + r.total_basis_pnl_usd - r.total_round_trip_cost_usd,
+        );
+        close(
+            r.allocations.iter().map(|a| a.combined_net_usd).sum(),
+            r.total_combined_net_usd,
+        );
+        close(
+            r.daily_curve.iter().map(|d| d.daily_net_change_usd).sum(),
+            r.total_combined_net_usd,
+        );
+        close(
+            r.daily_curve.last().map_or(0., |d| d.cumulative_net_usd),
+            r.total_combined_net_usd,
+        );
+        for i in (1..archives.len()).rev() {
+            archives.swap(i, rng.choice((i + 1) as u64) as usize);
+        }
+        assert_eq!(
+            serde_json::to_vec(&r)?,
+            serde_json::to_vec(&allocate_basis_portfolio(&archives, &cfg)?)?
+        );
+        archives[0].carry.canonical_asset = "SKHYNIX".into();
+        assert!(allocate_basis_portfolio(&archives, &cfg).is_err());
+    }
+    Ok(())
+}

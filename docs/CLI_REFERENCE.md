@@ -251,3 +251,23 @@ bring support to 12 carry venues and 10 basis venues.
 
 Report directories receive a replayable archive, JSON and Markdown.
 `--export-csv` adds a CSV and requires `--reports-dir`.
+
+## `global-basis-portfolio`
+
+Allocate a combined price-basis and settled funding portfolio offline. Repeat
+`--archive-file` to combine matrix bundles. Candidates must share at least
+two actual UTC hourly closes. Requested window boundaries may differ.
+The portfolio uses the union of selected closes and carries forward the last
+known pair mark. It charges round-trip costs upfront.
+
+```sh
+./paper/run.sh global-basis-portfolio --archive-file /tmp/crypto/global_basis_matrix_archives.json --archive-file /tmp/rwa/global_basis_matrix_archives.json --rank-by calmar --reports-dir /tmp/basis-portfolio --export-csv
+```
+
+Defaults are $100,000 capital, 4 bps extra slippage, eight pairs, 25% per
+asset, 40% combined per venue, 2% minimum combined APR and 100 bps maximum
+pair drawdown. Optional long and short caps work as in `global-portfolio`.
+`--rank-by` accepts `apr` (default) or `calmar`. Reports include JSON and
+Markdown with optional daily CSV. Daily MTM returns include the initial cost
+in the first UTC day and use sample standard deviation for annualized Sharpe.
+Portfolio APR and drawdown use full capital.

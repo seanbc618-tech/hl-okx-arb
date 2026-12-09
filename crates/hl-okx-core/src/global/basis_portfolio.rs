@@ -1,0 +1,735 @@
+//! Offline multi-pair portfolio allocation and hourly combined basis/funding MTM.
+use super::{
+    basis_carry::{evaluate_basis_carry, BasisCarryArchive, BasisCarryReport},
+    basis_matrix::BasisMatrixArchiveBundle,
+    carry::CarryEvalConfig,
+    portfolio::ExposureRow,
+};
+use crate::{
+    download::report_directory,
+    paper::runtime::csv_row,
+    timeutil::DAY_MS,
+    universe::{is_banned, is_banned_from_cfg},
+    venues::paths::resolve_output_dir,
+    Config,
+};
+use anyhow::{ensure, Context, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RankBy {
+    #[default]
+    Apr,
+    Calmar,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct BasisPortfolioConfig {
+    pub capital_usd: f64,
+    pub extra_slip_bps: f64,
+    pub max_per_asset_pct: f64,
+    pub max_per_venue_pct: f64,
+    pub max_long_venue_pct: Option<f64>,
+    pub max_short_venue_pct: Option<f64>,
+    pub max_pairs: usize,
+    pub min_combined_apr_pct: f64,
+    pub max_combined_dd_bps: f64,
+    pub rank_by: RankBy,
+    pub export_csv: bool,
+}
+impl Default for BasisPortfolioConfig {
+    fn default() -> Self {
+        Self {
+            capital_usd: 100_000.,
+            extra_slip_bps: 4.,
+            max_per_asset_pct: 25.,
+            max_per_venue_pct: 40.,
+            max_long_venue_pct: None,
+            max_short_venue_pct: None,
+            max_pairs: 8,
+            min_combined_apr_pct: 2.,
+            max_combined_dd_bps: 100.,
+            rank_by: RankBy::Apr,
+            export_csv: false,
+        }
+    }
+}
+impl BasisPortfolioConfig {
+    fn eval(&self, notional_usd: f64) -> CarryEvalConfig {
+        CarryEvalConfig {
+            notional_usd,
+            extra_slip_bps: self.extra_slip_bps,
+        }
+    }
+    fn validate(&self) -> Result<()> {
+        self.eval(self.capital_usd)
+            .validate()
+            .context("invalid capital-usd or extra-slip-bps")?;
+        for (name, v) in [
+            ("max-per-asset-pct", self.max_per_asset_pct),
+            ("max-per-venue-pct", self.max_per_venue_pct),
+            (
+                "max-long-venue-pct",
+                self.max_long_venue_pct.unwrap_or(self.max_per_venue_pct),
+            ),
+            (
+                "max-short-venue-pct",
+                self.max_short_venue_pct.unwrap_or(self.max_per_venue_pct),
+            ),
+        ] {
+            ensure!(v > 0. && v <= 100., "{name} must be in (0, 100]");
+        }
+        ensure!(self.max_pairs > 0, "max-pairs must be at least 1");
+        ensure!(
+            self.min_combined_apr_pct.is_finite(),
+            "min-combined-apr-pct must be finite"
+        );
+        ensure!(
+            self.max_combined_dd_bps.is_finite() && self.max_combined_dd_bps >= 0.,
+            "max-combined-dd-bps must be finite and nonnegative"
+        );
+        Ok(())
+    }
+    fn split(&self) -> bool {
+        self.max_long_venue_pct.is_some() || self.max_short_venue_pct.is_some()
+    }
+}
+
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct PairKey {
+    canonical_asset: String,
+    long_venue: String,
+    short_venue: String,
+}
+impl PairKey {
+    fn new(a: &BasisCarryArchive) -> Self {
+        Self {
+            canonical_asset: a.carry.canonical_asset.to_ascii_uppercase(),
+            long_venue: a.carry.long_venue.clone(),
+            short_venue: a.carry.short_venue.clone(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct BasisPortfolioAllocation {
+    pub canonical_asset: String,
+    pub long_venue: String,
+    pub short_venue: String,
+    pub notional_usd: f64,
+    pub combined_net_apr_pct: f64,
+    pub combined_max_dd_bps: f64,
+    pub combined_calmar_ratio: Option<f64>,
+    pub funding_gross_usd: f64,
+    pub basis_pnl_usd: f64,
+    pub round_trip_cost_usd: f64,
+    pub combined_net_usd: f64,
+}
+#[derive(Serialize)]
+pub struct BasisPortfolioExcluded {
+    #[serde(flatten)]
+    key: PairKey,
+    pub reasons: Vec<&'static str>,
+}
+#[derive(Clone, Copy, Serialize)]
+pub struct BasisPortfolioHourlyRow {
+    pub ts_ms: i64,
+    pub cumulative_funding_usd: f64,
+    pub cumulative_basis_usd: f64,
+    pub cumulative_net_usd: f64,
+}
+#[derive(Serialize)]
+pub struct BasisPortfolioDailyRow {
+    pub utc_date: String,
+    pub daily_net_change_usd: f64,
+    pub cumulative_funding_usd: f64,
+    pub cumulative_basis_usd: f64,
+    pub cumulative_net_usd: f64,
+    pub cumulative_net_pct: f64,
+}
+#[derive(Serialize)]
+pub struct BasisPortfolioReport {
+    pub report_dir: Option<PathBuf>,
+    pub csv_path: Option<PathBuf>,
+    pub orders_submitted: bool,
+    pub config: BasisPortfolioConfig,
+    pub capital_usd: f64,
+    pub allocated_capital_usd: f64,
+    pub idle_capital_usd: f64,
+    pub utilization_pct: f64,
+    pub held_start_ms: Option<i64>,
+    pub held_end_ms: Option<i64>,
+    pub actual_span_days: f64,
+    pub total_funding_gross_usd: f64,
+    pub total_basis_pnl_usd: f64,
+    pub total_round_trip_cost_usd: f64,
+    pub total_combined_net_usd: f64,
+    pub portfolio_combined_net_return_pct: f64,
+    pub portfolio_combined_net_apr_pct: f64,
+    pub portfolio_combined_max_dd_usd: f64,
+    pub portfolio_combined_max_dd_bps: f64,
+    pub weighted_pair_dd_bps: f64,
+    pub diversification_ratio: Option<f64>,
+    pub daily_mtm_sharpe_ann: Option<f64>,
+    pub portfolio_combined_calmar: Option<f64>,
+    pub asset_exposure: BTreeMap<String, ExposureRow>,
+    pub venue_exposure: BTreeMap<String, ExposureRow>,
+    pub long_venue_exposure: BTreeMap<String, ExposureRow>,
+    pub short_venue_exposure: BTreeMap<String, ExposureRow>,
+    pub allocations: Vec<BasisPortfolioAllocation>,
+    pub hourly_curve: Vec<BasisPortfolioHourlyRow>,
+    pub daily_curve: Vec<BasisPortfolioDailyRow>,
+    pub excluded: Vec<BasisPortfolioExcluded>,
+    pub return_scope: &'static str,
+}
+
+fn ratio(numerator: f64, denominator: f64) -> Option<f64> {
+    (denominator > 1e-9)
+        .then(|| numerator / denominator)
+        .filter(|v| v.is_finite())
+}
+fn calmar(apr: f64, dd_bps: f64) -> Option<f64> {
+    ratio(apr * 100., dd_bps)
+}
+
+#[derive(Default)]
+struct Exposure {
+    allocated: f64,
+    assets: BTreeMap<String, f64>,
+    venues: BTreeMap<String, f64>,
+    longs: BTreeMap<String, f64>,
+    shorts: BTreeMap<String, f64>,
+}
+impl Exposure {
+    fn remaining(
+        &self,
+        key: &PairKey,
+        cfg: &BasisPortfolioConfig,
+        count: usize,
+    ) -> (f64, Vec<&'static str>) {
+        let budget = |pct, used: &BTreeMap<String, f64>, key: &str| {
+            cfg.capital_usd * (pct / 100.) - used.get(key).copied().unwrap_or_default()
+        };
+        let capital = cfg.capital_usd - self.allocated;
+        let asset = budget(cfg.max_per_asset_pct, &self.assets, &key.canonical_asset);
+        let split = cfg.split();
+        let long = budget(
+            cfg.max_long_venue_pct.unwrap_or(cfg.max_per_venue_pct),
+            if split { &self.longs } else { &self.venues },
+            &key.long_venue,
+        );
+        let short = budget(
+            cfg.max_short_venue_pct.unwrap_or(cfg.max_per_venue_pct),
+            if split { &self.shorts } else { &self.venues },
+            &key.short_venue,
+        );
+        let reasons = [
+            (count >= cfg.max_pairs, "max_pairs_reached"),
+            (capital <= 1e-6, "capital_exhausted"),
+            (asset <= 1e-6, "asset_cap_reached"),
+            (!split && long.min(short) <= 1e-6, "venue_cap_reached"),
+            (split && long <= 1e-6, "long_venue_cap_reached"),
+            (split && short <= 1e-6, "short_venue_cap_reached"),
+        ]
+        .into_iter()
+        .filter_map(|(yes, reason)| yes.then_some(reason))
+        .collect();
+        (capital.min(asset).min(long).min(short), reasons)
+    }
+
+    fn add(&mut self, key: &PairKey, amount: f64) {
+        self.allocated += amount;
+        *self.assets.entry(key.canonical_asset.clone()).or_default() += amount;
+        *self.longs.entry(key.long_venue.clone()).or_default() += amount;
+        *self.shorts.entry(key.short_venue.clone()).or_default() += amount;
+        for venue in [&key.long_venue, &key.short_venue] {
+            *self.venues.entry(venue.clone()).or_default() += amount;
+        }
+    }
+}
+
+fn ensure_not_banned(a: &BasisCarryArchive, config: Option<&Config>) -> Result<()> {
+    for symbol in [
+        &a.carry.canonical_asset,
+        &a.carry.long_symbol,
+        &a.carry.short_symbol,
+    ] {
+        ensure!(
+            !is_banned(symbol, None, None)
+                && !config.is_some_and(|cfg| is_banned_from_cfg(symbol, cfg)),
+            "blacklisted carry symbol {symbol}"
+        );
+    }
+    Ok(())
+}
+
+pub fn allocate_basis_portfolio(
+    archives: &[BasisCarryArchive],
+    cfg: &BasisPortfolioConfig,
+) -> Result<BasisPortfolioReport> {
+    cfg.validate()?;
+    let mut seen = BTreeSet::new();
+    let mut common: Option<BTreeSet<i64>> = None;
+    let mut eligible = Vec::new();
+    let mut excluded = Vec::new();
+    for a in archives {
+        ensure_not_banned(a, None)?;
+        let key = PairKey::new(a);
+        ensure!(
+            seen.insert(key.clone()),
+            "duplicate basis portfolio pair {} {} → {}",
+            key.canonical_asset,
+            key.long_venue,
+            key.short_venue
+        );
+        let r = evaluate_basis_carry(a, &cfg.eval(10_000.))?;
+        if let Some(common) = &mut common {
+            common.retain(|ts| r.hourly_curve.binary_search_by_key(ts, |p| p.ts_ms).is_ok());
+        } else {
+            common = Some(r.hourly_curve.iter().map(|p| p.ts_ms).collect());
+        }
+        let reasons = [
+            (
+                r.combined_net_apr_pct < cfg.min_combined_apr_pct,
+                "combined_apr_below_min",
+            ),
+            (
+                r.combined_max_dd_bps > cfg.max_combined_dd_bps,
+                "combined_dd_above_max",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(yes, reason)| yes.then_some(reason))
+        .collect::<Vec<_>>();
+        if reasons.is_empty() {
+            eligible.push((
+                key,
+                a,
+                r.combined_net_apr_pct,
+                r.combined_max_dd_bps,
+                calmar(r.combined_net_apr_pct, r.combined_max_dd_bps),
+            ));
+        } else {
+            excluded.push(BasisPortfolioExcluded { key, reasons });
+        }
+    }
+    ensure!(
+        common.is_none_or(|times| times.len() >= 2),
+        "basis portfolio archives must have at least two common hourly closes"
+    );
+    eligible.sort_by(|a, b| {
+        let rank = if cfg.rank_by == RankBy::Calmar {
+            b.4.unwrap_or(f64::NEG_INFINITY)
+                .total_cmp(&a.4.unwrap_or(f64::NEG_INFINITY))
+        } else {
+            std::cmp::Ordering::Equal
+        };
+        rank.then_with(|| b.2.total_cmp(&a.2))
+            .then_with(|| a.3.total_cmp(&b.3))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    let mut exposure = Exposure::default();
+    let mut curves = Vec::new();
+    let mut allocations = Vec::new();
+    for (key, a, _, _, _) in eligible {
+        let (amount, reasons) = exposure.remaining(&key, cfg, allocations.len());
+        if !reasons.is_empty() {
+            excluded.push(BasisPortfolioExcluded { key, reasons });
+            continue;
+        }
+        let r = evaluate_basis_carry(a, &cfg.eval(amount))?;
+        exposure.add(&key, amount);
+        allocations.push(BasisPortfolioAllocation {
+            canonical_asset: key.canonical_asset,
+            long_venue: key.long_venue,
+            short_venue: key.short_venue,
+            notional_usd: amount,
+            combined_net_apr_pct: r.combined_net_apr_pct,
+            combined_max_dd_bps: r.combined_max_dd_bps,
+            combined_calmar_ratio: calmar(r.combined_net_apr_pct, r.combined_max_dd_bps),
+            funding_gross_usd: r.funding_gross_usd,
+            basis_pnl_usd: r.basis_pnl_usd,
+            round_trip_cost_usd: r.round_trip_cost_usd,
+            combined_net_usd: r.combined_net_usd,
+        });
+        curves.push(r);
+    }
+    excluded.sort_by(|a, b| a.key.cmp(&b.key));
+    summarize(cfg, exposure, allocations, curves, excluded)
+}
+
+fn summarize(
+    cfg: &BasisPortfolioConfig,
+    exposure: Exposure,
+    allocations: Vec<BasisPortfolioAllocation>,
+    curves: Vec<BasisCarryReport>,
+    excluded: Vec<BasisPortfolioExcluded>,
+) -> Result<BasisPortfolioReport> {
+    let capital = cfg.capital_usd;
+    let cost: f64 = allocations.iter().map(|a| a.round_trip_cost_usd).sum();
+    let timestamps: BTreeSet<_> = curves
+        .iter()
+        .flat_map(|r| r.hourly_curve.iter().map(|p| p.ts_ms))
+        .collect();
+    let mut cursors: Vec<_> = curves
+        .iter()
+        .map(|r| r.hourly_curve.iter().peekable())
+        .collect();
+    let mut marks = vec![(0., 0.); curves.len()];
+    let mut hourly = Vec::with_capacity(timestamps.len());
+    let mut daily_marks = BTreeMap::new();
+    let mut peak = -cost;
+    let mut dd: f64 = 0.;
+    for ts in timestamps {
+        for (cursor, mark) in cursors.iter_mut().zip(&mut marks) {
+            if let Some(p) = cursor.next_if(|p| p.ts_ms == ts) {
+                *mark = (p.cum_funding_usd, p.unrealized_basis_usd);
+            }
+        }
+        let funding: f64 = marks.iter().map(|m| m.0).sum();
+        let basis: f64 = marks.iter().map(|m| m.1).sum();
+        let net = funding + basis - cost;
+        ensure!(
+            [funding, basis, net].into_iter().all(f64::is_finite),
+            "portfolio MTM overflow"
+        );
+        peak = peak.max(net);
+        dd = dd.max(peak - net);
+        let row = BasisPortfolioHourlyRow {
+            ts_ms: ts,
+            cumulative_funding_usd: funding,
+            cumulative_basis_usd: basis,
+            cumulative_net_usd: net,
+        };
+        daily_marks.insert(ts.div_euclid(DAY_MS), row);
+        hourly.push(row);
+    }
+    let pct = |usd: f64| usd / capital * 100.;
+    let mut daily = Vec::new();
+    let mut prior = 0.;
+    if let (Some((&first, &initial)), Some(&last)) = (
+        daily_marks.first_key_value(),
+        daily_marks.keys().next_back(),
+    ) {
+        let mut mark = initial;
+        for day in first..=last {
+            if let Some(row) = daily_marks.get(&day) {
+                mark = *row;
+            }
+            let date =
+                DateTime::<Utc>::from_timestamp_millis(day * DAY_MS).context("invalid UTC day")?;
+            daily.push(BasisPortfolioDailyRow {
+                utc_date: date.format("%Y-%m-%d").to_string(),
+                daily_net_change_usd: mark.cumulative_net_usd - prior,
+                cumulative_funding_usd: mark.cumulative_funding_usd,
+                cumulative_basis_usd: mark.cumulative_basis_usd,
+                cumulative_net_usd: mark.cumulative_net_usd,
+                cumulative_net_pct: pct(mark.cumulative_net_usd),
+            });
+            prior = mark.cumulative_net_usd;
+        }
+    }
+    let start = hourly.first().map(|r| r.ts_ms);
+    let end = hourly.last().map(|r| r.ts_ms);
+    let span = start
+        .zip(end)
+        .map_or(0., |(a, b)| (b - a) as f64 / DAY_MS as f64);
+    let (funding, basis, net) = hourly.last().map_or((0., 0., 0.), |r| {
+        (
+            r.cumulative_funding_usd,
+            r.cumulative_basis_usd,
+            r.cumulative_net_usd,
+        )
+    });
+    let apr = if span > 0. {
+        pct(net) * (365. / span)
+    } else {
+        0.
+    };
+    let dd_bps = dd / capital * 10_000.;
+    let weighted = allocations
+        .iter()
+        .map(|a| a.notional_usd / capital * a.combined_max_dd_bps)
+        .sum::<f64>();
+    let idle = capital - exposure.allocated;
+    let pair_total = allocations.iter().map(|a| a.combined_net_usd).sum::<f64>();
+    let tolerance = 1e-6_f64.max(1e-12 * (funding.abs() + basis.abs() + cost.abs()));
+    ensure!(
+        (net - pair_total).abs() <= tolerance
+            && daily.last().is_none_or(|r| r.cumulative_net_usd == net)
+            && (exposure.allocated + idle - capital).abs() <= capital * f64::EPSILON,
+        "basis portfolio conservation failed"
+    );
+    ensure!(
+        [apr, dd_bps, weighted].into_iter().all(f64::is_finite)
+            && daily
+                .iter()
+                .all(|r| r.daily_net_change_usd.is_finite() && r.cumulative_net_pct.is_finite()),
+        "basis portfolio metrics overflow"
+    );
+    let to_rows = |map: BTreeMap<String, f64>| {
+        map.into_iter()
+            .map(|(key, usd)| {
+                (
+                    key,
+                    ExposureRow {
+                        usd,
+                        pct_of_capital: pct(usd),
+                    },
+                )
+            })
+            .collect()
+    };
+    Ok(BasisPortfolioReport{report_dir:None,csv_path:None,orders_submitted:false,config:cfg.clone(),capital_usd:capital,
+        allocated_capital_usd:exposure.allocated,idle_capital_usd:idle,utilization_pct:pct(exposure.allocated),
+        held_start_ms:start,held_end_ms:end,actual_span_days:span,total_funding_gross_usd:funding,total_basis_pnl_usd:basis,
+        total_round_trip_cost_usd:cost,total_combined_net_usd:net,portfolio_combined_net_return_pct:pct(net),portfolio_combined_net_apr_pct:apr,
+        portfolio_combined_max_dd_usd:dd,portfolio_combined_max_dd_bps:dd_bps,weighted_pair_dd_bps:weighted,
+        diversification_ratio:ratio(weighted,dd_bps),daily_mtm_sharpe_ann:sharpe(&daily,capital),portfolio_combined_calmar:calmar(apr,dd_bps),
+        asset_exposure:to_rows(exposure.assets),venue_exposure:to_rows(exposure.venues),long_venue_exposure:to_rows(exposure.longs),
+        short_venue_exposure:to_rows(exposure.shorts),allocations,hourly_curve:hourly,daily_curve:daily,excluded,
+        return_scope:"Offline portfolio of unit-matched hourly basis MTM and settled funding, net of upfront round-trip fees and slippage. Missing marks carry forward; final pair marks are retained. Excludes intrabar liquidation and borrow costs."})
+}
+
+fn sharpe(daily: &[BasisPortfolioDailyRow], capital: f64) -> Option<f64> {
+    if daily.len() < 2 {
+        return None;
+    }
+    let returns = || daily.iter().map(|r| r.daily_net_change_usd / capital);
+    let n = daily.len() as f64;
+    let mean = returns().sum::<f64>() / n;
+    let sd = (returns().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.)).sqrt();
+    let ratio = mean / sd * 365_f64.sqrt();
+    (sd > 0. && ratio.is_finite()).then_some(ratio)
+}
+
+pub fn run_basis_portfolio(
+    config: &Config,
+    inputs: &[PathBuf],
+    cfg: &BasisPortfolioConfig,
+    reports_dir: Option<&Path>,
+) -> Result<BasisPortfolioReport> {
+    cfg.validate()?;
+    ensure!(!inputs.is_empty(), "at least one archive-file is required");
+    ensure!(
+        !cfg.export_csv || reports_dir.is_some(),
+        "export-csv requires reports-dir"
+    );
+    let destination = reports_dir
+        .map(|dir| resolve_output_dir(&config.repo_root, dir, false))
+        .transpose()?;
+    let mut archives = Vec::new();
+    for path in inputs {
+        let bundle: BasisMatrixArchiveBundle = serde_json::from_slice(
+            &fs::read(path).with_context(|| format!("read {}", path.display()))?,
+        )
+        .with_context(|| format!("parse {}", path.display()))?;
+        for a in &bundle.archives {
+            ensure_not_banned(a, Some(config))?;
+        }
+        for row in &bundle.skipped {
+            ensure!(
+                !is_banned(&row.canonical_asset, None, None)
+                    && !is_banned_from_cfg(&row.canonical_asset, config),
+                "blacklisted asset {}",
+                row.canonical_asset
+            );
+        }
+        archives.extend(bundle.archives);
+    }
+    let mut report = allocate_basis_portfolio(&archives, cfg)?;
+    if let Some(destination) = destination {
+        let dir = report_directory(&destination)?;
+        report.report_dir = Some(dir.clone());
+        if cfg.export_csv {
+            let path = dir.join("global_basis_portfolio_daily.csv");
+            fs::write(&path, report.csv())?;
+            report.csv_path = Some(path);
+        }
+        fs::write(
+            dir.join("global_basis_portfolio.json"),
+            serde_json::to_vec_pretty(&report)?,
+        )?;
+        fs::write(dir.join("global_basis_portfolio.md"), report.markdown()?)?;
+    }
+    Ok(report)
+}
+
+impl BasisPortfolioReport {
+    fn csv(&self) -> String {
+        let mut out=String::from("utc_date,daily_net_change_usd,cumulative_funding_usd,cumulative_basis_usd,cumulative_net_usd,cumulative_net_pct\r\n");
+        for row in &self.daily_curve {
+            out.push_str(&csv_row([
+                row.utc_date.clone(),
+                row.daily_net_change_usd.to_string(),
+                row.cumulative_funding_usd.to_string(),
+                row.cumulative_basis_usd.to_string(),
+                row.cumulative_net_usd.to_string(),
+                row.cumulative_net_pct.to_string(),
+            ]));
+            out.push_str("\r\n");
+        }
+        out
+    }
+
+    fn markdown(&self) -> Result<String> {
+        let mut out=format!("# Global basis portfolio\n\n{}\n\n## Portfolio Summary\n\n| Metric | Value |\n|---|---:|\n",self.return_scope);
+        for (label, value) in [
+            ("Allocated USD", Some(self.allocated_capital_usd)),
+            ("Idle USD", Some(self.idle_capital_usd)),
+            ("Net USD", Some(self.total_combined_net_usd)),
+            ("Net APR %", Some(self.portfolio_combined_net_apr_pct)),
+            ("MTM drawdown bps", Some(self.portfolio_combined_max_dd_bps)),
+            (
+                "Weighted pair drawdown bps",
+                Some(self.weighted_pair_dd_bps),
+            ),
+            ("Diversification ratio", self.diversification_ratio),
+            ("Combined Calmar", self.portfolio_combined_calmar),
+            ("Daily MTM Sharpe", self.daily_mtm_sharpe_ann),
+        ] {
+            let text = value.map_or_else(|| "—".into(), |v| format!("{v:.6}"));
+            writeln!(out, "| {label} | {text} |")?;
+        }
+        out.push_str("\n## Selected Allocations\n\n| Asset | Long | Short | Notional USD | Net USD | APR % | Drawdown bps |\n|---|---|---|---:|---:|---:|---:|\n");
+        for r in &self.allocations {
+            writeln!(
+                out,
+                "| {} | {} | {} | {:.2} | {:.6} | {:.6} | {:.6} |",
+                r.canonical_asset,
+                r.long_venue,
+                r.short_venue,
+                r.notional_usd,
+                r.combined_net_usd,
+                r.combined_net_apr_pct,
+                r.combined_max_dd_bps
+            )?;
+        }
+        out.push_str("\n## Exposure\n\n| Scope | Name | USD | Capital % |\n|---|---|---:|---:|\n");
+        for (scope, rows) in [
+            ("Asset", &self.asset_exposure),
+            ("Venue combined", &self.venue_exposure),
+            ("Venue long", &self.long_venue_exposure),
+            ("Venue short", &self.short_venue_exposure),
+        ] {
+            for (name, r) in rows {
+                writeln!(
+                    out,
+                    "| {scope} | {name} | {:.2} | {:.4} |",
+                    r.usd, r.pct_of_capital
+                )?;
+            }
+        }
+        out.push_str("\n## Daily MTM\n\n| UTC date | Net change USD | Cumulative funding USD | Cumulative basis USD | Cumulative net USD |\n|---|---:|---:|---:|---:|\n");
+        for r in &self.daily_curve {
+            writeln!(
+                out,
+                "| {} | {:.6} | {:.6} | {:.6} | {:.6} |",
+                r.utc_date,
+                r.daily_net_change_usd,
+                r.cumulative_funding_usd,
+                r.cumulative_basis_usd,
+                r.cumulative_net_usd
+            )?;
+        }
+        out.push_str(
+            "\n## Excluded Candidates\n\n| Asset | Long | Short | Reasons |\n|---|---|---|---|\n",
+        );
+        for r in &self.excluded {
+            writeln!(
+                out,
+                "| {} | {} | {} | {} |",
+                r.key.canonical_asset,
+                r.key.long_venue,
+                r.key.short_venue,
+                r.reasons.join(", ")
+            )?;
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        global::{basis_carry::CandlePoint, carry::CarryArchive},
+        timeutil::HOUR_MS,
+    };
+
+    fn pair(asset: &str, venue: &str, short: [f64; 4]) -> BasisCarryArchive {
+        let points = |closes: [f64; 4]| {
+            closes
+                .into_iter()
+                .enumerate()
+                .map(|(i, close)| CandlePoint {
+                    ts_ms: (i as i64 + 1) * HOUR_MS,
+                    close,
+                })
+                .collect()
+        };
+        BasisCarryArchive {
+            carry: CarryArchive {
+                canonical_asset: asset.into(),
+                long_venue: "hl_perp".into(),
+                short_venue: venue.into(),
+                long_symbol: asset.into(),
+                short_symbol: asset.into(),
+                start_ms: 0,
+                end_ms: 2 * DAY_MS,
+                days: 2,
+                long_taker_bps: 0.,
+                short_taker_bps: 0.,
+                long_funding: vec![],
+                short_funding: vec![],
+            },
+            long_candles: points([100.; 4]),
+            short_candles: points(short),
+        }
+    }
+
+    #[test]
+    fn opposing_mtm_swings_diversify_and_ranking_changes() -> Result<()> {
+        let mut a = [
+            pair("BTC", "aster", [100., 104., 100., 97.]),
+            pair("ETH", "binance_perp", [100., 97., 103., 96.]),
+        ];
+        a[1].carry.start_ms = 1;
+        let mut cfg = BasisPortfolioConfig {
+            extra_slip_bps: 0.,
+            max_per_asset_pct: 50.,
+            max_long_venue_pct: Some(100.),
+            max_short_venue_pct: Some(35.),
+            max_combined_dd_bps: 1000.,
+            ..BasisPortfolioConfig::default()
+        };
+        let apr = allocate_basis_portfolio(&a, &cfg)?;
+        assert_eq!(apr.allocations[0].canonical_asset, "ETH");
+        assert_eq!(apr.allocated_capital_usd, 70_000.);
+        assert_eq!(apr.long_venue_exposure["hl_perp"].pct_of_capital, 70.);
+        assert_eq!(apr.short_venue_exposure["aster"].pct_of_capital, 35.);
+        assert_eq!(apr.total_combined_net_usd, 2450.);
+        assert_eq!(apr.daily_curve[0].cumulative_net_usd, 2450.);
+        assert!((apr.portfolio_combined_max_dd_bps - 105.).abs() < 1e-10);
+        assert!(apr.portfolio_combined_max_dd_bps < apr.weighted_pair_dd_bps);
+        assert!(
+            apr.diversification_ratio
+                .context("missing diversification ratio")?
+                > 1.
+        );
+        cfg.rank_by = RankBy::Calmar;
+        let calmar = allocate_basis_portfolio(&a, &cfg)?;
+        assert_eq!(calmar.allocations[0].canonical_asset, "BTC");
+        a[0].carry.short_symbol = "SKHYNIXUSDT".into();
+        assert!(allocate_basis_portfolio(&a, &cfg).is_err());
+        Ok(())
+    }
+}

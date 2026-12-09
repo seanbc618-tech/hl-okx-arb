@@ -157,3 +157,9 @@ venue-symbol fetch and feeds the resulting pairs through the single basis
 carry evaluator. The archive preserves fetch-time skips for offline replay.
 Binance uses the existing forward funding cursor and bounded hourly candle
 pagination.
+
+`global/basis_portfolio.rs` combines offline basis matrix bundles after
+checking actual UTC close overlap. It screens, ranks and allocates pairs
+before aggregating their hourly funding and basis marks. The portfolio curve
+uses the union of selected closes with last-observed marks and derives daily
+MTM Sharpe, combined Calmar and the weighted pair drawdown comparison.

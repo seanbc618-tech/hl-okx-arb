@@ -2082,3 +2082,72 @@ fn global_basis_matrix_replays_offline_and_exports_csv() {
     );
     assert!(!dest.exists());
 }
+
+#[test]
+fn global_basis_portfolio_merges_overlapping_archives_offline() {
+    let temp = Temp::new();
+    let fixture = r#"{"archives":[{"carry":{"canonical_asset":"BTC","long_venue":"hl_perp",
+      "short_venue":"binance_perp","long_symbol":"BTC","short_symbol":"BTCUSDT","start_ms":0,
+      "end_ms":86400000,"days":1,"long_taker_bps":0,"short_taker_bps":0,"long_funding":[],
+      "short_funding":[]},"long_candles":[{"ts_ms":3600000,"close":100},{"ts_ms":7200000,"close":102}],
+      "short_candles":[{"ts_ms":3600000,"close":102},{"ts_ms":7200000,"close":102}]}]}"#;
+    let a = temp.write("a.json", fixture);
+    let b = temp.write(
+        "b.json",
+        &fixture
+            .replace("BTC", "ETH")
+            .replace("\"start_ms\":0", "\"start_ms\":1"),
+    );
+    let reports = temp.0.join("reports");
+    let mut prior = None;
+    for inputs in [[&a, &b], [&b, &a]] {
+        let out = run(cli()
+            .args(["global-basis-portfolio", "--archive-file"])
+            .arg(inputs[0])
+            .arg("--archive-file")
+            .arg(inputs[1])
+            .args(["--rank-by", "calmar", "--export-csv", "--reports-dir"])
+            .arg(&reports));
+        success(&out);
+        let mut doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["config"]["rank_by"], "calmar");
+        assert_eq!(doc["allocations"].as_array().unwrap().len(), 2);
+        assert_eq!(doc["orders_submitted"], false);
+        let dir = Path::new(doc["report_dir"].as_str().unwrap());
+        assert!(dir.join("global_basis_portfolio.md").is_file());
+        let saved: Value =
+            serde_json::from_slice(&fs::read(dir.join("global_basis_portfolio.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved, doc);
+        let csv = fs::read(doc["csv_path"].as_str().unwrap()).unwrap();
+        for key in ["report_dir", "csv_path"] {
+            doc.as_object_mut().unwrap().remove(key);
+        }
+        let artifacts = (serde_json::to_vec(&doc).unwrap(), csv);
+        if let Some(prior) = prior {
+            assert_eq!(prior, artifacts);
+        }
+        prior = Some(artifacts);
+    }
+    let dest = temp.0.join("invalid");
+    refusal(
+        &run(cli()
+            .args(["global-basis-portfolio", "--archive-file"])
+            .arg(temp.0.join("missing"))
+            .args(["--capital-usd", "0", "--reports-dir"])
+            .arg(&dest)),
+        "capital-usd",
+    );
+    assert!(!dest.exists());
+    refusal(
+        &run(cli()
+            .args(["global-basis-portfolio", "--archive-file"])
+            .arg(&a)
+            .arg("--archive-file")
+            .arg(&a)
+            .arg("--reports-dir")
+            .arg(&dest)),
+        "duplicate basis portfolio pair",
+    );
+    assert!(!dest.exists());
+}
