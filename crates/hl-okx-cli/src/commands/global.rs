@@ -548,6 +548,10 @@ pub(crate) struct GlobalBasisPortfolioArgs {
     min_persistence_pct: Option<f64>,
     #[arg(long, allow_negative_numbers = true)]
     max_pair_corr: Option<f64>,
+    #[arg(long, value_parser=["greedy","inv-vol"], default_value="greedy")]
+    weight_mode: String,
+    #[arg(long, allow_negative_numbers = true)]
+    max_per_pair_pct: Option<f64>,
     #[arg(long,default_value="apr",value_parser=["apr","calmar","funding-apr"])]
     rank_by: String,
     #[arg(long)]
@@ -558,7 +562,7 @@ pub(crate) struct GlobalBasisPortfolioArgs {
 
 impl GlobalBasisPortfolioArgs {
     fn options(&self) -> hl_okx_core::global::basis_portfolio::BasisPortfolioConfig {
-        use hl_okx_core::global::basis_portfolio::{BasisPortfolioConfig, RankBy};
+        use hl_okx_core::global::basis_portfolio::{BasisPortfolioConfig, RankBy, WeightMode};
         BasisPortfolioConfig {
             capital_usd: self.capital_usd,
             extra_slip_bps: self.extra_slip_bps,
@@ -571,6 +575,12 @@ impl GlobalBasisPortfolioArgs {
             max_combined_dd_bps: self.max_combined_dd_bps,
             min_persistence_pct: self.min_persistence_pct,
             max_pair_corr: self.max_pair_corr,
+            weight_mode: if self.weight_mode == "inv-vol" {
+                WeightMode::InvVol
+            } else {
+                WeightMode::Greedy
+            },
+            max_per_pair_pct: self.max_per_pair_pct,
             rank_by: match self.rank_by.as_str() {
                 "calmar" => RankBy::Calmar,
                 "funding-apr" => RankBy::FundingApr,
@@ -888,6 +898,10 @@ pub(crate) struct GlobalCycleArgs {
     min_persistence_pct: Option<f64>,
     #[arg(long, allow_negative_numbers = true)]
     max_pair_corr: Option<f64>,
+    #[arg(long, value_parser=["greedy","inv-vol"], default_value="greedy")]
+    weight_mode: String,
+    #[arg(long, allow_negative_numbers = true)]
+    max_per_pair_pct: Option<f64>,
     #[arg(long,default_value="funding-apr",value_parser=["apr","calmar","funding-apr"])]
     rank_by: String,
     #[arg(long)]
@@ -932,7 +946,7 @@ pub(crate) struct GlobalCycleArgs {
 
 impl GlobalCycleArgs {
     fn options(&self) -> hl_okx_core::global::basis_portfolio::BasisPortfolioConfig {
-        use hl_okx_core::global::basis_portfolio::{BasisPortfolioConfig, RankBy};
+        use hl_okx_core::global::basis_portfolio::{BasisPortfolioConfig, RankBy, WeightMode};
         BasisPortfolioConfig {
             capital_usd: self.capital_usd,
             extra_slip_bps: self.extra_slip_bps,
@@ -945,6 +959,12 @@ impl GlobalCycleArgs {
             max_combined_dd_bps: self.max_combined_dd_bps,
             min_persistence_pct: self.min_persistence_pct,
             max_pair_corr: self.max_pair_corr,
+            weight_mode: if self.weight_mode == "inv-vol" {
+                WeightMode::InvVol
+            } else {
+                WeightMode::Greedy
+            },
+            max_per_pair_pct: self.max_per_pair_pct,
             rank_by: match self.rank_by.as_str() {
                 "calmar" => RankBy::Calmar,
                 "funding-apr" => RankBy::FundingApr,

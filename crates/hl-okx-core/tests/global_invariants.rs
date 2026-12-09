@@ -1111,6 +1111,8 @@ fn basis_portfolio_conservation_cap_and_diversification_invariants() -> Result<(
             max_short_venue_pct: (path & 2 != 0).then(|| rng.range(15., 100.)),
             min_combined_apr_pct: rng.range(-50., 10.),
             max_combined_dd_bps: rng.range(30., 300.),
+            weight_mode: Default::default(),
+            max_per_pair_pct: None,
             max_pair_corr: None,
             min_persistence_pct: None,
             rank_by: if path % 3 == 0 {
@@ -1120,6 +1122,63 @@ fn basis_portfolio_conservation_cap_and_diversification_invariants() -> Result<(
             },
             export_csv: false,
         };
+        let weighted_cfg = BasisPortfolioConfig {
+            weight_mode: hl_okx_core::global::basis_portfolio::WeightMode::InvVol,
+            max_per_pair_pct: Some(rng.range(5., 70.)),
+            ..cfg.clone()
+        };
+        let weighted = allocate_basis_portfolio(&archives, &weighted_cfg)?;
+        let cap = |pct: f64| cfg.capital_usd * (pct / 100.) + 1e-9;
+        assert_eq!(
+            weighted
+                .allocations
+                .iter()
+                .map(|a| a.notional_usd)
+                .sum::<f64>(),
+            weighted.allocated_capital_usd
+        );
+        assert!(weighted.allocated_capital_usd <= cap(100.));
+        assert!(weighted
+            .allocations
+            .iter()
+            .all(|a| a.notional_usd <= cap(weighted_cfg.max_per_pair_pct.unwrap())));
+        assert!(weighted
+            .asset_exposure
+            .values()
+            .all(|e| e.usd <= cap(cfg.max_per_asset_pct)));
+        if cfg.max_long_venue_pct.is_some() || cfg.max_short_venue_pct.is_some() {
+            assert!(weighted
+                .long_venue_exposure
+                .values()
+                .all(|e| e.usd <= cap(cfg.max_long_venue_pct.unwrap_or(cfg.max_per_venue_pct))));
+            assert!(weighted
+                .short_venue_exposure
+                .values()
+                .all(|e| e.usd <= cap(cfg.max_short_venue_pct.unwrap_or(cfg.max_per_venue_pct))));
+        } else {
+            assert!(weighted
+                .venue_exposure
+                .values()
+                .all(|e| e.usd <= cap(cfg.max_per_venue_pct)));
+        }
+        let symmetric = allocate_basis_portfolio(
+            &archives,
+            &BasisPortfolioConfig {
+                max_per_asset_pct: 100.,
+                max_per_venue_pct: 100.,
+                max_long_venue_pct: None,
+                max_short_venue_pct: None,
+                max_per_pair_pct: None,
+                ..weighted_cfg
+            },
+        )?;
+        for a in &symmetric.allocations {
+            for b in &symmetric.allocations {
+                if a.hourly_vol_bps < b.hourly_vol_bps {
+                    assert!(a.notional_usd + 1e-9 >= b.notional_usd);
+                }
+            }
+        }
         let r = allocate_basis_portfolio(&archives, &cfg)?;
         let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "path {path}: {a} != {b}");
         close(

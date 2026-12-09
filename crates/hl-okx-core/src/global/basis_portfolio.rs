@@ -33,8 +33,29 @@ pub enum RankBy {
     FundingApr,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WeightMode {
+    #[default]
+    Greedy,
+    InvVol,
+}
+
+impl WeightMode {
+    fn is_greedy(&self) -> bool {
+        *self == Self::Greedy
+    }
+}
+
+/// Minimum hourly return volatility, equivalent to 0.01 bps.
+const VOL_FLOOR: f64 = 1e-6;
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BasisPortfolioConfig {
+    #[serde(default, skip_serializing_if = "WeightMode::is_greedy")]
+    pub weight_mode: WeightMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_per_pair_pct: Option<f64>,
     pub capital_usd: f64,
     pub extra_slip_bps: f64,
     pub max_per_asset_pct: f64,
@@ -54,6 +75,8 @@ pub struct BasisPortfolioConfig {
 impl Default for BasisPortfolioConfig {
     fn default() -> Self {
         Self {
+            weight_mode: WeightMode::Greedy,
+            max_per_pair_pct: None,
             capital_usd: 100_000.,
             extra_slip_bps: 4.,
             max_per_asset_pct: 25.,
@@ -82,6 +105,7 @@ impl BasisPortfolioConfig {
             .validate()
             .context("invalid capital-usd or extra-slip-bps")?;
         for (name, v) in [
+            ("max-per-pair-pct", self.max_per_pair_pct.unwrap_or(100.)),
             ("max-per-asset-pct", self.max_per_asset_pct),
             ("max-per-venue-pct", self.max_per_venue_pct),
             (
@@ -138,6 +162,8 @@ impl PairKey {
 
 #[derive(Serialize)]
 pub struct BasisPortfolioAllocation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hourly_vol_bps: Option<f64>,
     pub long_symbol: String,
     pub short_symbol: String,
     pub canonical_asset: String,
@@ -251,7 +277,9 @@ impl Exposure {
             if split { &self.shorts } else { &self.venues },
             &key.short_venue,
         );
+        let pair = cfg.capital_usd * (cfg.max_per_pair_pct.unwrap_or(100.) / 100.);
         let reasons = [
+            (pair <= 0., "pair_cap_reached"),
             (count >= cfg.max_pairs, "max_pairs_reached"),
             (capital <= 1e-6, "capital_exhausted"),
             (asset <= 1e-6, "asset_cap_reached"),
@@ -262,7 +290,7 @@ impl Exposure {
         .into_iter()
         .filter_map(|(yes, reason)| yes.then_some(reason))
         .collect();
-        (capital.min(asset).min(long).min(short), reasons)
+        (capital.min(asset).min(long).min(short).min(pair), reasons)
     }
 
     fn add(&mut self, key: &PairKey, amount: f64) {
@@ -307,6 +335,103 @@ fn daily_funding_persistence(a: &BasisCarryArchive) -> Result<Option<f64>> {
     }
     let positive = net.values().filter(|v| **v > 0.).count();
     Ok(Some(100. * positive as f64 / days as f64))
+}
+
+fn hourly_volatility(report: &BasisCarryReport) -> Result<f64> {
+    let (mut n, mut mean, mut m2) = (0_u64, 0., 0.);
+    for w in report.hourly_curve.windows(2) {
+        if w[1].ts_ms.checked_sub(w[0].ts_ms) != Some(crate::timeutil::HOUR_MS) {
+            continue;
+        }
+        let x = (w[1].combined_net_usd - w[0].combined_net_usd) / report.notional_usd;
+        n += 1;
+        let delta = x - mean;
+        mean += delta / n as f64;
+        m2 += delta * (x - mean);
+    }
+    ensure!(
+        mean.is_finite() && m2.is_finite(),
+        "hourly volatility overflow"
+    );
+    Ok(if n < 2 {
+        0.
+    } else {
+        (m2.max(0.) / (n - 1) as f64).sqrt()
+    })
+}
+
+/// Grow all active positions at their fixed inverse-vol rates until the first
+/// shared constraint binds, then freeze its members and redistribute the rest.
+fn water_fill(pairs: &[(&PairKey, f64)], cfg: &BasisPortfolioConfig) -> Vec<f64> {
+    type Group<'a> = (u8, &'a str);
+    let mut groups = BTreeMap::<Group<'_>, (f64, Vec<usize>)>::new();
+    let mut limits = Vec::new();
+    for (i, (k, _)) in pairs.iter().enumerate() {
+        let split = cfg.split();
+        for (kind, name, pct) in [
+            (0, "", 100.),
+            (1, k.canonical_asset.as_str(), cfg.max_per_asset_pct),
+            (
+                2,
+                k.long_venue.as_str(),
+                cfg.max_long_venue_pct.unwrap_or(cfg.max_per_venue_pct),
+            ),
+            (
+                if split { 3 } else { 2 },
+                k.short_venue.as_str(),
+                cfg.max_short_venue_pct.unwrap_or(cfg.max_per_venue_pct),
+            ),
+        ] {
+            groups
+                .entry((kind, name))
+                .or_insert_with(|| (pct, Vec::new()))
+                .1
+                .push(i);
+        }
+        limits.push((cfg.max_per_pair_pct.unwrap_or(100.), vec![i]));
+    }
+    limits.extend(groups.into_values());
+    let weights: Vec<_> = pairs
+        .iter()
+        .map(|(_, vol)| 1. / vol.max(VOL_FLOOR))
+        .collect();
+    let mut amounts = vec![0.; pairs.len()];
+    let mut active = vec![true; pairs.len()];
+    for _ in 0..pairs.len() {
+        let times: Vec<_> = limits
+            .iter()
+            .map(|(pct, members)| {
+                let used = members.iter().map(|i| amounts[*i]).sum::<f64>();
+                let growth = members
+                    .iter()
+                    .filter(|i| active[**i])
+                    .map(|i| weights[*i])
+                    .sum::<f64>();
+                if growth > 0. {
+                    ((cfg.capital_usd * (*pct / 100.) - used).max(0.)) / growth
+                } else {
+                    f64::INFINITY
+                }
+            })
+            .collect();
+        let step = times.iter().copied().fold(f64::INFINITY, f64::min);
+        if !step.is_finite() {
+            break;
+        }
+        for (i, amount) in amounts.iter_mut().enumerate() {
+            if active[i] {
+                *amount += step * weights[i];
+            }
+        }
+        for ((_, members), time) in limits.iter().zip(times) {
+            if time == step {
+                for &i in members {
+                    active[i] = false;
+                }
+            }
+        }
+    }
+    amounts
 }
 
 pub fn allocate_basis_portfolio(
@@ -385,8 +510,9 @@ pub fn allocate_basis_portfolio(
     let mut exposure = Exposure::default();
     let mut curves = Vec::new();
     let mut allocations = Vec::new();
+    let mut admitted = Vec::new();
     'candidates: for (key, a, _, _, _, _) in eligible {
-        let (amount, reasons) = exposure.remaining(&key, cfg, allocations.len());
+        let (amount, reasons) = exposure.remaining(&key, cfg, allocations.len() + admitted.len());
         if !reasons.is_empty() {
             excluded.push(BasisPortfolioExcluded { key, reasons });
             continue;
@@ -406,9 +532,30 @@ pub fn allocate_basis_portfolio(
                 continue 'candidates;
             }
         }
-        exposure.add(&key, amount);
-        allocations.push(allocation(key, &r));
+        if cfg.weight_mode == WeightMode::InvVol {
+            let vol = hourly_volatility(&r)?;
+            admitted.push((key, a, vol));
+        } else {
+            exposure.add(&key, amount);
+            allocations.push(allocation(key, &r));
+        }
         curves.push(r);
+    }
+    if cfg.weight_mode == WeightMode::InvVol {
+        let weights: Vec<_> = admitted.iter().map(|(key, _, vol)| (key, *vol)).collect();
+        let amounts = water_fill(&weights, cfg);
+        curves.clear();
+        for ((key, a, vol), amount) in admitted.into_iter().zip(amounts) {
+            if amount == 0. {
+                continue;
+            }
+            let r = evaluate_basis_carry(a, &cfg.eval(amount))?;
+            exposure.add(&key, amount);
+            let mut row = allocation(key, &r);
+            row.hourly_vol_bps = Some(vol * 10_000.);
+            allocations.push(row);
+            curves.push(r);
+        }
     }
     excluded.sort_by(|a, b| a.key.cmp(&b.key));
     summarize(
@@ -423,6 +570,7 @@ pub fn allocate_basis_portfolio(
 
 fn allocation(key: PairKey, r: &BasisCarryReport) -> BasisPortfolioAllocation {
     BasisPortfolioAllocation {
+        hourly_vol_bps: None,
         long_symbol: r.long_symbol.clone(),
         short_symbol: r.short_symbol.clone(),
         canonical_asset: key.canonical_asset,
@@ -838,6 +986,18 @@ impl BasisPortfolioReport {
             let text = value.map_or_else(|| "—".into(), |v| format!("{v:.6}"));
             writeln!(out, "| {label} | {text} |")?;
         }
+        if self.config.weight_mode == WeightMode::InvVol {
+            out.push_str("\nWeight mode **inv-vol**. Sample hourly MTM volatility uses a 0.01 bps floor for sizing.\n\n| Asset | Long | Short | Hourly volatility bps |\n|---|---|---|---:|\n");
+            for a in &self.allocations {
+                if let Some(vol) = a.hourly_vol_bps {
+                    writeln!(
+                        out,
+                        "| {} | {} | {} | {:.6} |",
+                        a.canonical_asset, a.long_venue, a.short_venue, vol
+                    )?;
+                }
+            }
+        }
         out.push_str("\n## Selected Allocations\n\n| Asset | Long | Short | Notional USD | Net USD | APR % | Drawdown bps |\n|---|---|---|---:|---:|---:|---:|\n");
         for r in &self.allocations {
             writeln!(
@@ -933,6 +1093,48 @@ mod tests {
             long_candles: points([100.; 4]),
             short_candles: points(short),
         }
+    }
+
+    #[test]
+    fn inverse_vol_matches_analytic_ratio_and_redistributes_binding_caps() -> Result<()> {
+        let archive = [
+            pair("BTC", "aster", [100., 101., 100., 101.]),
+            pair("ETH", "lighter", [100., 103., 100., 103.]),
+        ];
+        let mut cfg = BasisPortfolioConfig {
+            weight_mode: WeightMode::InvVol,
+            max_per_asset_pct: 100.,
+            max_per_venue_pct: 100.,
+            min_combined_apr_pct: -1e6,
+            max_combined_dd_bps: 1000.,
+            ..Default::default()
+        };
+        let eval = |cfg: &BasisPortfolioConfig| -> Result<BTreeMap<String, (f64, f64)>> {
+            allocate_basis_portfolio(&archive, cfg)?
+                .allocations
+                .into_iter()
+                .map(|a| {
+                    Ok((
+                        a.canonical_asset,
+                        (
+                            a.notional_usd,
+                            a.hourly_vol_bps.context("missing volatility")?,
+                        ),
+                    ))
+                })
+                .collect()
+        };
+        let r = eval(&cfg)?;
+        assert!((r["BTC"].0 / r["ETH"].0 - 3.).abs() < 1e-12);
+        assert!((r["ETH"].1 / r["BTC"].1 - 3.).abs() < 1e-12);
+        cfg.max_per_pair_pct = Some(60.);
+        let r = eval(&cfg)?;
+        assert!((r["BTC"].0 - 60_000.).abs() < 1e-9);
+        assert!((r["ETH"].0 - 40_000.).abs() < 1e-9);
+        let flat = allocate_basis_portfolio(&[pair("BTC", "aster", [100.; 4])], &cfg)?;
+        assert_eq!(flat.allocations[0].hourly_vol_bps, Some(0.));
+        assert_eq!(flat.allocated_capital_usd, 60_000.);
+        Ok(())
     }
 
     #[test]

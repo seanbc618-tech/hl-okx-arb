@@ -476,3 +476,11 @@ exit code 1 after producing the report. Threshold overrides are
 `--min-preflight-ready-pct`, and `--require-stress-within-limit <true|false>`.
 `global-cycle` writes both alert files and includes status and counts in its
 manifest, bringing a full run to 19 files.
+
+`global-basis-portfolio`, `global-walk-forward`, and `global-cycle` accept
+`--weight-mode greedy|inv-vol` and optional `--max-per-pair-pct` (above 0
+through 100). Greedy is the default. Inverse volatility sizes the ranked pool
+using sample hourly MTM volatility with a 0.01 bps floor. A series with fewer
+than two hourly increments uses the same sizing floor. Its raw volatility is
+reported as zero. Walk-forward reports each selected route's training
+volatility and uses the training notional for its subsequent OOS fold.

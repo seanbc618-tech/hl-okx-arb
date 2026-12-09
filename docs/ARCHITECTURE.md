@@ -286,3 +286,10 @@ models quote denominations and does not infer exchange margin collateral.
 The pure alert evaluator checks metrics from existing offline reports. The
 cycle has nine report stages, producing 19 files including the manifest for a
 full run with allocations and walk-forward enabled.
+
+Inverse-volatility allocation admits candidates by the existing rank and
+quality gates, then grows their notionals together in inverse proportion to
+sample hourly MTM return volatility. Binding pair, asset, venue, or capital
+limits freeze the affected positions and redistribute remaining headroom.
+Walk-forward measures volatility on the training slice. Missing hours are
+excluded from the return series.

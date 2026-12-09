@@ -2664,11 +2664,33 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
             .arg(&preflight);
         c
     };
+    for cmd in ["global-basis-portfolio", "global-walk-forward"] {
+        let mut command = cli();
+        command
+            .args([cmd, "--weight-mode", "inv-vol", "--archive-file"])
+            .arg(&archive);
+        if cmd == "global-walk-forward" {
+            command.args(["--train-days", "1", "--test-days", "1", "--step-days", "1"]);
+        }
+        let out = run(&mut command);
+        success(&out);
+        assert!(String::from_utf8_lossy(&out.stdout).contains("inv-vol"));
+    }
+    let invalid = temp.0.join("invalid-weight");
+    refusal(
+        &run(args()
+            .args(["--weight-mode", "bogus", "--reports-dir"])
+            .arg(&invalid)),
+        "invalid value",
+    );
+    assert!(!invalid.exists());
     let dest = temp.0.join("out");
     let mut prior = None;
     for _ in 0..2 {
         let out = run(args()
             .args([
+                "--weight-mode",
+                "inv-vol",
                 "--min-persistence-pct",
                 "75",
                 "--max-pair-corr",

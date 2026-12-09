@@ -70,6 +70,8 @@ pub struct WalkForwardPairOos {
     pub long_venue: String,
     pub short_venue: String,
     pub notional_usd: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub train_hourly_vol_bps: Option<f64>,
     pub train_net_apr_pct: f64,
     pub oos_net_apr_pct: f64,
     pub oos_net_usd: f64,
@@ -286,6 +288,7 @@ fn gated_oos(
             short_venue: train.short_venue.clone(),
             notional_usd: *amount,
             train_net_apr_pct: train.combined_net_apr_pct,
+            train_hourly_vol_bps: train.hourly_vol_bps,
             oos_net_apr_pct: pair_report.portfolio_combined_net_return_pct * scale * (365. / days),
             oos_net_usd: pair_report.total_combined_net_usd,
             oos_max_dd_bps: pair_report.portfolio_combined_max_dd_bps * scale,
@@ -388,6 +391,7 @@ fn fold(
                 short_venue: train.short_venue.clone(),
                 notional_usd: train.notional_usd,
                 train_net_apr_pct: train.combined_net_apr_pct,
+                train_hourly_vol_bps: train.hourly_vol_bps,
                 oos_net_apr_pct: test.combined_net_apr_pct,
                 oos_net_usd: test.combined_net_usd,
                 oos_max_dd_bps: test.combined_max_dd_bps,
@@ -823,6 +827,46 @@ mod tests {
                 .context("retained pair")?
                 .0,
             25_000.
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn inverse_vol_weights_use_training_marks_only() -> Result<()> {
+        let mut archives = [
+            archive("BTC", 99., 99., 101.),
+            archive("ETH", 98., 98., 102.),
+        ];
+        let mut cfg = options();
+        cfg.portfolio.weight_mode = super::super::basis_portfolio::WeightMode::InvVol;
+        cfg.portfolio.max_pairs = 2;
+        cfg.portfolio.max_per_venue_pct = 100.;
+        cfg.portfolio.max_per_asset_pct = 100.;
+        let before = run_walk_forward_eval(&archives, &cfg)?;
+        archives[0].short_candles[25].close = 120.;
+        archives[1].carry.short_funding.push(FundingPoint {
+            ts_ms: DAY_MS + HOUR_MS,
+            rate: 0.02,
+        });
+        let after = run_walk_forward_eval(&archives, &cfg)?;
+        let sizes = |r: &WalkForwardReport| {
+            r.folds[0]
+                .pair_results
+                .iter()
+                .map(|p| {
+                    (
+                        p.canonical_asset.clone(),
+                        p.notional_usd,
+                        p.train_hourly_vol_bps,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(&before).len(), 2);
+        assert_eq!(sizes(&before), sizes(&after));
+        assert_ne!(
+            before.folds[0].oos_combined_net_usd,
+            after.folds[0].oos_combined_net_usd
         );
         Ok(())
     }
