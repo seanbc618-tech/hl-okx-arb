@@ -3,6 +3,7 @@
 pub mod basis_carry;
 pub mod carry;
 pub mod carry_matrix;
+pub mod catalog;
 pub mod model;
 pub mod portfolio;
 pub mod report;

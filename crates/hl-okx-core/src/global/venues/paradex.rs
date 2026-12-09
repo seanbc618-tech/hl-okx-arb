@@ -31,7 +31,7 @@ pub fn parse_paradex(cfg: &Config, response: &Value) -> VenueSnapshot {
                 .filter(|hours| *hours > 0.0)
                 .or_else(|| positive(&row["funding_period_hours"]))
                 .or(Some(8.0));
-            q.taker_bps = Some(0.0);
+            q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
             q.quote_volume_24h = number(&row["volume_24h"]);
             q.open_interest = number(&row["open_interest"]);
             Some(q)

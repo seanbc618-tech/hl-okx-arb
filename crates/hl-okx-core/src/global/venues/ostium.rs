@@ -25,7 +25,7 @@ pub fn parse_ostium(cfg: &Config, response: &Value) -> VenueSnapshot {
                 positive(&row["ask"])?,
             )?;
             q.index_price = positive(&row["mid"]);
-            q.taker_bps = Some(4.0);
+            q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
             q.market_open = row["isMarketOpen"]
                 .as_bool()
                 .zip(row["isDayTradingClosed"].as_bool())

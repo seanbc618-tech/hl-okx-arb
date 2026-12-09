@@ -9,7 +9,7 @@ mod paths;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use commands::{backtest, ops, paper, venues};
+use commands::{backtest, global, ops, paper, venues};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -25,19 +25,21 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Rank public global spreads and verify top candidates with L2 depth.
-    GlobalScan(venues::GlobalScanArgs),
+    GlobalScan(global::GlobalScanArgs),
+    /// List registered global venue capabilities and optionally probe public RTT.
+    GlobalVenues(global::GlobalVenuesArgs),
     /// Evaluate historical settled global funding carry.
-    GlobalCarry(venues::GlobalCarryArgs),
+    GlobalCarry(global::GlobalCarryArgs),
     /// Rank historical settled funding across assets and venues.
-    GlobalCarryMatrix(venues::GlobalCarryMatrixArgs),
+    GlobalCarryMatrix(global::GlobalCarryMatrixArgs),
     /// Allocate a historical funding-carry portfolio offline.
-    GlobalPortfolio(venues::GlobalPortfolioArgs),
+    GlobalPortfolio(global::GlobalPortfolioArgs),
     /// Simulate historical hourly price basis and settled funding.
-    GlobalBasisCarry(venues::GlobalBasisCarryArgs),
+    GlobalBasisCarry(global::GlobalBasisCarryArgs),
     /// Monitor the persistence of public global L2 opportunities.
-    GlobalWatch(venues::GlobalWatchArgs),
+    GlobalWatch(global::GlobalWatchArgs),
     /// Aggregate recorded global watch sessions offline.
-    GlobalWatchReport(venues::GlobalWatchReportArgs),
+    GlobalWatchReport(global::GlobalWatchReportArgs),
     /// Print registered strategy plugins. Default remains hl_okx_basis.
     ListStrategies,
     /// Run all five offline preflight checks.
@@ -179,13 +181,14 @@ enum Cmd {
 
 fn main() -> Result<()> {
     let code = match Cli::parse().cmd {
-        Cmd::GlobalScan(args) => venues::global_scan(args),
-        Cmd::GlobalCarry(args) => venues::global_carry(args),
-        Cmd::GlobalCarryMatrix(args) => venues::global_carry_matrix(args),
-        Cmd::GlobalPortfolio(args) => venues::global_portfolio(args),
-        Cmd::GlobalBasisCarry(args) => venues::global_basis_carry(args),
-        Cmd::GlobalWatch(args) => venues::global_watch(args),
-        Cmd::GlobalWatchReport(args) => venues::global_watch_report(args),
+        Cmd::GlobalScan(args) => global::global_scan(args),
+        Cmd::GlobalVenues(args) => global::global_venues(args),
+        Cmd::GlobalCarry(args) => global::global_carry(args),
+        Cmd::GlobalCarryMatrix(args) => global::global_carry_matrix(args),
+        Cmd::GlobalPortfolio(args) => global::global_portfolio(args),
+        Cmd::GlobalBasisCarry(args) => global::global_basis_carry(args),
+        Cmd::GlobalWatch(args) => global::global_watch(args),
+        Cmd::GlobalWatchReport(args) => global::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),
         Cmd::Doctor { reports_dir } => ops::doctor(reports_dir),
         Cmd::StressL2 { reports_dir } => paper::stress_l2(reports_dir),

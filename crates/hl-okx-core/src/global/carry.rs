@@ -112,19 +112,26 @@ pub struct CarryReport {
     pub return_scope: &'static str,
 }
 
+pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
+    "ondo_spot",
+    "ondo_perp",
+    "hl_hip3",
+    "hl_perp",
+    "aster",
+    "bitget_perp",
+    "gate_perp",
+    "lighter",
+    "bybit_perp",
+    "okx_perp",
+    "deribit_perp",
+];
+
 pub(crate) fn venue_fee(venue: &str) -> Result<f64> {
-    Ok(match venue {
-        "ondo_spot" | "bitget_perp" => 6.0,
-        "ondo_perp" => 5.0,
-        "hl_hip3" | "hl_perp" => 4.5,
-        "aster" => 4.0,
-        "lighter" => 0.0,
-        "bybit_perp" => 5.5,
-        "okx_perp" => 5.0,
-        "deribit_perp" => 3.5,
-        "gate_perp" => 7.5,
-        _ => anyhow::bail!("unsupported carry venue {venue:?}"),
-    })
+    super::venues::VENUES
+        .into_iter()
+        .find(|id| id.as_str() == venue && SUPPORTED_CARRY_VENUES.contains(&venue))
+        .map(super::GlobalVenueId::default_taker_fee_bps)
+        .with_context(|| format!("unsupported carry venue {venue:?}"))
 }
 
 fn safe_token(value: &str, extra: &[u8]) -> bool {

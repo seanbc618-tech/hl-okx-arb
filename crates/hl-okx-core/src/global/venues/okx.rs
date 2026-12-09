@@ -101,7 +101,7 @@ fn parse_quotes(
                 .strip_suffix("-SWAP")
                 .and_then(|index| references.indexes.get(index))
                 .copied();
-            q.taker_bps = Some(5.0);
+            q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
             q.maker_bps = Some(2.0);
             // volCcy24h is base volume on derivatives. Leave USD turnover unknown.
             Some(q)

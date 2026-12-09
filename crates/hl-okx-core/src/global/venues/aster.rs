@@ -57,7 +57,7 @@ pub fn parse_aster_with_funding_info(
             }
             q.ts_ms = row["time"].as_i64();
             q.funding_interval_hours = intervals.get(raw).copied();
-            q.taker_bps = Some(4.0);
+            q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
             Some(q)
         }),
     )

@@ -55,7 +55,7 @@ fn parse_quotes(cfg: &Config, response: &Value) -> VenueSnapshot {
                 .map(|(interest, mark)| interest * mark)
                 .filter(|v| v.is_finite() && *v > 0.0);
             q.quote_volume_24h = number(&row["volumeQuote"]);
-            q.taker_bps = Some(5.0);
+            q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
             q.maker_bps = Some(2.0);
             Some(q)
         }),

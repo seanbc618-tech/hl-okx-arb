@@ -25,7 +25,7 @@ fn parse_quotes(cfg: &Config, ticker: &Value, bulk: &Value) -> VenueSnapshot {
         if !is_linear(symbol) { return None; }
         let mut q = quote(cfg,id,venue,symbol,"USDT",InstrumentKind::Perpetual,
             positive(&row["bidPr"])?,positive(&row["askPr"])?)?;
-        q.taker_bps = Some(6.);
+        q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
         q.maker_bps = Some(2.);
         q.mark_price = positive(&row["markPrice"]);
         q.index_price = positive(&row["indexPrice"]);

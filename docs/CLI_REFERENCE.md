@@ -196,3 +196,20 @@ funding included at both boundary times. Drawdown marks the combined curve
 at hourly closes. Missing closes are never interpolated. Gap coverage is
 reported so a sparse curve can be identified before interpreting drawdown.
 Reports include JSON, Markdown, the replayable archive, and optional hourly CSV.
+
+## `global-venues`
+
+List the registered venue capabilities offline. Repeat `--venue` to select
+venues or omit it to list all 16. Repeat `--hip3-dex` to show separate HIP-3
+builders (default `xyz`). Baseline taker fees can differ from live
+instrument-specific quotes.
+
+```sh
+./paper/run.sh global-venues
+./paper/run.sh global-venues --venue lighter --venue okx_perp --probe-rtt --samples 3 --reports-dir /tmp/global-venues
+```
+
+`--probe-rtt` measures concurrent public snapshot discovery, including the
+adapter's HTTP work and parsing. `--samples` accepts 1–10 (default 3).
+Percentiles use nearest rank over successful samples. With `--reports-dir`,
+the command saves `global_venues.json` and `global_venues.md`.

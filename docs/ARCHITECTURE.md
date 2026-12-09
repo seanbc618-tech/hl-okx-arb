@@ -134,3 +134,9 @@ offline evaluator inner-joins the two close series, holds equal base units,
 and combines basis MTM with actual settled funding. It shares funding and
 Lighter market discovery with the carry module and never writes into the
 protected data or report trees.
+
+The CLI keeps global handlers and arguments in `commands/global.rs` and
+legacy venue handlers in `commands/venues.rs`. `global/catalog.rs` joins
+adapter metadata with historical carry and candle support. Its offline path
+constructs no HTTP client. Opt-in RTT runs probe each selected venue or
+HIP-3 builder independently.

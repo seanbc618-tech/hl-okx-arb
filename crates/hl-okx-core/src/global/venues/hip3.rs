@@ -44,7 +44,7 @@ pub fn parse_hl_hip3(cfg: &Config, dex: &str, response: &Value) -> VenueSnapshot
                 )?;
                 q.executable_top = false;
                 q.maker_bps = Some(1.5);
-                q.taker_bps = Some(4.5);
+                q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
                 q.funding_rate_period = number(&ctx["funding"]);
                 q.funding_interval_hours = Some(1.0);
                 q.index_price = positive(&ctx["oraclePx"]);

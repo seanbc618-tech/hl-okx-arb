@@ -1901,3 +1901,67 @@ fn basis_carry_offline_replay_is_deterministic_and_validates_first() {
     );
     assert!(!rejected.exists());
 }
+
+#[test]
+fn global_venues_offline_catalog_and_prevalidation() {
+    let temp = Temp::new();
+    let out = run(cli().arg("global-venues"));
+    success(&out);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["summary"]["total_venues"], 16);
+    assert_eq!(doc["summary"]["historical_carry_venues"], 11);
+    assert_eq!(doc["summary"]["historical_basis_carry_venues"], 9);
+    assert_eq!(doc["probed"], false);
+    assert_eq!(doc["orders_submitted"], false);
+    assert!(doc["report_dir"].is_null() && doc["summary"]["healthy_venues"].is_null());
+    assert!(doc["venues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["rtt"].is_null()));
+
+    let reports = temp.0.join("reports");
+    let out = run(cli()
+        .args([
+            "global-venues",
+            "--venue",
+            "hl_hip3",
+            "--hip3-dex",
+            "xyz",
+            "--hip3-dex",
+            "flx",
+            "--reports-dir",
+        ])
+        .arg(&reports));
+    success(&out);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["summary"]["total_venues"], 2);
+    assert_eq!(doc["venues"][1]["venue"], "hl_hip3_flx");
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    assert!(dir.join("global_venues.json").is_file());
+    assert!(fs::read_to_string(dir.join("global_venues.md"))
+        .unwrap()
+        .contains("hl_hip3_xyz"));
+
+    let rejected = temp.0.join("rejected");
+    for (flag, value, message) in [
+        ("--samples", "0", "--samples"),
+        ("--venue", "bogus", "unknown --venue"),
+    ] {
+        refusal(
+            &run(cli()
+                .args(["global-venues", "--probe-rtt", flag, value, "--reports-dir"])
+                .arg(&rejected)),
+            message,
+        );
+        assert!(!rejected.exists());
+    }
+    assert!(!run(cli().args([
+        "global-venues",
+        "--probe-rtt",
+        "--reports-dir",
+        "paper/reports"
+    ]))
+    .status
+    .success());
+}

@@ -28,7 +28,7 @@ pub enum InstrumentKind {
 }
 
 macro_rules! domain_venue_ids {
-    ($($module:ident => [$($id:ident($name:literal, $dex:ident) => $adapter:expr),+ $(,)?]),+ $(,)?) => {
+    ($($module:ident => [$($id:ident($name:literal, $dex:ident, $fee:literal) => $adapter:expr),+ $(,)?]),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
         pub enum GlobalVenueId {
             $($(#[serde(rename = $name)] $id),+),+
@@ -39,6 +39,13 @@ macro_rules! domain_venue_ids {
                 match self {
                     $($(Self::$id => $name),+),+
                 }
+            }
+        }
+        impl GlobalVenueId {
+            /// Baseline taker fee for historical accounting or static quotes.
+            /// Venues with instrument-specific fees can publish different quote fees.
+            pub const fn default_taker_fee_bps(self) -> f64 {
+                match self { $($(Self::$id => $fee),+),+ }
             }
         }
     };

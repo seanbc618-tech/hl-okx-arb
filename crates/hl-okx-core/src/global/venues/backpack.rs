@@ -45,7 +45,7 @@ fn parse_quotes(cfg:&Config,markets:&Value,marks:&Value,tickers:&Value)->VenueSn
         q.funding_rate_period=mark.and_then(|row|number(&row["fundingRate"]));
         q.funding_interval_hours=positive(&row["fundingInterval"]).map(|ms|ms/3_600_000.).filter(|hours|*hours>0.);
         q.quote_volume_24h=ticker.and_then(|row|number(&row["quoteVolume"]));
-        q.taker_bps=Some(5.);
+        q.taker_bps=Some(q.venue_id.default_taker_fee_bps());
         q.maker_bps=Some(2.);
         Some(q)
     }))

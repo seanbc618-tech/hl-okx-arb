@@ -21,7 +21,7 @@ fn parse_quotes(cfg: &Config, response: &Value) -> VenueSnapshot {
         let raw = row["symbol"].as_str()?;
         let mut q = quote(cfg,id,venue,raw,currency(raw)?,InstrumentKind::Perpetual,
             positive(&row["bid1Price"])?,positive(&row["ask1Price"])?)?;
-        q.taker_bps = Some(5.5);
+        q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
         q.maker_bps = Some(2.);
         q.mark_price = positive(&row["markPrice"]);
         q.index_price = positive(&row["indexPrice"]);

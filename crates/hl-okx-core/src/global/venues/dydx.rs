@@ -26,7 +26,7 @@ fn parse_quotes(cfg:&Config,response:&Value)->VenueSnapshot{
         q.funding_interval_hours = Some(1.);
         q.quote_volume_24h = number(&row["volume24H"]);
         q.open_interest = positive(&row["openInterest"]).map(|size|size*oracle).filter(|value|value.is_finite()&&*value>0.);
-        q.taker_bps = Some(5.);
+        q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
         q.maker_bps = Some(1.);
         Some(q)
     }))

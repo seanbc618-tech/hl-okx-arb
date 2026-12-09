@@ -34,7 +34,7 @@ fn parse_quotes(cfg: &Config, response: &Value) -> VenueSnapshot {
         q.funding_interval_hours = Some(1.0);
         q.quote_volume_24h = number(&ctx["dayNtlVlm"]);
         q.open_interest = number(&ctx["openInterest"]);
-        q.taker_bps = Some(4.5);
+        q.taker_bps = Some(q.venue_id.default_taker_fee_bps());
         q.maker_bps = Some(1.5);
         Some(q)
     }))

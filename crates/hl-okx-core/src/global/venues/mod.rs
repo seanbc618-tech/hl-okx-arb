@@ -17,6 +17,16 @@ pub trait GlobalVenueAdapter: Send + Sync {
     fn venue_name(&self) -> String {
         self.id().as_str().into()
     }
+    fn instrument_kind(&self) -> super::InstrumentKind {
+        match self.id() {
+            GlobalVenueId::OndoSpot => super::InstrumentKind::Spot,
+            GlobalVenueId::Ostium => super::InstrumentKind::Oracle,
+            _ => super::InstrumentKind::Perpetual,
+        }
+    }
+    fn supports_live_l2(&self) -> bool {
+        self.instrument_kind() != super::InstrumentKind::Oracle
+    }
     fn fetch_snapshot(&self, cfg: &Config, client: &PublicClient) -> Result<VenueSnapshot>;
     fn fetch_l2_book(
         &self,
@@ -27,7 +37,7 @@ pub trait GlobalVenueAdapter: Send + Sync {
 }
 
 macro_rules! adapters {
-    ($($module:ident => [$($id:ident($name:literal, $dex:ident) => $adapter:expr),+ $(,)?]),+ $(,)?) => {
+    ($($module:ident => [$($id:ident($name:literal, $dex:ident, $fee:literal) => $adapter:expr),+ $(,)?]),+ $(,)?) => {
         $(pub mod $module;)+
 
         /// Stable default venue order.
@@ -51,21 +61,21 @@ macro_rules! adapters {
 macro_rules! venue_registry {
     ($expand:ident) => {
         $expand! {
-            ondo => [OndoPerp("ondo_perp", _dex) => ondo::OndoPerpAdapter, OndoSpot("ondo_spot", _dex) => ondo::OndoSpotAdapter],
-            hip3 => [HlHip3("hl_hip3", dex) => hip3::HlHip3Adapter::new(dex)],
-            lighter => [Lighter("lighter", _dex) => lighter::LighterAdapter],
-            paradex => [Paradex("paradex", _dex) => paradex::ParadexAdapter],
-            aster => [Aster("aster", _dex) => aster::AsterAdapter],
-            ostium => [Ostium("ostium", _dex) => ostium::OstiumAdapter],
-            hl => [HlPerp("hl_perp", _dex) => hl::HlPerpAdapter],
-            okx => [OkxPerp("okx_perp", _dex) => okx::OkxPerpAdapter::default()],
-            bybit => [BybitPerp("bybit_perp", _dex) => bybit::BybitPerpAdapter],
-            bitget => [BitgetPerp("bitget_perp", _dex) => bitget::BitgetPerpAdapter],
-            gate => [GatePerp("gate_perp", _dex) => gate::GatePerpAdapter::default()],
-            dydx => [DydxPerp("dydx_perp", _dex) => dydx::DydxPerpAdapter],
-            backpack => [BackpackPerp("backpack_perp", _dex) => backpack::BackpackPerpAdapter],
-            kraken => [KrakenPerp("kraken_perp", _dex) => kraken::KrakenPerpAdapter],
-            deribit => [DeribitPerp("deribit_perp", _dex) => deribit::DeribitPerpAdapter],
+            ondo => [OndoPerp("ondo_perp", _dex, 5.0) => ondo::OndoPerpAdapter, OndoSpot("ondo_spot", _dex, 6.0) => ondo::OndoSpotAdapter],
+            hip3 => [HlHip3("hl_hip3", dex, 4.5) => hip3::HlHip3Adapter::new(dex)],
+            lighter => [Lighter("lighter", _dex, 0.0) => lighter::LighterAdapter],
+            paradex => [Paradex("paradex", _dex, 0.0) => paradex::ParadexAdapter],
+            aster => [Aster("aster", _dex, 4.0) => aster::AsterAdapter],
+            ostium => [Ostium("ostium", _dex, 4.0) => ostium::OstiumAdapter],
+            hl => [HlPerp("hl_perp", _dex, 4.5) => hl::HlPerpAdapter],
+            okx => [OkxPerp("okx_perp", _dex, 5.0) => okx::OkxPerpAdapter::default()],
+            bybit => [BybitPerp("bybit_perp", _dex, 5.5) => bybit::BybitPerpAdapter],
+            bitget => [BitgetPerp("bitget_perp", _dex, 6.0) => bitget::BitgetPerpAdapter],
+            gate => [GatePerp("gate_perp", _dex, 7.5) => gate::GatePerpAdapter::default()],
+            dydx => [DydxPerp("dydx_perp", _dex, 5.0) => dydx::DydxPerpAdapter],
+            backpack => [BackpackPerp("backpack_perp", _dex, 5.0) => backpack::BackpackPerpAdapter],
+            kraken => [KrakenPerp("kraken_perp", _dex, 5.0) => kraken::KrakenPerpAdapter],
+            deribit => [DeribitPerp("deribit_perp", _dex, 3.5) => deribit::DeribitPerpAdapter],
         }
     };
 }
