@@ -102,6 +102,22 @@ pub struct LiveGate {
     pub round_trip_fee_bps: Option<f64>,
 }
 
+impl LiveGate {
+    fn merge(&mut self, other: &Self) {
+        self.l2_verified &= other.l2_verified;
+        self.min_depth_usd = self
+            .min_depth_usd
+            .zip(other.min_depth_usd)
+            .map(|(a, b)| a.min(b));
+        self.has_hard_hazard |= other.has_hard_hazard;
+        self.market_hours_warning |= other.market_hours_warning;
+        self.round_trip_fee_bps = match (self.round_trip_fee_bps, other.round_trip_fee_bps) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct RebalanceInstruction {
     pub canonical_asset: String,
@@ -388,7 +404,7 @@ pub fn load_live_gates(path: &Path) -> Result<BTreeMap<PairKey, LiveGate>> {
         round_trip_fee_bps: Option<f64>,
     }
     let scan: Scan = load(path)?;
-    let mut gates = BTreeMap::new();
+    let mut gates: BTreeMap<PairKey, LiveGate> = BTreeMap::new();
     for mut row in scan.l2_verified_opportunities {
         let key = key(&row.canonical_asset, &row.long_venue, &row.short_venue)?;
         // The separate market-hours flag has its own explicit override.
@@ -408,7 +424,10 @@ pub fn load_live_gates(path: &Path) -> Result<BTreeMap<PairKey, LiveGate>> {
             market_hours_warning: row.market_hours_warning,
             round_trip_fee_bps: row.round_trip_fee_bps,
         };
-        ensure!(gates.insert(key, gate).is_none(), "duplicate scan pair key");
+        gates
+            .entry(key)
+            .and_modify(|prior| prior.merge(&gate))
+            .or_insert(gate);
     }
     Ok(gates)
 }
@@ -517,6 +536,35 @@ mod tests {
             long_venue: " OKX_PERP ".into(),
             short_venue: "lighter".into(),
             notional_usd: usd,
+        }
+    }
+
+    #[test]
+    fn duplicate_scan_rows_merge_conservatively_in_either_order() {
+        let good = LiveGate {
+            l2_verified: true,
+            min_depth_usd: Some(25_000.),
+            has_hard_hazard: false,
+            market_hours_warning: false,
+            round_trip_fee_bps: Some(10.),
+        };
+        let risky = LiveGate {
+            l2_verified: false,
+            min_depth_usd: Some(5_000.),
+            has_hard_hazard: true,
+            market_hours_warning: true,
+            round_trip_fee_bps: Some(18.),
+        };
+        for (mut first, second) in [(good.clone(), risky.clone()), (risky, good)] {
+            first.merge(&second);
+            assert!(!first.l2_verified && first.has_hard_hazard && first.market_hours_warning);
+            assert_eq!(first.min_depth_usd, Some(5_000.));
+            assert_eq!(first.round_trip_fee_bps, Some(18.));
+            first.merge(&LiveGate {
+                min_depth_usd: None,
+                ..second
+            });
+            assert_eq!(first.min_depth_usd, None);
         }
     }
 
