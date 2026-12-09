@@ -42,7 +42,16 @@ fn funding(doc:&Value,s:&str)->Result<LiveFundingQuote>{
         funding_rate_period:number(&doc["result"]["data"][0]["v"]).context("missing Crypto.com hourly rate")?,
         // The indicative minute snapshots quote the rate for one hourly settlement.
         funding_interval_hours:1.,
+        mark_price: None,
+        index_price: None,
     })
+}
+
+fn reference(doc:&Value,symbol:&str,now:i64)->Option<f64>{
+    let row=&doc["result"]["data"][0];
+    let age=now.checked_sub(row["t"].as_i64()?)?;
+    (doc["code"]==0 && doc["result"]["instrument_name"]==symbol && (-5_000..=180_000).contains(&age))
+        .then(||positive(&row["v"])).flatten()
 }
 
 fn book(doc:&Value,s:&str)->Result<Book>{
@@ -58,7 +67,13 @@ impl GlobalVenueAdapter for CryptocomPerpAdapter {
     }
     fn fetch_live_funding(&self,client:&PublicClient,s:&str)->Result<Option<LiveFundingQuote>>{
         ensure!(base(s).is_some() && crate::global::model::canonical_asset(s,self.id().as_str()).is_some(),"invalid Crypto.com funding symbol");
-        Ok(Some(funding(&client.get_json(&format!("{ROOT}/get-valuations?instrument_name={s}&valuation_type=funding_rate&count=1"),TIMEOUT)?,s)?))
+        let get = |symbol, kind| client.get_json(&format!("{ROOT}/get-valuations?instrument_name={symbol}&valuation_type={kind}&count=1"), TIMEOUT);
+        let mut rate = funding(&get(s,"funding_rate")?,s)?;
+        let now=chrono::Utc::now().timestamp_millis();
+        let index=format!("{}USD-INDEX",base(s).context("invalid Crypto.com underlying")?);
+        rate.mark_price=get(s,"mark_price").ok().and_then(|v|reference(&v,s,now));
+        rate.index_price=get(index.as_str(),"index_price").ok().and_then(|v|reference(&v,&index,now));
+        Ok(Some(rate))
     }
     fn fetch_l2_book(&self,client:&PublicClient,q:&MarketQuote,depth:usize)->Result<Book>{
         let s=&q.raw_symbol;
@@ -70,6 +85,13 @@ impl GlobalVenueAdapter for CryptocomPerpAdapter {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn rejects_stale_or_mismatched_reference() {
+        let v = json!({"code":0,"result":{"instrument_name":"BTCUSD-INDEX","data":[{"v":"50729.56","t":3_600_000}]}});
+        assert_eq!(reference(&v,"BTCUSD-INDEX",3_660_000),Some(50729.56));
+        assert_eq!(reference(&v,"ETHUSD-INDEX",3_660_000),None);
+        assert_eq!(reference(&v,"BTCUSD-INDEX",3_800_000),None);
+    }
     #[test]
     fn swaps_filter_and_funding_is_hourly()->Result<()> {
         let cfg=crate::config::load_config(None)?;

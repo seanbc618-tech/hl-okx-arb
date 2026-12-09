@@ -62,6 +62,7 @@ impl GlobalVenueId {
             | Self::BybitSpot
             | Self::BitgetSpot
             | Self::KucoinSpot
+            | Self::BingxSpot
             | Self::CryptocomSpot
             | Self::HtxSpot
             | Self::MexcSpot
@@ -195,6 +196,9 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     if venue == "bitfinex_perp" {
         base = upper.strip_prefix('T')?.strip_suffix("F0:USTF0")?;
     }
+    if venue == "woo_perp" {
+        base = upper.strip_prefix("PERP_")?.strip_suffix("_USDT")?;
+    }
     if venue == "cryptocom_spot" {
         base = upper.strip_suffix("_USD").unwrap_or(base);
     }
@@ -316,6 +320,12 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("cryptocom_spot" | "cryptocom_perp", "BB") => "BB.CRYPTO",
         ("cryptocom_spot" | "cryptocom_perp", "SPX") => "SPX.CRYPTO",
         ("cryptocom_spot" | "cryptocom_perp", "CVX") => "CVX.CRYPTO",
+        ("bingx_spot" | "woo_perp", "AI") => "AI.CRYPTO",
+        ("bingx_spot" | "woo_perp", "ON") => "ON.CRYPTO",
+        ("bingx_spot" | "woo_perp", "CAT") => "CAT.CRYPTO",
+        ("bingx_spot" | "woo_perp", "SPX") => "SPX.CRYPTO",
+        ("bingx_spot" | "woo_perp", "CVX") => "CVX.CRYPTO",
+        ("bingx_spot" | "woo_perp", "BB") => "BB.CRYPTO",
         ("htx_spot", "AI") => "HTX.AI.SPOT",
         ("htx_spot", "ON") => "HTX.ON.SPOT",
         ("htx_spot", "CAT") => "CAT.CRYPTO",

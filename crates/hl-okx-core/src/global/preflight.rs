@@ -155,6 +155,10 @@ fn prepare(config: &Config, input: &[PositionSpec], cfg: &PreflightConfig) -> Re
             let long = venue(&key.1, cfg)?;
             let short = venue(&key.2, cfg)?;
             ensure!(
+                !super::model::is_spot_venue(&key.2),
+                "spot short is unsupported in preflight"
+            );
+            ensure!(
                 long != short,
                 "preflight requires distinct live venues for {}",
                 key.0
@@ -253,6 +257,12 @@ fn enrich_funding(snapshots: &mut PreflightSnapshots, updates: &FundingUpdates) 
                 && f.funding_interval_hours.is_finite()
                 && f.funding_interval_hours > 0.
             {
+                q.mark_price = q
+                    .mark_price
+                    .or(f.mark_price.filter(|v| v.is_finite() && *v > 0.));
+                q.index_price = q
+                    .index_price
+                    .or(f.index_price.filter(|v| v.is_finite() && *v > 0.));
                 q.funding_rate_period = Some(f.funding_rate_period);
                 q.funding_interval_hours = Some(f.funding_interval_hours);
             }
@@ -690,6 +700,8 @@ mod tests {
             Ok(Some(LiveFundingQuote {
                 funding_rate_period: 0.00015,
                 funding_interval_hours: 1.,
+                mark_price: Some(100.),
+                index_price: Some(100.),
             })),
             Ok(None),
             Err("fixture timeout".into()),

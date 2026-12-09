@@ -16,6 +16,8 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 pub struct LiveFundingQuote {
     pub funding_rate_period: f64,
     pub funding_interval_hours: f64,
+    pub mark_price: Option<f64>,
+    pub index_price: Option<f64>,
 }
 
 /// Public discovery and depth for one venue or builder.
@@ -75,6 +77,8 @@ macro_rules! venue_registry {
             bybit_spot => [BybitSpot("bybit_spot", _dex, 10.0) => bybit_spot::BybitSpotAdapter],
             bitget_spot => [BitgetSpot("bitget_spot", _dex, 10.0) => bitget_spot::BitgetSpotAdapter],
             kucoin_spot => [KucoinSpot("kucoin_spot", _dex, 10.0) => kucoin_spot::KucoinSpotAdapter],
+            bingx_spot => [BingxSpot("bingx_spot", _dex, 10.0) => bingx_spot::BingxSpotAdapter],
+            woo_perp => [WooPerp("woo_perp", _dex, 6.0) => woo_perp::WooPerpAdapter],
             cryptocom_spot => [CryptocomSpot("cryptocom_spot", _dex, 50.0) => cryptocom_spot::CryptocomSpotAdapter],
             cryptocom_perp => [CryptocomPerp("cryptocom_perp", _dex, 5.0) => cryptocom_perp::CryptocomPerpAdapter],
             htx_spot => [HtxSpot("htx_spot", _dex, 20.0) => htx_spot::HtxSpotAdapter],

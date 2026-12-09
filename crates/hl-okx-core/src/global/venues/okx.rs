@@ -123,7 +123,7 @@ fn parse_live_funding(doc: &Value, symbol: &str) -> Result<LiveFundingQuote> {
         }
         _ => 8.,
     };
-    Ok(LiveFundingQuote { funding_rate_period, funding_interval_hours })
+    Ok(LiveFundingQuote { funding_rate_period, funding_interval_hours, mark_price: None, index_price: None })
 }
 
 fn parse_book(response: &Value, ct_val: f64) -> Result<Book> {

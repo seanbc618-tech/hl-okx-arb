@@ -308,6 +308,10 @@ pub fn plan_rebalance(
         pairs.entry(key).or_default().0 = size;
     }
     for (key, size) in positions(target)? {
+        ensure!(
+            size == 0. || !super::model::is_spot_venue(&key.2),
+            "spot short is unsupported in rebalance targets"
+        );
         pairs.entry(key).or_default().1 = size;
     }
     let mut pairs: Vec<_> = pairs.into_iter().collect();
@@ -620,6 +624,21 @@ mod tests {
             short_venue: "lighter".into(),
             notional_usd: usd,
         }
+    }
+
+    #[test]
+    fn spot_short_target_rejected_but_existing_short_can_close() -> Result<()> {
+        let p = PositionSpec {
+            canonical_asset: "BTC".into(),
+            long_venue: "hl_perp".into(),
+            short_venue: "bingx_spot".into(),
+            notional_usd: 10_000.,
+        };
+        let cfg = RebalanceConfig::default();
+        assert!(plan_rebalance(&[], std::slice::from_ref(&p), None, &cfg).is_err());
+        let report = plan_rebalance(&[p], &[], None, &cfg)?;
+        assert_eq!(report.instructions[0].action, RebalanceAction::Close);
+        Ok(())
     }
 
     #[test]

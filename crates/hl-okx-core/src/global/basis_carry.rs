@@ -31,6 +31,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "binance_perp",
     "coinbase_spot",
     "mexc_spot",
+    "bingx_spot",
+    "woo_perp",
     "cryptocom_spot",
     "cryptocom_perp",
     "htx_spot",
@@ -397,7 +399,11 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             );
             &doc["candles"]
         }
-        "bingx_perp" => {
+        "woo_perp" => {
+            ensure!(doc["success"] == true, "WOO X candle request failed");
+            &doc["data"]["rows"]
+        }
+        "bingx_perp" | "bingx_spot" => {
             ensure!(
                 doc["code"] == 0,
                 "BingX candle request failed: {}",
@@ -509,6 +515,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             "cryptocom_perp" | "cryptocom_spot" => close_point(&r["t"], &r["c"], false),
             "htx_perp" | "htx_spot" => close_point(&r["id"], &r["close"], true),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
+            "woo_perp" => close_point(&r["start_timestamp"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
             _ => close_point(&r[0], &r[4], false),
         })
@@ -605,6 +612,8 @@ fn fetch_candles(
             "backpack_perp"=>format!("https://api.backpack.exchange/api/v1/klines?symbol={symbol}&interval=1h&startTime={}&endTime={}",from/1000,to/1000),
             "extended_perp"=>format!("https://api.starknet.extended.exchange/api/v1/info/candles/{symbol}/trades?interval=1h&limit={}&endTime={to}", (to-from)/HOUR_MS),
             "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
+            "woo_perp" => format!("https://api-pub.woo.org/v1/hist/kline?symbol={symbol}&type=1h&start_time={from}&end_time={last}&limit=100"),
+            "bingx_spot" => format!("https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
             "cryptocom_perp" | "cryptocom_spot" => format!("https://api.crypto.com/exchange/v1/public/get-candlestick?instrument_name={symbol}&timeframe=1h&start_ts={from}&end_ts={last}&count=100"),
             "htx_perp"=>format!("https://api.hbdm.com/linear-swap-ex/market/history/kline?contract_code={symbol}&period=60min&from={}&to={}",from/1000,last/1000),
@@ -978,6 +987,10 @@ mod tests {
             }
             "kraken_perp" => {
                 json!({"more_candles":false,"candles":times.iter().map(|t| json!({"time":t,"close":"101"})).collect::<Vec<_>>()})
+            }
+            "bingx_spot" => json!({"code":0,"data":positional}),
+            "woo_perp" => {
+                json!({"success":true,"data":{"rows":times.iter().map(|t|json!({"start_timestamp":t,"close":101})).collect::<Vec<_>>()}})
             }
             "bingx_perp" => {
                 json!({"code":0,"data":times.iter().map(|t| json!({"time":t,"close":"101"})).collect::<Vec<_>>()})
