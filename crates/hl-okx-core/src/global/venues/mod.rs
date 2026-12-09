@@ -80,6 +80,8 @@ macro_rules! venue_registry {
             mexc => [MexcPerp("mexc_perp", _dex, 4.0) => mexc::MexcPerpAdapter::default()],
             bingx => [BingxPerp("bingx_perp", _dex, 5.0) => bingx::BingxPerpAdapter],
             extended => [ExtendedPerp("extended_perp", _dex, 2.5) => extended::ExtendedPerpAdapter],
+            whitebit => [WhitebitPerp("whitebit_perp", _dex, 5.5) => whitebit::WhitebitPerpAdapter],
+            weex => [WeexPerp("weex_perp", _dex, 8.0) => weex::WeexPerpAdapter],
             bitfinex => [BitfinexPerp("bitfinex_perp", _dex, 0.0) => bitfinex::BitfinexPerpAdapter],
             deribit => [DeribitPerp("deribit_perp", _dex, 3.5) => deribit::DeribitPerpAdapter],
         }

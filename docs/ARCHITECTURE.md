@@ -146,7 +146,8 @@ order. It sizes entries against observed L2 depth and remaining risk budgets,
 marks spread PnL and indicative funding, and latches the drawdown gate.
 Replay constructs no HTTP client and cannot submit orders.
 
-The adapter registry now includes 22 venues. Extended joins public crypto perpetual
+The adapter registry now includes 24 venues. WhiteBIT and WEEX use public bulk quotes,
+market-specific funding intervals in minutes, and decimal base-unit books. Extended joins public crypto perpetual
 market stats with hourly funding and base-unit depth. Bitfinex joins public
 derivatives status and tickers, with 8-hour funding and signed base-unit depth. Binance USDⓈ-M depth uses
 base quantities, while KuCoin linear perpetual depth converts contract

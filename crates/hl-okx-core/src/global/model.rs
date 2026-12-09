@@ -128,6 +128,9 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         }
         base = left;
     }
+    if venue == "whitebit_perp" {
+        base = upper.strip_suffix("_PERP").unwrap_or(base);
+    }
     if venue == "bitfinex_perp" {
         base = upper.strip_prefix('T')?.strip_suffix("F0:USTF0")?;
     }
@@ -164,6 +167,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "bybit_perp"
             | "bitget_perp"
             | "binance_perp"
+            | "weex_perp"
     ) && !(venue == "ostium" && classify_asset(base) == AssetClass::Fx)
     {
         base = ["USDT", "USDC", "USD"]
@@ -201,11 +205,24 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     if leveraged_underlying.is_some_and(&banned) || wrapped_underlying.is_some_and(&banned) {
         return None;
     }
-    if banned(base) {
+    let banned_alias_prefix =
+        |ticker: &str| ticker.starts_with("SKHY") || ticker.starts_with("SKHX");
+    if banned(base)
+        || (matches!(venue.as_str(), "whitebit_perp" | "weex_perp")
+            && (banned_alias_prefix(base) || leveraged_underlying.is_some_and(banned_alias_prefix)))
+    {
         return None;
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
+        ("whitebit_perp" | "weex_perp", "BB") => "BB.CRYPTO",
+        ("whitebit_perp" | "weex_perp", "CVX") => "CVX.CRYPTO",
+        ("weex_perp", "SPX") => "SPX.CRYPTO",
+        ("weex_perp", "ON") => "WEEX.ON",
+        ("weex_perp", "PRL") => "WEEX.PRL",
+        ("weex_perp", "OPENAI") => "WEEX.OPENAI",
+        ("weex_perp", "PURR") => "WEEX.PURR",
+
         (
             "aster" | "bybit_perp" | "bitget_perp" | "gate_perp" | "binance_perp" | "kucoin_perp"
             | "mexc_perp" | "bingx_perp",

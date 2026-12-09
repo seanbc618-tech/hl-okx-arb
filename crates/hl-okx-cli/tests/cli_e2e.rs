@@ -1920,7 +1920,12 @@ fn global_venues_offline_catalog_and_prevalidation() {
         doc["summary"]["historical_basis_carry_venues"],
         hl_okx_core::global::basis_carry::SUPPORTED_BASIS_CARRY_VENUES.len()
     );
-    for name in ["extended_perp", "bitfinex_perp"] {
+    for name in [
+        "extended_perp",
+        "bitfinex_perp",
+        "whitebit_perp",
+        "weex_perp",
+    ] {
         assert!(doc["venues"]
             .as_array()
             .unwrap()
