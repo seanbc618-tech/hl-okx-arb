@@ -3,6 +3,7 @@ use super::carry::{
     evaluate_carry, venue_fee, CarryArchive, CarryEvalConfig, CarryReport, CarryRequest,
     FundingClient, FundingPoint,
 };
+use super::model::is_spot_venue;
 use crate::{
     download::report_directory, http::PublicClient, paper::runtime::csv_row,
     venues::paths::resolve_output_dir, Config,
@@ -236,7 +237,9 @@ fn plan(cfg: &Config, options: &CarryMatrixConfig, end_ms: i64) -> Result<Vec<Ca
     for venue in longs.iter().chain(&shorts) {
         venue_fee(venue)?;
     }
-    ensure!(!shorts.contains("ondo_spot"), "ondo_spot cannot be shorted");
+    for venue in &shorts {
+        ensure!(!is_spot_venue(venue), "{venue} cannot be shorted");
+    }
     let mut pairs = Vec::new();
     for asset in assets {
         for long in &longs {
@@ -292,7 +295,7 @@ fn collect_series(
                     fetch(venue, symbol, a.start_ms, a.end_ms)
                         .and_then(|events| {
                             ensure!(
-                                venue == "ondo_spot"
+                                is_spot_venue(venue)
                                     || events
                                         .iter()
                                         .any(|e| (a.start_ms..a.end_ms).contains(&e.ts_ms)),
@@ -348,6 +351,7 @@ pub fn run_carry_matrix(
                 )
                 .and_then(|doc| spot_listings(&doc))
         });
+        let mut crypto_spot = BTreeMap::new();
         collect_series(pairs, |venue, symbol, start, end| {
             if venue == "ondo_spot" {
                 let listed = spot
@@ -356,6 +360,28 @@ pub fn run_carry_matrix(
                     .as_ref()
                     .map_err(|err| anyhow::anyhow!("{err:#}"))?;
                 ensure!(listed.contains(symbol), "not listed on ondo_spot");
+                Ok(Vec::new())
+            } else if is_spot_venue(venue) {
+                let listed = crypto_spot
+                    .entry(venue.to_owned())
+                    .or_insert_with(|| {
+                        let id = super::venues::VENUES
+                            .iter()
+                            .copied()
+                            .find(|id| id.as_str() == venue)
+                            .context("missing spot venue adapter")?;
+                        let snapshot =
+                            super::venues::build_adapter(id, "").fetch_snapshot(cfg, &client)?;
+                        Ok::<BTreeSet<String>, anyhow::Error>(
+                            snapshot.quotes.into_iter().map(|q| q.raw_symbol).collect(),
+                        )
+                    })
+                    .as_ref()
+                    .map_err(|err| anyhow::anyhow!("{err:#}"))?;
+                ensure!(
+                    listed.contains(symbol),
+                    "not listed or no valid spot quote on {venue}"
+                );
                 Ok(Vec::new())
             } else {
                 funding.fetch(venue, symbol, start, end)
@@ -467,6 +493,21 @@ impl CarryMatrixReport {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rejects_every_supported_spot_short_before_fetching() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        for spot in ["binance_spot", "okx_spot"] {
+            let request = CarryMatrixConfig {
+                assets: vec!["BTC".into()],
+                long_venues: vec!["extended_perp".into()],
+                short_venues: vec![spot.into()],
+                ..CarryMatrixConfig::default()
+            };
+            assert!(plan(&cfg, &request, 0).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn matrix_deduplicates_fetches_and_ranks_with_stable_ties() -> Result<()> {

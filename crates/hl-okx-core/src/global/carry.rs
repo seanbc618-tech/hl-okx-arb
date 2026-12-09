@@ -1,5 +1,6 @@
 //! Historical settled funding accounting on constant USD notional.
 
+use super::model::is_spot_venue;
 use crate::{
     download::report_directory,
     http::PublicClient,
@@ -114,6 +115,8 @@ pub struct CarryReport {
 
 pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "ondo_spot",
+    "binance_spot",
+    "okx_spot",
     "ondo_perp",
     "hl_hip3",
     "hl_perp",
@@ -166,11 +169,12 @@ impl CarryArchive {
             "long and short venues must differ"
         );
         ensure!(
-            self.short_venue != "ondo_spot",
-            "ondo_spot cannot be shorted"
+            !is_spot_venue(&self.short_venue),
+            "{} cannot be shorted",
+            self.short_venue
         );
         ensure!(
-            self.long_venue != "ondo_spot" || self.long_funding.is_empty(),
+            !is_spot_venue(&self.long_venue) || self.long_funding.is_empty(),
             "spot leg cannot have funding settlements"
         );
         ensure!((1..=90).contains(&self.days), "days must be in 1..=90");
@@ -183,6 +187,17 @@ impl CarryArchive {
                 !is_banned(symbol, None, None),
                 "blacklisted carry symbol {symbol}"
             );
+        }
+        for (venue, symbol) in [
+            (&self.long_venue, &self.long_symbol),
+            (&self.short_venue, &self.short_symbol),
+        ] {
+            if matches!(venue.as_str(), "binance_spot" | "okx_spot") {
+                ensure!(
+                    super::canonical_asset(symbol, venue).is_some(),
+                    "invalid or blacklisted spot symbol {symbol}"
+                );
+            }
         }
         let span = i128::from(self.end_ms) - i128::from(self.start_ms);
         ensure!(
@@ -346,6 +361,8 @@ impl CarryRequest {
         let symbol = |venue: &str, override_symbol: &Option<String>| {
             override_symbol.clone().unwrap_or_else(|| match venue {
                 "ondo_spot" => format!("{asset}-USDC"),
+                "binance_spot" => format!("{asset}USDT"),
+                "okx_spot" => format!("{asset}-USDT"),
                 "ondo_perp" => format!("{asset}-USD.P"),
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
                 "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),
@@ -563,7 +580,7 @@ fn fetch_legacy_pages(
     end: i64,
     mut request: impl FnMut(&str, Option<Value>) -> Result<Value>,
 ) -> Result<Vec<FundingPoint>> {
-    if venue == "ondo_spot" {
+    if is_spot_venue(venue) {
         return Ok(Vec::new());
     }
     let mut result = Vec::new();
@@ -1297,11 +1314,11 @@ mod tests {
                     fetch_additional(venue, "BTC", Some(1), 0..end, |url| request(url, None))?
                 }
                 _ => fetch_legacy_pages(venue, "BTC", 0, end, |url, body| {
-                    assert_ne!(venue, "ondo_spot", "spot must never request funding");
+                    assert!(!is_spot_venue(venue), "spot must never request funding");
                     request(url, body)
                 })?,
             };
-            if venue == "ondo_spot" {
+            if is_spot_venue(venue) {
                 assert!(events.is_empty());
                 continue;
             }

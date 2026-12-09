@@ -53,6 +53,22 @@ macro_rules! domain_venue_ids {
 // Only the IDs and their stable wire names are expanded into the domain model.
 super::venues::venue_registry!(domain_venue_ids);
 
+impl GlobalVenueId {
+    pub const fn instrument_kind(self) -> InstrumentKind {
+        match self {
+            Self::OndoSpot | Self::BinanceSpot | Self::OkxSpot => InstrumentKind::Spot,
+            Self::Ostium => InstrumentKind::Oracle,
+            _ => InstrumentKind::Perpetual,
+        }
+    }
+}
+
+pub fn is_spot_venue(venue: &str) -> bool {
+    super::venues::VENUES
+        .iter()
+        .any(|id| id.as_str() == venue && id.instrument_kind() == InstrumentKind::Spot)
+}
+
 /// Public quote in native quote currency. Fees are bps and funding is decimal per settlement.
 #[derive(Clone, Debug, Serialize)]
 pub struct MarketQuote {
@@ -167,6 +183,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "bybit_perp"
             | "bitget_perp"
             | "binance_perp"
+            | "binance_spot"
             | "weex_perp"
     ) && !(venue == "ostium" && classify_asset(base) == AssetClass::Fx)
     {
@@ -215,6 +232,10 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
+        ("binance_spot" | "okx_spot", "BB") => "BB.CRYPTO",
+        ("binance_spot" | "okx_spot", "SPX") => "SPX.CRYPTO",
+        ("binance_spot" | "okx_spot", "CVX") => "CVX.CRYPTO",
+
         ("whitebit_perp" | "weex_perp", "BB") => "BB.CRYPTO",
         ("whitebit_perp" | "weex_perp", "CVX") => "CVX.CRYPTO",
         ("weex_perp", "SPX") => "SPX.CRYPTO",

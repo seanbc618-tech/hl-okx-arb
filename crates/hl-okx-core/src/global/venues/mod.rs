@@ -25,11 +25,7 @@ pub trait GlobalVenueAdapter: Send + Sync {
         self.id().as_str().into()
     }
     fn instrument_kind(&self) -> super::InstrumentKind {
-        match self.id() {
-            GlobalVenueId::OndoSpot => super::InstrumentKind::Spot,
-            GlobalVenueId::Ostium => super::InstrumentKind::Oracle,
-            _ => super::InstrumentKind::Perpetual,
-        }
+        self.id().instrument_kind()
     }
     fn supports_live_l2(&self) -> bool {
         self.instrument_kind() != super::InstrumentKind::Oracle
@@ -75,6 +71,8 @@ macro_rules! adapters {
 macro_rules! venue_registry {
     ($expand:ident) => {
         $expand! {
+            binance_spot => [BinanceSpot("binance_spot", _dex, 10.0) => binance_spot::BinanceSpotAdapter],
+            okx_spot => [OkxSpot("okx_spot", _dex, 10.0) => okx_spot::OkxSpotAdapter],
             ondo => [OndoPerp("ondo_perp", _dex, 5.0) => ondo::OndoPerpAdapter, OndoSpot("ondo_spot", _dex, 6.0) => ondo::OndoSpotAdapter],
             hip3 => [HlHip3("hl_hip3", dex, 4.5) => hip3::HlHip3Adapter::new(dex)],
             lighter => [Lighter("lighter", _dex, 0.0) => lighter::LighterAdapter],

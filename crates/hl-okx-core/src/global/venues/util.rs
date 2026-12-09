@@ -44,6 +44,51 @@ pub(super) fn safe_symbol(symbol: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
 }
 
+pub(super) fn spot_quote(
+    cfg: &Config,
+    id: GlobalVenueId,
+    symbol: &str,
+    asset: &str,
+    bid: f64,
+    ask: f64,
+) -> Option<MarketQuote> {
+    if ask <= bid
+        || matches!(
+            asset,
+            "USDT"
+                | "USDC"
+                | "FDUSD"
+                | "TUSD"
+                | "USDP"
+                | "DAI"
+                | "BUSD"
+                | "USDS"
+                | "USD1"
+                | "USDE"
+                | "PYUSD"
+        )
+        || ["2L", "2S", "3L", "3S", "5L", "5S"]
+            .iter()
+            .any(|suffix| asset.strip_suffix(suffix).is_some_and(|s| !s.is_empty()))
+    {
+        return None;
+    }
+    let mut q = quote(
+        cfg,
+        id,
+        id.as_str(),
+        symbol,
+        "USDT",
+        InstrumentKind::Spot,
+        bid,
+        ask,
+    )?;
+    q.mark_price = Some(bid / 2. + ask / 2.);
+    q.index_price = q.mark_price;
+    q.taker_bps = Some(id.default_taker_fee_bps());
+    Some(q)
+}
+
 pub(super) fn quote(
     cfg: &Config,
     id: GlobalVenueId,

@@ -159,6 +159,12 @@ fn plan(config: &Config, r: &BasisMatrixRequest, end: i64) -> Result<Vec<CarryAr
             "unsupported public hourly candle venue {venue}"
         );
     }
+    for venue in &shorts {
+        ensure!(
+            !super::model::is_spot_venue(venue),
+            "{venue} cannot be shorted"
+        );
+    }
     let mut pairs = Vec::new();
     for asset in assets {
         ensure!(
@@ -446,6 +452,22 @@ impl BasisMatrixReport {
 mod tests {
     use super::*;
     use crate::timeutil::{DAY_MS, HOUR_MS};
+
+    #[test]
+    fn rejects_every_supported_spot_short_before_fetching() -> Result<()> {
+        let cfg = crate::config::load_config(None)?;
+        for spot in ["binance_spot", "okx_spot"] {
+            let request = BasisMatrixRequest {
+                assets: vec!["BTC".into()],
+                long_venues: vec!["extended_perp".into()],
+                short_venues: vec![spot.into()],
+                days: 1,
+                hip3_dex: "xyz".into(),
+            };
+            assert!(plan(&cfg, &request, 0).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn ranking_calmar_skips_and_cache_replay() -> Result<()> {

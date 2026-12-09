@@ -29,6 +29,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "hl_perp",
     "aster",
     "binance_perp",
+    "binance_spot",
+    "okx_spot",
     "kucoin_perp",
     "mexc_perp",
     "bingx_perp",
@@ -327,7 +329,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             );
             &doc["result"]["list"]
         }
-        "okx_perp" => {
+        "okx_perp" | "okx_spot" => {
             ensure!(
                 doc["code"] == "0",
                 "OKX candle request failed: {}",
@@ -382,7 +384,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
     };
     array(rows)?
         .iter()
-        .filter(|r| venue != "okx_perp" || r[8] == "1")
+        .filter(|r| !matches!(venue, "okx_perp" | "okx_spot") || r[8] == "1")
         .map(|r| match venue {
             "hl_hip3" | "hl_perp" | "lighter" | "gate_perp" => {
                 close_point(&r["t"], &r["c"], venue == "gate_perp")
@@ -475,11 +477,12 @@ fn fetch_candles(
             "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
             "mexc_perp"=>format!("https://contract.mexc.com/api/v1/contract/kline/{symbol}?interval=Min60&start={}&end={}",from/1000,last/1000),
+            "binance_spot"=>format!("https://api.binance.com/api/v3/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=1000"),
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={to}&limit=100"),
             "bybit_perp"=>format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval=60&start={from}&end={last}&limit=100"),
-            "okx_perp"=>format!("https://www.okx.com/api/v5/market/history-candles?instId={symbol}&bar=1H&after={to}&before={}&limit=100",from-1),
+            "okx_perp"|"okx_spot"=>format!("https://www.okx.com/api/v5/market/history-candles?instId={symbol}&bar=1H&after={to}&before={}&limit=100",from-1),
             "gate_perp"=>format!("https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract={symbol}&interval=1h&from={}&to={}",from/1000,last/1000),
             "lighter"=>format!("https://mainnet.zklighter.elliot.ai/api/v1/candles?market_id={}&resolution=1h&start_timestamp={}&end_timestamp={}&count_back={}",id.context("missing Lighter market ID")?,from/1000,last/1000,(to-from)/HOUR_MS),
             "deribit_perp"=>format!("https://www.deribit.com/api/v2/public/get_tradingview_chart_data?instrument_name={symbol}&start_timestamp={from}&end_timestamp={last}&resolution=60"),
@@ -526,7 +529,7 @@ pub(crate) fn fetch_leg_history(
     );
     let settlements = funding.fetch(venue, symbol, start, end)?;
     ensure!(
-        !settlements.is_empty(),
+        super::model::is_spot_venue(venue) || !settlements.is_empty(),
         "no settled funding returned for {venue} {symbol}"
     );
     Ok((candles, settlements))
@@ -779,8 +782,8 @@ mod tests {
             "mexc_perp" => {
                 json!({"success":true,"code":0,"data":{"time":times.iter().map(|t| t/1000).collect::<Vec<_>>(),"close":closes}})
             }
-            "aster" | "binance_perp" => json!(positional),
-            "okx_perp" => json!({"code":"0","data":positional}),
+            "aster" | "binance_perp" | "binance_spot" => json!(positional),
+            "okx_perp" | "okx_spot" => json!({"code":"0","data":positional}),
             "bitget_perp" => json!({"code":"00000","data":positional}),
             "bybit_perp" => json!({"retCode":0,"result":{"list":positional}}),
             "lighter" => {
