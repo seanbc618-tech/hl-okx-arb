@@ -852,3 +852,136 @@ pub(crate) fn global_stress(args: GlobalStressArgs) -> Result<i32> {
     );
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalCycleArgs {
+    #[arg(long, required = true)]
+    archive_file: Vec<PathBuf>,
+    #[arg(long, default_value_t = 100_000.0, allow_negative_numbers = true)]
+    capital_usd: f64,
+    #[arg(long, default_value_t = 4.0, allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long, default_value_t = 25.0, allow_negative_numbers = true)]
+    max_per_asset_pct: f64,
+    #[arg(long, default_value_t = 40.0, allow_negative_numbers = true)]
+    max_per_venue_pct: f64,
+    #[arg(long, allow_negative_numbers = true)]
+    max_long_venue_pct: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_short_venue_pct: Option<f64>,
+    #[arg(long, default_value_t = 8)]
+    max_pairs: usize,
+    #[arg(long, default_value_t = 2.0, allow_negative_numbers = true)]
+    min_combined_apr_pct: f64,
+    #[arg(long, default_value_t = 100.0, allow_negative_numbers = true)]
+    max_combined_dd_bps: f64,
+    #[arg(long,default_value="funding-apr",value_parser=["apr","calmar","funding-apr"])]
+    rank_by: String,
+    #[arg(long)]
+    reports_dir: PathBuf,
+    #[arg(long, default_value_t = 14)]
+    train_days: u32,
+    #[arg(long, default_value_t = 14)]
+    test_days: u32,
+    #[arg(long, default_value_t = 14)]
+    step_days: u32,
+    #[arg(long, conflicts_with = "no_carry_over")]
+    carry_over: bool,
+    #[arg(long)]
+    no_carry_over: bool,
+    #[arg(long, allow_negative_numbers = true)]
+    min_entry_basis_bps: Option<f64>,
+    #[arg(long)]
+    skip_walk_forward: bool,
+    #[arg(long, default_value_t = 2., allow_negative_numbers = true)]
+    leverage: f64,
+    #[arg(long, default_value_t = 5., allow_negative_numbers = true)]
+    max_loss_pct: f64,
+    #[arg(long)]
+    current_file: Option<PathBuf>,
+    #[arg(long, default_value_t = 500., allow_negative_numbers = true)]
+    min_trade_usd: f64,
+    #[arg(long, allow_negative_numbers = true)]
+    min_live_apr_pct: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_live_breakeven_hours: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    min_live_exec_spread_bps: Option<f64>,
+    #[arg(long, default_value = "xyz")]
+    hip3_dex: String,
+    #[arg(long, default_value_t = 50., allow_negative_numbers = true)]
+    max_index_diverge_bps: f64,
+    #[arg(long)]
+    offline_preflight: Option<PathBuf>,
+    #[arg(long)]
+    json: bool,
+}
+
+impl GlobalCycleArgs {
+    fn options(&self) -> hl_okx_core::global::basis_portfolio::BasisPortfolioConfig {
+        use hl_okx_core::global::basis_portfolio::{BasisPortfolioConfig, RankBy};
+        BasisPortfolioConfig {
+            capital_usd: self.capital_usd,
+            extra_slip_bps: self.extra_slip_bps,
+            max_per_asset_pct: self.max_per_asset_pct,
+            max_per_venue_pct: self.max_per_venue_pct,
+            max_long_venue_pct: self.max_long_venue_pct,
+            max_short_venue_pct: self.max_short_venue_pct,
+            max_pairs: self.max_pairs,
+            min_combined_apr_pct: self.min_combined_apr_pct,
+            max_combined_dd_bps: self.max_combined_dd_bps,
+            rank_by: match self.rank_by.as_str() {
+                "calmar" => RankBy::Calmar,
+                "funding-apr" => RankBy::FundingApr,
+                _ => RankBy::Apr,
+            },
+            export_csv: false,
+        }
+    }
+}
+
+pub(crate) fn global_cycle(args: GlobalCycleArgs) -> Result<i32> {
+    use hl_okx_core::global::{
+        cycle::{run_global_cycle, GlobalCycleConfig},
+        rebalance::RebalanceConfig,
+        stress::StressConfig,
+    };
+    let portfolio = args.options();
+    let cfg = GlobalCycleConfig {
+        archive_files: args.archive_file,
+        portfolio,
+        train_days: args.train_days,
+        test_days: args.test_days,
+        step_days: args.step_days,
+        carry_over: args.carry_over || !args.no_carry_over,
+        min_entry_basis_bps: args.min_entry_basis_bps,
+        skip_walk_forward: args.skip_walk_forward,
+        stress: StressConfig {
+            assumed_leverage: args.leverage,
+            max_tolerable_loss_pct: args.max_loss_pct,
+        },
+        current_file: args.current_file,
+        rebalance: RebalanceConfig {
+            min_trade_usd: args.min_trade_usd,
+            extra_slip_bps: args.extra_slip_bps,
+            min_live_apr_pct: args.min_live_apr_pct,
+            max_live_breakeven_hours: args.max_live_breakeven_hours,
+            min_live_exec_spread_bps: args.min_live_exec_spread_bps,
+            ..Default::default()
+        },
+        hip3_dex: args.hip3_dex,
+        max_index_diverge_bps: args.max_index_diverge_bps,
+        offline_preflight: args.offline_preflight,
+    };
+    let result = run_global_cycle(&load_config(None)?, &cfg, &args.reports_dir)?;
+    eprintln!("{}", result.run_dir.join("global_cycle.json").display());
+    println!(
+        "{}",
+        if args.json {
+            serde_json::to_string_pretty(&result.manifest)?
+        } else {
+            result.brief_markdown
+        }
+    );
+    Ok(0)
+}

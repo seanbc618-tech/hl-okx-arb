@@ -2634,3 +2634,84 @@ fn global_stress_is_offline_and_feeds_the_desk_brief() {
     );
     assert!(!denied.exists());
 }
+
+#[test]
+fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
+    let temp = Temp::new();
+    let closes: Vec<_> = (0..48)
+        .map(|h| serde_json::json!({"ts_ms":h*3_600_000_i64,"close":100}))
+        .collect();
+    // A standalone basis-carry archive is also supported.
+    let archive = temp.write(
+        "pair.json",
+        &serde_json::json!({"carry":{"canonical_asset":"BTC","long_venue":"hl_perp",
+        "short_venue":"binance_perp","long_symbol":"BTC","short_symbol":"BTCUSDT","start_ms":0,
+        "end_ms":172800000,"days":2,"long_taker_bps":0,"short_taker_bps":0,"long_funding":[],
+        "short_funding":[{"ts_ms":3600000,"rate":0.005},{"ts_ms":90000000,"rate":0.004}]},
+        "long_candles":closes,"short_candles":closes})
+        .to_string(),
+    );
+    let preflight = temp.write("preflight.json",r#"{"orders_submitted":false,"targets_requested":1,"targets_ready":1,"targets_blocked":0,
+        "venue_health":[{"ok":true}],"target_checks":[{"canonical_asset":"BTC","long_venue":"hl_perp","short_venue":"binance_perp",
+        "requested_notional_usd":25000,"ready":true,"issues":[]}],"l2_verified_opportunities":[{"canonical_asset":"BTC",
+        "long_venue":"hl_perp","short_venue":"binance_perp","l2_verified":true,"l2_long_depth_usd":50000,
+        "l2_short_depth_usd":50000,"market_hours_warning":false,"comparability_warnings":[]}]}"#);
+    let args = || {
+        let mut c = cli();
+        c.args(["global-cycle", "--archive-file"])
+            .arg(&archive)
+            .arg("--offline-preflight")
+            .arg(&preflight);
+        c
+    };
+    let dest = temp.0.join("out");
+    let mut prior = None;
+    for _ in 0..2 {
+        let out = run(args()
+            .args([
+                "--train-days",
+                "1",
+                "--test-days",
+                "1",
+                "--step-days",
+                "1",
+                "--json",
+                "--reports-dir",
+            ])
+            .arg(&dest));
+        success(&out);
+        let manifest: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(manifest["orders_submitted"], false);
+        assert_eq!(manifest["rebalance_approved_turnover_usd"], 25_000.);
+        assert_eq!(manifest["artifacts"].as_object().unwrap().len(), 7);
+        let path = PathBuf::from(String::from_utf8(out.stderr).unwrap().trim());
+        let dir = path.parent().unwrap();
+        let mut bytes = vec![fs::read(path.clone()).unwrap()];
+        for names in manifest["artifacts"].as_object().unwrap().values() {
+            for name in names.as_array().unwrap() {
+                bytes.push(fs::read(dir.join(name.as_str().unwrap())).unwrap());
+            }
+        }
+        if let Some(prior) = prior {
+            assert_eq!(bytes, prior);
+        }
+        prior = Some(bytes);
+    }
+    let bad = temp.0.join("bad");
+    refusal(
+        &run(args().args(["--leverage", "0", "--reports-dir"]).arg(&bad)),
+        "leverage",
+    );
+    refusal(
+        &run(args().arg("--reports-dir").arg(&bad)),
+        "common UTC span",
+    );
+    refusal(
+        &run(args().args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+    assert!(!bad.exists());
+    success(&run(args()
+        .args(["--skip-walk-forward", "--reports-dir"])
+        .arg(&bad)));
+}

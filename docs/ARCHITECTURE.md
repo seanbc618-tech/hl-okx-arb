@@ -237,3 +237,8 @@ Coinbase Exchange discovery uses one public product list and up to six concurren
 USD major ticker requests. Its Exchange candle windows support 60–90 days.
 Kraken Spot uses bulk USD metadata and tickers and supports zero-funding carry.
 Its public hourly OHLC retention is around 30 days, so it is excluded from basis-MTM.
+
+`global/cycle.rs` coordinates the desk workflow in one run directory. It
+loads archives once, validates inputs before creating the run directory,
+and reuses the stage evaluators and Markdown renderers. Offline mode
+replays an existing preflight report without creating a market-data client.

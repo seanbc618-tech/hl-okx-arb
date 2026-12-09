@@ -281,24 +281,7 @@ pub fn run_scorecard(
     if let Some(destination) = destination {
         let dir = report_directory(&destination)?;
         report.report_dir = Some(dir.clone());
-        let mut md = format!("# Global deployability scorecard\n\n{}\n\nPairs {} · Tier A {} · Tier B {} · Tier C {}\n\n| Asset | Long | Short | Tier | Score | Persistence | Basis risk | Cost efficiency | Return quality | Blocking gates |\n|---|---|---|---|---:|---:|---:|---:|---:|---|\n",
-            report.return_scope, report.total_pairs, report.tier_a_count, report.tier_b_count, report.tier_c_count);
-        for row in &report.rows {
-            writeln!(
-                md,
-                "| {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {} |",
-                row.canonical_asset,
-                row.long_venue,
-                row.short_venue,
-                row.tier.label(),
-                row.total_score,
-                row.persistence_score,
-                row.basis_risk_score,
-                row.cost_efficiency_score,
-                row.return_quality_score,
-                row.blocking_gates.join(", ")
-            )?;
-        }
+        let md = report.markdown()?;
         if cfg.export_csv {
             let path = dir.join("global_scorecard.csv");
             let mut csv = csv_row(
@@ -356,6 +339,30 @@ pub fn run_scorecard(
         )?;
     }
     Ok(report)
+}
+
+impl ScorecardReport {
+    pub(super) fn markdown(&self) -> Result<String> {
+        let mut md = format!("# Global deployability scorecard\n\n{}\n\nPairs {} · Tier A {} · Tier B {} · Tier C {}\n\n| Asset | Long | Short | Tier | Score | Persistence | Basis risk | Cost efficiency | Return quality | Blocking gates |\n|---|---|---|---|---:|---:|---:|---:|---:|---|\n",
+            self.return_scope, self.total_pairs, self.tier_a_count, self.tier_b_count, self.tier_c_count);
+        for row in &self.rows {
+            writeln!(
+                md,
+                "| {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {} |",
+                row.canonical_asset,
+                row.long_venue,
+                row.short_venue,
+                row.tier.label(),
+                row.total_score,
+                row.persistence_score,
+                row.basis_risk_score,
+                row.cost_efficiency_score,
+                row.return_quality_score,
+                row.blocking_gates.join(", ")
+            )?;
+        }
+        Ok(md)
+    }
 }
 
 #[cfg(test)]

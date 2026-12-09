@@ -678,10 +678,24 @@ pub(crate) fn load_basis_archives(
 ) -> Result<Vec<BasisCarryArchive>> {
     let mut archives = Vec::new();
     for path in inputs {
-        let bundle: BasisMatrixArchiveBundle = serde_json::from_slice(
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum ArchiveInput {
+            Matrix(BasisMatrixArchiveBundle),
+            Pair(BasisCarryArchive),
+        }
+        let input = serde_json::from_slice(
             &fs::read(path).with_context(|| format!("read {}", path.display()))?,
         )
         .with_context(|| format!("parse {}", path.display()))?;
+        let bundle = match input {
+            ArchiveInput::Matrix(bundle) => bundle,
+            ArchiveInput::Pair(pair) => BasisMatrixArchiveBundle {
+                archives: vec![pair],
+                skipped: Vec::new(),
+                window: None,
+            },
+        };
         for a in &bundle.archives {
             ensure_not_banned(a, Some(config))?;
         }
@@ -749,7 +763,7 @@ impl BasisPortfolioReport {
         out
     }
 
-    fn markdown(&self) -> Result<String> {
+    pub(super) fn markdown(&self) -> Result<String> {
         let mut out=format!("# Global basis portfolio\n\n{}\n\n## Portfolio Summary\n\n| Metric | Value |\n|---|---:|\n",self.return_scope);
         for (label, value) in [
             ("Allocated USD", Some(self.allocated_capital_usd)),

@@ -400,3 +400,23 @@ Coinbase Exchange discovery uses one public product list and up to six concurren
 USD major ticker requests. Its Exchange candle windows support 60–90 days.
 Kraken Spot uses bulk USD metadata and tickers and supports zero-funding carry.
 Its public hourly OHLC retention is around 30 days, so it is excluded from basis-MTM.
+
+### `global-cycle`
+
+Run the institutional desk workflow in a single `run_*` directory.
+
+```sh
+./paper/run.sh global-cycle --archive-file /tmp/basis/global_basis_matrix_archives.json \
+  --offline-preflight /tmp/desk/global_preflight.json --reports-dir /tmp/cycles --json
+```
+
+Repeat `--archive-file` for multiple matrix bundles or individual basis-carry
+archives. Walk-forward defaults to 14-day train, test and step, with carry-over
+and funding-APR ranking. Use `--no-carry-over` to disable carry-over or
+`--skip-walk-forward` for short archives. Without `--offline-preflight`, the
+cycle fetches public preflight data. Offline replay copies the supplied
+preflight JSON and uses its saved gates without network I/O.
+
+The manifest uses paths relative to its own run directory, so identical
+offline inputs produce identical artifacts. The CLI prints the manifest
+location to stderr. Stdout shows the desk brief unless `--json` is supplied.

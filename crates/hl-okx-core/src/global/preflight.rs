@@ -117,7 +117,7 @@ struct Target {
     notional: f64,
 }
 
-fn prepare(config: &Config, input: &[PositionSpec], cfg: &PreflightConfig) -> Result<Vec<Target>> {
+pub(super) fn validate_config(cfg: &PreflightConfig) -> Result<()> {
     ensure!(
         cfg.max_index_diverge_bps.is_finite() && cfg.max_index_diverge_bps > 0.,
         "invalid max-index-diverge-bps"
@@ -135,6 +135,11 @@ fn prepare(config: &Config, input: &[PositionSpec], cfg: &PreflightConfig) -> Re
             "invalid or duplicate --hip3-dex {dex}"
         );
     }
+    Ok(())
+}
+
+fn prepare(config: &Config, input: &[PositionSpec], cfg: &PreflightConfig) -> Result<Vec<Target>> {
+    validate_config(cfg)?;
     positions(input)?
         .into_iter()
         .map(|(key, size)| {
@@ -401,7 +406,26 @@ pub fn run_global_preflight(
     let destination = reports_dir
         .map(|p| resolve_output_dir(&config.repo_root, p, false))
         .transpose()?;
-    let targets = prepare(config, &load_positions(target_file)?, cfg)?;
+    let mut report = fetch_preflight(config, &load_positions(target_file)?, cfg)?;
+    if let Some(destination) = destination {
+        let dir = report_directory(&destination)?;
+        report.report_dir = Some(dir.clone());
+        let md = report.markdown()?;
+        fs::write(dir.join("global_preflight.md"), md)?;
+        fs::write(
+            dir.join("global_preflight.json"),
+            serde_json::to_vec_pretty(&report)?,
+        )?;
+    }
+    Ok(report)
+}
+
+pub(super) fn fetch_preflight(
+    config: &Config,
+    input: &[PositionSpec],
+    cfg: &PreflightConfig,
+) -> Result<PreflightReport> {
+    let targets = prepare(config, input, cfg)?;
     let http = PublicClient::new()?;
     let ts_ms = chrono::Utc::now().timestamp_millis();
     let adapters: BTreeMap<_, _> = targets
@@ -497,15 +521,17 @@ pub fn run_global_preflight(
                 .map_err(|e| format!("{e:#}"))
         });
     }
-    let mut report = assemble(
+    let report = assemble(
         &targets, &snapshots, candidates, &rates, &books, &funding, ts_ms,
     );
-    if let Some(destination) = destination {
-        let dir = report_directory(&destination)?;
-        report.report_dir = Some(dir.clone());
+    Ok(report)
+}
+
+impl PreflightReport {
+    pub(super) fn markdown(&self) -> Result<String> {
         let mut md = format!("# Global preflight\n\nReady {}/{} · orders submitted false\n\n| Asset | Long | Short | Notional USD | Ready | L2 net bps | Warnings and issues |\n|---|---|---|---:|---|---:|---|\n",
-            report.targets_ready, report.targets_requested);
-        for row in &report.target_checks {
+            self.targets_ready, self.targets_requested);
+        for row in &self.target_checks {
             let issues = row
                 .comparability_warnings
                 .iter()
@@ -527,13 +553,8 @@ pub fn run_global_preflight(
                 issues.replace('|', "\\|").replace(['\n', '\r'], " ")
             )?;
         }
-        fs::write(dir.join("global_preflight.md"), md)?;
-        fs::write(
-            dir.join("global_preflight.json"),
-            serde_json::to_vec_pretty(&report)?,
-        )?;
+        Ok(md)
     }
-    Ok(report)
 }
 
 #[cfg(test)]

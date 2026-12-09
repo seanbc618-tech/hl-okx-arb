@@ -84,7 +84,7 @@ impl Default for RebalanceConfig {
 }
 
 impl RebalanceConfig {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         ensure!(
             self.min_trade_usd.is_finite() && self.min_trade_usd >= 0.,
             "invalid min-trade-usd"
@@ -450,6 +450,10 @@ pub fn load_positions(path: &Path) -> Result<Vec<PositionSpec>> {
 }
 
 pub fn load_live_gates(path: &Path) -> Result<BTreeMap<PairKey, LiveGate>> {
+    parse_live_gates(load(path)?).with_context(|| format!("parse {}", path.display()))
+}
+
+pub(super) fn parse_live_gates(doc: serde_json::Value) -> Result<BTreeMap<PairKey, LiveGate>> {
     #[derive(Deserialize)]
     struct Scan {
         #[serde(alias = "verified")]
@@ -470,7 +474,7 @@ pub fn load_live_gates(path: &Path) -> Result<BTreeMap<PairKey, LiveGate>> {
         l2_exec_spread_bps: Option<f64>,
         l2_fee_breakeven_hours: Option<f64>,
     }
-    let scan: Scan = load(path)?;
+    let scan: Scan = serde_json::from_value(doc)?;
     let mut gates: BTreeMap<PairKey, LiveGate> = BTreeMap::new();
     for mut row in scan.l2_verified_opportunities {
         let key = key(&row.canonical_asset, &row.long_venue, &row.short_venue)?;
@@ -532,7 +536,7 @@ pub fn run_rebalance(
     if let Some(destination) = destination {
         let dir = report_directory(&destination)?;
         report.report_dir = Some(dir.clone());
-        let mut md = format!("# Offline rebalance plan\n\nTurnover ${:.2} · Estimated one-way costs ${:.2}\n\n| Asset | Long | Short | Action | Current USD | Target USD | Delta USD | Post USD | Cost USD | Reasons |\n|---|---|---|---|---:|---:|---:|---:|---:|---|\n", report.total_turnover_usd, report.total_estimated_cost_usd);
+        let md = report.markdown()?;
         let headers = [
             "canonical_asset",
             "long_venue",
@@ -550,20 +554,6 @@ pub fn run_rebalance(
         let mut csv = csv_row(headers.map(str::to_owned));
         csv.push_str("\r\n");
         for r in &report.instructions {
-            writeln!(
-                md,
-                "| {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {} |",
-                r.canonical_asset,
-                r.long_venue,
-                r.short_venue,
-                r.action.label(),
-                r.current_usd,
-                r.target_usd,
-                r.planned_delta_usd,
-                r.post_notional_usd,
-                r.estimated_cost_usd,
-                r.reasons.join(", ")
-            )?;
             if cfg.export_csv {
                 csv.push_str(&csv_row([
                     r.canonical_asset.clone(),
@@ -594,6 +584,29 @@ pub fn run_rebalance(
         )?;
     }
     Ok(report)
+}
+
+impl RebalanceReport {
+    pub(super) fn markdown(&self) -> Result<String> {
+        let mut md = format!("# Offline rebalance plan\n\nTurnover ${:.2} · Estimated one-way costs ${:.2}\n\n| Asset | Long | Short | Action | Current USD | Target USD | Delta USD | Post USD | Cost USD | Reasons |\n|---|---|---|---|---:|---:|---:|---:|---:|---|\n", self.total_turnover_usd, self.total_estimated_cost_usd);
+        for r in &self.instructions {
+            writeln!(
+                md,
+                "| {} | {} | {} | {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {} |",
+                r.canonical_asset,
+                r.long_venue,
+                r.short_venue,
+                r.action.label(),
+                r.current_usd,
+                r.target_usd,
+                r.planned_delta_usd,
+                r.post_notional_usd,
+                r.estimated_cost_usd,
+                r.reasons.join(", ")
+            )?;
+        }
+        Ok(md)
+    }
 }
 
 #[cfg(test)]

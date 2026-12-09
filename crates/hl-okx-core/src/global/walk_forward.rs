@@ -50,7 +50,7 @@ impl Default for WalkForwardConfig {
 }
 
 impl WalkForwardConfig {
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         ensure!(
             self.train_days > 0 && self.test_days > 0 && self.step_days > 0,
             "train-days, test-days and step-days must be at least 1"
@@ -644,7 +644,7 @@ impl WalkForwardReport {
         out
     }
 
-    fn markdown(&self) -> Result<String> {
+    pub(super) fn markdown(&self) -> Result<String> {
         let entry_summary = self
             .entry_basis_skipped_pairs
             .map_or_else(String::new, |skipped| {

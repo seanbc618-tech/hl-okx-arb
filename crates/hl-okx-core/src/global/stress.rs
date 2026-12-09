@@ -21,7 +21,7 @@ impl Default for StressConfig {
 }
 
 impl StressConfig {
-    fn validate(self) -> Result<()> {
+    pub(super) fn validate(self) -> Result<()> {
         ensure!(
             (0. ..=20.).contains(&self.assumed_leverage) && self.assumed_leverage > 0.,
             "leverage must be in (0, 20]"
@@ -442,7 +442,10 @@ impl GlobalStressReport {
                 writeln!(
                     out,
                     "| {label} | {} | {} | {:.2} | {:.2} |",
-                    t.start_ms, t.end_ms, -t.pnl_usd, t.pnl_bps_of_capital
+                    t.start_ms,
+                    t.end_ms,
+                    if t.pnl_usd == 0. { 0. } else { -t.pnl_usd },
+                    t.pnl_bps_of_capital
                 )?;
             } else {
                 writeln!(out, "| {label} | — | — | — | — |")?;
@@ -483,6 +486,20 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn zero_tail_loss_formats_without_negative_zero() -> Result<()> {
+        let mut p = portfolio();
+        for (i, mark) in p.hourly_curve.iter_mut().rev().enumerate() {
+            mark.cumulative_net_usd = i as f64;
+        }
+        let md = evaluate_stress(&p, StressConfig::default())?.markdown()?;
+        assert!(md
+            .lines()
+            .any(|l| l.starts_with("| 168h |") && l.ends_with("| 0.00 | 0.00 |")));
+        assert!(!md.contains("-0.00"));
+        Ok(())
     }
 
     #[test]
