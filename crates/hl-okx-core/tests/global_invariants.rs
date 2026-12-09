@@ -1308,6 +1308,7 @@ fn rebalance_conservation_turnover_and_risk_reduction_invariants() -> Result<()>
                     round_trip_fee_bps: None,
                     indicative_funding_apr_pct: None,
                     l2_fee_breakeven_hours: None,
+                    l2_exec_spread_bps: Some(rng.range(-50., 50.)),
                 },
             );
         }
@@ -1316,6 +1317,35 @@ fn rebalance_conservation_turnover_and_risk_reduction_invariants() -> Result<()>
             min_trade_usd: rng.range(0., 1000.),
             ..Default::default()
         };
+        let mut clean = gates.clone();
+        for gate in clean.values_mut() {
+            gate.l2_verified = true;
+            gate.min_depth_usd = Some(25_000.);
+            gate.has_hard_hazard = false;
+            gate.market_hours_warning = false;
+        }
+        let gated = |minimum| {
+            plan_rebalance(
+                &current,
+                &target,
+                Some(&clean),
+                &RebalanceConfig {
+                    min_live_exec_spread_bps: Some(minimum),
+                    ..cfg.clone()
+                },
+            )
+        };
+        let low = gated(-10.)?;
+        let high = gated(10.)?;
+        for (a, b) in low.instructions.iter().zip(&high.instructions) {
+            if a.raw_delta_usd < 0. {
+                assert_eq!(a.planned_delta_usd, b.planned_delta_usd);
+                assert_ne!(b.action, RebalanceAction::Blocked);
+            }
+            if a.reasons.contains(&"live_exec_spread_below_min") {
+                assert!(b.reasons.contains(&"live_exec_spread_below_min"));
+            }
+        }
         let live = (scenario % 3 != 0).then_some(&gates);
         let report = plan_rebalance(&current, &target, live, &cfg)?;
         let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6);

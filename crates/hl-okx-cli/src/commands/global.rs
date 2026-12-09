@@ -686,6 +686,8 @@ pub(crate) struct GlobalRebalanceArgs {
     min_live_apr_pct: Option<f64>,
     #[arg(long)]
     max_live_breakeven_hours: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    min_live_exec_spread_bps: Option<f64>,
     #[arg(long)]
     reports_dir: Option<PathBuf>,
     #[arg(long)]
@@ -702,6 +704,7 @@ pub(crate) fn global_rebalance(args: GlobalRebalanceArgs) -> Result<i32> {
         require_live_l2: !args.no_require_live_l2,
         min_live_apr_pct: args.min_live_apr_pct,
         max_live_breakeven_hours: args.max_live_breakeven_hours,
+        min_live_exec_spread_bps: args.min_live_exec_spread_bps,
         export_csv: args.export_csv,
     };
     let report = run_rebalance(
@@ -770,4 +773,43 @@ pub(crate) fn global_doctor(args: GlobalDoctorArgs) -> Result<i32> {
         }
     );
     Ok(i32::from(!report.ok))
+}
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalDeskBriefArgs {
+    #[arg(long)]
+    scorecard: Option<PathBuf>,
+    #[arg(long)]
+    walk_forward: Option<PathBuf>,
+    #[arg(long)]
+    preflight: Option<PathBuf>,
+    #[arg(long)]
+    rebalance: Option<PathBuf>,
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_desk_brief(args: GlobalDeskBriefArgs) -> Result<i32> {
+    use hl_okx_core::global::desk_brief::{run_desk_brief, DeskBriefInputs};
+    let report = run_desk_brief(
+        &DeskBriefInputs {
+            scorecard: args.scorecard,
+            walk_forward: args.walk_forward,
+            preflight: args.preflight,
+            rebalance: args.rebalance,
+        },
+        &load_config(None)?.repo_root,
+        args.reports_dir.as_deref(),
+    )?;
+    println!(
+        "{}",
+        if args.json {
+            report.json()?
+        } else {
+            report.markdown()?
+        }
+    );
+    Ok(0)
 }

@@ -338,6 +338,12 @@ Cost estimates use both venue taker fees and half the round-trip
 `--extra-slip-bps` (default 4). Use `--reports-dir` for JSON and Markdown and
 `--export-csv` for CSV. The command plans offline and submits zero orders.
 
+Optional gates `--min-live-apr-pct`, `--max-live-breakeven-hours`, and
+`--min-live-exec-spread-bps <BPS>` apply to opens and increases. Missing
+or below-threshold L2 execution spread blocks the action with
+`live_exec_spread_below_min`. Closes and reductions can still proceed.
+All three gates default to off.
+
 ### `global-preflight`
 
 Use `--target-file` with a portfolio report or position array. Preflight
@@ -348,10 +354,6 @@ uses the first builder (default `xyz`), and explicitly named builders use their
 own public markets. Set the reference divergence limit with
 `--max-index-diverge-bps`. With `--reports-dir`, pass the resulting
 `global_preflight.json` to `global-rebalance --scan-file`.
-
-Optional `global-rebalance` gates `--min-live-apr-pct` and
-`--max-live-breakeven-hours` block opens and increases when the saved scan
-or preflight metric is missing or fails its threshold. Both gates default to off.
 
 `global-preflight` also attempts public, instrument-specific live funding
 enrichment for matched perpetual legs with missing rates. Unavailable funding
@@ -365,3 +367,14 @@ the JSON and Markdown reports. A failed check returns a nonzero exit code.
 
 Binance, OKX, Bybit, and Gate USDT spot support live books and historical hourly closes.
 Spot positions are long-only with zero funding across carry and basis tools.
+
+### `global-desk-brief`
+
+Combine exported reports offline. Supply at least one of `--scorecard`,
+`--walk-forward`, `--preflight`, or `--rebalance`, each with a JSON path.
+The brief includes the offline doctor results and renders Markdown to stdout
+by default. Use `--json` for JSON stdout or `--reports-dir` to save both formats.
+
+```sh
+./paper/run.sh global-desk-brief --scorecard /tmp/study/global_scorecard.json --rebalance /tmp/drill/global_rebalance_plan.json --reports-dir /tmp/desk
+```

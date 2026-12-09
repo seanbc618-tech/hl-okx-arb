@@ -2477,3 +2477,99 @@ fn global_doctor_reports_offline_and_guards_output_path() {
     let out = run(cli().args(["global-doctor", "--reports-dir", "paper/reports"]));
     assert!(!out.status.success());
 }
+
+#[test]
+fn global_desk_brief_combines_reports_and_refuses_invalid_inputs() {
+    let tmp = Temp::new();
+    let score = tmp.write("score.json", r#"{"total_pairs":1,"tier_a_count":1,"tier_b_count":0,"tier_c_count":0,
+        "rows":[{"canonical_asset":"BTC","long_venue":"okx_spot","short_venue":"lighter","total_score":80,
+        "combined_net_apr_pct":8,"combined_max_dd_bps":20,"funding_persistence_pct":100}]}"#);
+    let wf = tmp.write("wf.json", r#"{"config":{"min_entry_basis_bps":-2},"folds_evaluated":3,
+        "positive_oos_folds":2,"fold_hit_rate_pct":66,"total_oos_combined_net_usd":140,
+        "oos_annualized_apr_pct":1.22,"worst_fold_oos_dd_bps":28,"total_turnover_notional_usd":300000,
+        "entry_basis_skipped_pairs":3}"#);
+    let pre = tmp.write("pre.json", r#"{"targets_requested":1,"targets_ready":1,"targets_blocked":0,
+        "venue_health":[{"ok":true}],"target_checks":[{"canonical_asset":"BTC","long_venue":"okx_spot",
+        "short_venue":"lighter","requested_notional_usd":1000,"ready":true,"l2_exec_spread_bps":-12,"issues":[]}]}"#);
+    let reb = tmp.write("reb.json", r#"{"config":{"min_live_exec_spread_bps":-2},
+        "total_turnover_usd":0,"total_estimated_cost_usd":0,"instructions":[{"canonical_asset":"BTC",
+        "long_venue":"okx_spot","short_venue":"lighter","action":"blocked","planned_delta_usd":0,
+        "estimated_cost_usd":0,"reasons":["live_exec_spread_below_min"]}]}"#);
+    let args = || {
+        let mut cmd = cli();
+        cmd.arg("global-desk-brief")
+            .arg("--scorecard")
+            .arg(&score)
+            .arg("--walk-forward")
+            .arg(&wf)
+            .arg("--preflight")
+            .arg(&pre)
+            .arg("--rebalance")
+            .arg(&reb);
+        cmd
+    };
+    let out = run(args().arg("--json"));
+    success(&out);
+    assert_eq!(out.stdout, run(args().arg("--json")).stdout);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["action_counts"]["blocked"], 1);
+    assert_eq!(
+        doc["blocked_reason_counts"]["live_exec_spread_below_min"],
+        1
+    );
+    assert_eq!(doc["healthy_preflight_venues"], 1);
+    assert_eq!(doc["scorecard"]["rows"][0]["canonical_asset"], "BTC");
+    assert_eq!(doc["walk_forward"]["entry_basis_skipped_pairs"], 3);
+    let md = run(&mut args());
+    success(&md);
+    assert_eq!(md.stdout, run(&mut args()).stdout);
+    let dest = tmp.0.join("briefs");
+    success(&run(args().arg("--reports-dir").arg(&dest)));
+    let dir = fs::read_dir(&dest).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(
+        fs::read_to_string(dir.join("global_desk_brief.md"))
+            .unwrap()
+            .trim(),
+        String::from_utf8(md.stdout).unwrap().trim()
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(dir.join("global_desk_brief.json")).unwrap())
+            .unwrap(),
+        doc
+    );
+
+    let partial = run(cli().args(["global-desk-brief", "--scorecard"]).arg(&score));
+    success(&partial);
+    assert!(!String::from_utf8(partial.stdout)
+        .unwrap()
+        .contains("## Rebalance plan"));
+    let denied = tmp.0.join("denied");
+    refusal(
+        &run(cli()
+            .args(["global-desk-brief", "--reports-dir"])
+            .arg(&denied)),
+        "at least one",
+    );
+    let bad = tmp.write("bad.json", "{}");
+    refusal(
+        &run(cli()
+            .args(["global-desk-brief", "--scorecard"])
+            .arg(&bad)
+            .arg("--reports-dir")
+            .arg(&denied)),
+        "parse",
+    );
+    refusal(
+        &run(cli()
+            .args(["global-desk-brief", "--scorecard"])
+            .arg(tmp.0.join("missing.json"))
+            .arg("--reports-dir")
+            .arg(&denied)),
+        "read",
+    );
+    refusal(
+        &run(args().args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+    assert!(!denied.exists());
+}

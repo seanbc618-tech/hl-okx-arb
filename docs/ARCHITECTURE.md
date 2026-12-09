@@ -223,3 +223,7 @@ Gate Spot extracts the close from index 2 and requires the closed flag.
 Bitget Spot returns trailing hourly bars with millisecond opens, trimmed to
 each requested page. KuCoin Spot uses second timestamps and close column 2.
 The registry has seven spot venues, including six crypto spot venues.
+
+`global/desk_brief.rs` projects exported JSON reports into a deterministic
+offline executive brief. It calls the in-process global doctor and has no
+dependency on upstream report-generation engines.
