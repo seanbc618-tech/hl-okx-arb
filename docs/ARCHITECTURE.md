@@ -174,7 +174,10 @@ only the frozen selections and their unseen slices to the same portfolio
 MTM accumulator. Fold totals are additive on fixed capital.
 
 KuCoin historical funding uses bounded millisecond windows. MEXC funding
-uses backward page traversal and its candle timestamps are in seconds.
+uses backward page traversal and its candle timestamps are in seconds. BingX
+uses bounded funding windows with signed decimal rates and converts hourly
+candle open timestamps to close timestamps. The historical registries cover
+15 carry venues and 13 basis venues.
 The walk-forward fee scheduler passes selected pair turnover costs to the
 shared portfolio accumulator, which books final liquidation on the last
 mark. Training may rank by funding APR while retaining combined risk gates.

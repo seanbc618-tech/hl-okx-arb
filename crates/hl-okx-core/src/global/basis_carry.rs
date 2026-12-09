@@ -31,6 +31,7 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "binance_perp",
     "kucoin_perp",
     "mexc_perp",
+    "bingx_perp",
     "bitget_perp",
     "bybit_perp",
     "okx_perp",
@@ -286,6 +287,14 @@ fn close_point(time: &Value, price: &Value, seconds: bool) -> Result<CandlePoint
 
 fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
     let rows = match venue {
+        "bingx_perp" => {
+            ensure!(
+                doc["code"] == 0,
+                "BingX candle request failed: {}",
+                doc["msg"]
+            );
+            &doc["data"]
+        }
         "bitget_perp" => {
             ensure!(
                 doc["code"] == "00000",
@@ -362,6 +371,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             "hl_hip3" | "hl_perp" | "lighter" | "gate_perp" => {
                 close_point(&r["t"], &r["c"], venue == "gate_perp")
             }
+            "bingx_perp" => close_point(&r["time"], &r["close"], false),
             _ => close_point(&r[0], &r[4], false),
         })
         .collect()
@@ -421,6 +431,7 @@ fn fetch_candles(
                 "type":"candleSnapshot","req":{"coin":symbol,"interval":"1h","startTime":from,"endTime":last}
             }),TIMEOUT),
             "kucoin_perp"=>format!("https://api-futures.kucoin.com/api/v1/kline/query?symbol={symbol}&granularity=60&from={from}&to={last}"),
+            "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
             "mexc_perp"=>format!("https://contract.mexc.com/api/v1/contract/kline/{symbol}?interval=Min60&start={}&end={}",from/1000,last/1000),
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
@@ -432,8 +443,30 @@ fn fetch_candles(
             "deribit_perp"=>format!("https://www.deribit.com/api/v2/public/get_tradingview_chart_data?instrument_name={symbol}&start_timestamp={from}&end_timestamp={last}&resolution=60"),
             _=>anyhow::bail!("unsupported public hourly candle venue {venue}"),
         };
+        if venue == "bingx_perp" {
+            return retry_bingx_candles(
+                || client.get_json(&url, TIMEOUT),
+                || {
+                    std::thread::sleep(Duration::from_millis(500));
+                },
+            );
+        }
         client.get_json(&url, TIMEOUT)
     })
+}
+
+fn retry_bingx_candles(
+    mut request: impl FnMut() -> Result<Value>,
+    mut pause: impl FnMut(),
+) -> Result<Value> {
+    for _ in 0..2 {
+        let response = request()?;
+        if response["code"] == 0 || response["msg"] != "请稍后重试" {
+            return Ok(response);
+        }
+        pause();
+    }
+    request()
 }
 
 pub(crate) fn fetch_leg_history(
@@ -668,20 +701,49 @@ mod tests {
         Ok(())
     }
 
-    fn page(venue: &str, t: i64) -> Value {
-        let positional = json!([t, "99", "102", "98", "101", 0, 0, 0, "1"]);
+    fn page(venue: &str, times: Vec<i64>) -> Value {
+        let positional: Vec<_> = times
+            .iter()
+            .map(|t| json!([t, "99", "102", "98", "101", 0, 0, 0, "1"]))
+            .collect();
+        let closes = vec![101; times.len()];
         match venue {
-            "kucoin_perp" => json!({"code":"200000","data":[positional]}),
-            "mexc_perp" => json!({"success":true,"code":0,"data":{"time":[t/1000],"close":[101]}}),
-            "aster" | "binance_perp" => json!([positional]),
-            "okx_perp" => json!({"code":"0","data":[positional]}),
-            "bitget_perp" => json!({"code":"00000","data":[positional]}),
-            "bybit_perp" => json!({"retCode":0,"result":{"list":[positional]}}),
-            "lighter" => json!({"code":200,"c":[{"t":t,"c":101}]}),
-            "gate_perp" => json!([{"t":t/1000,"c":"101"}]),
-            "deribit_perp" => json!({"result":{"status":"ok","ticks":[t],"close":[101]}}),
-            _ => json!([{"t":t,"c":"101"}]),
+            "bingx_perp" => {
+                json!({"code":0,"data":times.iter().map(|t| json!({"time":t,"close":"101"})).collect::<Vec<_>>()})
+            }
+            "kucoin_perp" => json!({"code":"200000","data":positional}),
+            "mexc_perp" => {
+                json!({"success":true,"code":0,"data":{"time":times.iter().map(|t| t/1000).collect::<Vec<_>>(),"close":closes}})
+            }
+            "aster" | "binance_perp" => json!(positional),
+            "okx_perp" => json!({"code":"0","data":positional}),
+            "bitget_perp" => json!({"code":"00000","data":positional}),
+            "bybit_perp" => json!({"retCode":0,"result":{"list":positional}}),
+            "lighter" => {
+                json!({"code":200,"c":times.iter().map(|t| json!({"t":t,"c":101})).collect::<Vec<_>>()})
+            }
+            "gate_perp" => json!(times
+                .iter()
+                .map(|t| json!({"t":t/1000,"c":"101"}))
+                .collect::<Vec<_>>()),
+            "deribit_perp" => json!({"result":{"status":"ok","ticks":times,"close":closes}}),
+            _ => json!(times
+                .iter()
+                .map(|t| json!({"t":t,"c":"101"}))
+                .collect::<Vec<_>>()),
         }
+    }
+
+    #[test]
+    fn bingx_retries_explicit_transient_response() -> Result<()> {
+        let mut responses = [
+            json!({"code":100001,"msg":"请稍后重试"}),
+            page("bingx_perp", vec![0]),
+        ]
+        .into_iter();
+        let doc = retry_bingx_candles(|| responses.next().context("unexpected retry"), || {})?;
+        assert_eq!(parse_candles("bingx_perp", &doc)?[0].ts_ms, HOUR_MS);
+        Ok(())
     }
 
     #[test]
@@ -705,27 +767,23 @@ mod tests {
     #[test]
     fn each_verified_payload_supports_bounded_close_time_pagination() -> Result<()> {
         for &venue in SUPPORTED_BASIS_CARRY_VENUES {
-            let mut requests = Vec::new();
-            let points = fetch_candle_pages(venue, HOUR_MS, 200 * HOUR_MS, |from, to| {
-                let open = if venue == "bitget_perp" {
-                    from + HOUR_MS
+            let mut calls = 0;
+            let mut points = fetch_candle_pages(venue, 1, 2160 * HOUR_MS + 1, |from, to| {
+                calls += 1;
+                let times: Vec<_> = if venue == "bitget_perp" {
+                    (from + HOUR_MS..=to).step_by(HOUR_MS as usize).collect()
                 } else {
-                    from
+                    (from..to).step_by(HOUR_MS as usize).collect()
                 };
-                requests.push((open, to));
-                Ok(page(venue, open))
+                assert!(times.len() <= 100);
+                Ok(page(venue, times))
             })?;
-            assert_eq!(
-                requests,
-                [
-                    (0, 96 * HOUR_MS),
-                    (96 * HOUR_MS, 192 * HOUR_MS),
-                    (192 * HOUR_MS, 199 * HOUR_MS)
-                ]
-            );
+            assert_eq!(calls, 23, "{venue}");
+            points.sort_by_key(|point| point.ts_ms);
             assert_eq!(
                 points.iter().map(|p| p.ts_ms).collect::<Vec<_>>(),
-                [HOUR_MS, 97 * HOUR_MS, 193 * HOUR_MS]
+                (1..=2160).map(|i| i * HOUR_MS).collect::<Vec<_>>(),
+                "{venue}"
             );
             assert!(points.iter().all(|p| p.close == 101.));
         }

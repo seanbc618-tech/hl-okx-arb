@@ -121,6 +121,7 @@ pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "binance_perp",
     "kucoin_perp",
     "mexc_perp",
+    "bingx_perp",
     "bitget_perp",
     "gate_perp",
     "lighter",
@@ -346,6 +347,7 @@ impl CarryRequest {
                 "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),
                 "kucoin_perp" => format!("{}USDTM", if asset == "BTC" { "XBT" } else { &asset }),
                 "mexc_perp" => format!("{asset}_USDT"),
+                "bingx_perp" => format!("{asset}-USDT"),
                 "okx_perp" => format!("{asset}-USDT-SWAP"),
                 "deribit_perp" => format!("{asset}_USDC-PERPETUAL"),
                 "gate_perp" => format!("{asset}_USDT"),
@@ -413,6 +415,14 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
             );
             &doc["data"]["resultList"]
         }
+        "bingx_perp" => {
+            ensure!(
+                doc["code"] == 0,
+                "BingX funding request failed: {}",
+                doc["msg"]
+            );
+            &doc["data"]
+        }
         "deribit_perp" => &doc["result"],
         _ => doc,
     };
@@ -428,7 +438,7 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
                 "gate_perp" => integer(&row["t"])?
                     .checked_mul(1000)
                     .context("Gate timestamp overflow")?,
-                "aster" | "bitget_perp" | "okx_perp" | "binance_perp" => {
+                "aster" | "bitget_perp" | "okx_perp" | "binance_perp" | "bingx_perp" => {
                     integer(&row["fundingTime"])?
                 }
                 "kucoin_perp" => integer(&row["timepoint"])?,
@@ -486,7 +496,22 @@ fn fetch_legacy_leg(
     start: i64,
     end: i64,
 ) -> Result<Vec<FundingPoint>> {
-    const TIMEOUT: Duration = Duration::from_secs(15);
+    fetch_legacy_pages(venue, symbol, start, end, |url, body| {
+        let timeout = Duration::from_secs(15);
+        match body {
+            Some(body) => client.post_json(url, &body, timeout),
+            None => client.get_json(url, timeout),
+        }
+    })
+}
+
+fn fetch_legacy_pages(
+    venue: &str,
+    symbol: &str,
+    start: i64,
+    end: i64,
+    mut request: impl FnMut(&str, Option<Value>) -> Result<Value>,
+) -> Result<Vec<FundingPoint>> {
     if venue == "ondo_spot" {
         return Ok(Vec::new());
     }
@@ -498,13 +523,13 @@ fn fetch_legacy_leg(
     for page in 1..=500 {
         let gate_end = (cursor + 7 * DAY_MS).min(end);
         let doc = match venue {
-            "hl_perp" | "hl_hip3" => client.post_json("https://api.hyperliquid.xyz/info", &json!({
+            "hl_perp" | "hl_hip3" => request("https://api.hyperliquid.xyz/info", Some(json!({
                 "type": "fundingHistory", "coin": symbol, "startTime": cursor, "endTime": end - 1,
-            }), TIMEOUT)?,
-            "binance_perp" => client.get_json(&format!("https://fapi.binance.com/fapi/v1/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", end - 1), TIMEOUT)?,
-            "aster" => client.get_json(&format!("https://fapi.asterdex.com/fapi/v1/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", end - 1), TIMEOUT)?,
-            "bitget_perp" => client.get_json(&format!("https://api.bitget.com/api/v2/mix/market/history-fund-rate?symbol={symbol}&productType=USDT-FUTURES&pageSize=100&pageNo={page}"), TIMEOUT)?,
-            "gate_perp" => client.get_json(&format!("https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract={symbol}&from={}&to={}&limit=1000", cursor.div_euclid(1000), (gate_end - 1).div_euclid(1000)), TIMEOUT)?,
+            })))?,
+            "binance_perp" => request(&format!("https://fapi.binance.com/fapi/v1/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", end - 1), None)?,
+            "aster" => request(&format!("https://fapi.asterdex.com/fapi/v1/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", end - 1), None)?,
+            "bitget_perp" => request(&format!("https://api.bitget.com/api/v2/mix/market/history-fund-rate?symbol={symbol}&productType=USDT-FUTURES&pageSize=100&pageNo={page}"), None)?,
+            "gate_perp" => request(&format!("https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract={symbol}&from={}&to={}&limit=1000", cursor.div_euclid(1000), (gate_end - 1).div_euclid(1000)), None)?,
             "ondo_perp" => {
                 let mut url = reqwest::Url::parse("https://api.ondoperps.xyz/v1/perps/funding_rate_history")?;
                 let mut query = url.query_pairs_mut();
@@ -513,7 +538,7 @@ fn fetch_legacy_leg(
                     query.append_pair("cursor", &next_cursor);
                 }
                 drop(query);
-                client.get_json(url.as_str(), TIMEOUT)?
+                request(url.as_str(), None)?
             }
             _ => anyhow::bail!("unsupported funding venue {venue}"),
         };
@@ -640,7 +665,8 @@ impl<'a> FundingClient<'a> {
         let get = |url: &str| self.client.get_json(url, Duration::from_secs(15));
         let market_id = match venue {
             "lighter" => Some(self.lighter_market_id(symbol)?),
-            "bybit_perp" | "okx_perp" | "deribit_perp" | "kucoin_perp" | "mexc_perp" => None,
+            "bybit_perp" | "okx_perp" | "deribit_perp" | "kucoin_perp" | "mexc_perp"
+            | "bingx_perp" => None,
             _ => return fetch_legacy_leg(self.client, venue, symbol, start, end),
         };
         fetch_additional(venue, symbol, market_id, start..end, get)
@@ -680,6 +706,7 @@ fn fetch_additional(
             }
                 "kucoin_perp" => format!("https://api-futures.kucoin.com/api/v1/contract/funding-rates?symbol={symbol}&from={cursor}&to={}", chunk_end - 1),
             "mexc_perp" => format!("https://contract.mexc.com/api/v1/contract/funding_rate/history?symbol={symbol}&page_num={page}&page_size=100"),
+            "bingx_perp" => format!("https://open-api.bingx.com/openApi/swap/v2/quote/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", chunk_end - 1),
             "deribit_perp" => format!("https://www.deribit.com/api/v2/public/get_funding_rate_history?instrument_name={symbol}&start_timestamp={cursor}&end_timestamp={}", chunk_end - 1),
             "bybit_perp" => format!("https://api.bybit.com/v5/market/funding/history?category=linear&symbol={symbol}&startTime={}&endTime={}&limit=200",window.start,before - 1),
             "okx_perp" => {
@@ -691,7 +718,10 @@ fn fetch_additional(
         let events = parse_page(venue, &get(&url)?)
             .with_context(|| format!("{venue} funding page {page}"))?;
         let oldest = events.iter().map(|point| point.ts_ms).min();
-        let chunked = matches!(venue, "lighter" | "deribit_perp" | "kucoin_perp");
+        let chunked = matches!(
+            venue,
+            "lighter" | "deribit_perp" | "kucoin_perp" | "bingx_perp"
+        );
         result.extend(events.into_iter().filter(|point| {
             if chunked {
                 (cursor..chunk_end).contains(&point.ts_ms)
@@ -1068,6 +1098,118 @@ mod tests {
             })?;
             assert_eq!(points.iter().map(|p| p.ts_ms).collect::<Vec<_>>(), [50, 0]);
             assert!(fetch_additional(venue, "BTC", None, 0..100, |_| Ok(response(50))).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn all_funding_paginators_cover_ninety_days() -> Result<()> {
+        let hour = crate::timeutil::HOUR_MS;
+        let end = 2160 * hour;
+        let rate = "-0.000051";
+        for &venue in SUPPORTED_CARRY_VENUES {
+            let mut next = 0;
+            let mut request = |url: &str, body: Option<Value>| -> Result<Value> {
+                let url = reqwest::Url::parse(url)?;
+                let query: BTreeMap<_, _> = url.query_pairs().collect();
+                let param = |key: &str| -> Result<i64> {
+                    Ok(query
+                        .get(key)
+                        .with_context(|| format!("missing {key}"))?
+                        .parse()?)
+                };
+                let times: Vec<i64> = match venue {
+                    "gate_perp" | "lighter" | "deribit_perp" | "kucoin_perp" | "bingx_perp" => {
+                        let (start, last) = match venue {
+                            "gate_perp" => (1000 * param("from")?, 1000 * param("to")?),
+                            "lighter" => (
+                                1000 * param("start_timestamp")?,
+                                1000 * param("end_timestamp")?,
+                            ),
+                            "kucoin_perp" => (param("from")?, param("to")?),
+                            "bingx_perp" => (param("startTime")?, param("endTime")?),
+                            _ => (param("start_timestamp")?, param("end_timestamp")?),
+                        };
+                        (start / hour..=last / hour)
+                            .rev()
+                            .map(|i| i * hour)
+                            .collect()
+                    }
+                    "hl_perp" | "hl_hip3" | "aster" | "binance_perp" => {
+                        let start = if let Some(body) = body {
+                            integer(&body["startTime"])?
+                        } else {
+                            param("startTime")?
+                        };
+                        let first = ((start + hour - 1) / hour) * hour;
+                        let limit = if venue.starts_with("hl_") { 500 } else { 1000 };
+                        (first..end).step_by(hour as usize).take(limit).collect()
+                    }
+                    _ => {
+                        let limit = if venue == "bybit_perp" { 200 } else { 100 };
+                        let upper = end - next * hour;
+                        match venue {
+                            "bybit_perp" => assert_eq!(param("endTime")?, upper - 1),
+                            "okx_perp" if next > 0 => assert_eq!(param("after")?, upper),
+                            "bitget_perp" => assert_eq!(param("pageNo")?, next / limit + 1),
+                            "mexc_perp" => assert_eq!(param("page_num")?, next / limit + 1),
+                            "ondo_perp" if next > 0 => assert_eq!(param("cursor")?, next),
+                            _ => {}
+                        }
+                        next += limit;
+                        (0..upper / hour)
+                            .rev()
+                            .map(|i| i * hour)
+                            .take(limit as usize)
+                            .collect()
+                    }
+                };
+                let rows: Vec<_> = times.into_iter().map(|t| match venue {
+                    "ondo_perp" => json!({"time":date(t).expect("fixture time").to_rfc3339(),"fundingRate":rate}),
+                    "gate_perp" => json!({"t":t/1000,"r":rate}),
+                    "lighter" => json!({"timestamp":t/1000,"rate":"0.0051","direction":"short"}),
+                    "deribit_perp" => json!({"timestamp":t,"interest_1h":rate,"interest_8h":0.5}),
+                    "kucoin_perp" => json!({"timepoint":t,"fundingRate":rate}),
+                    "mexc_perp" => json!({"settleTime":t,"fundingRate":rate}),
+                    "bybit_perp" => json!({"fundingRateTimestamp":t,"fundingRate":rate}),
+                    "hl_perp" | "hl_hip3" => json!({"time":t,"fundingRate":rate}),
+                    _ => json!({"fundingTime":t,"fundingRate":rate}),
+                }).collect();
+                Ok(match venue {
+                    "ondo_perp" => {
+                        json!({"success":true,"result":rows,"pageInfo":{"nextCursor":(next < 2160).then(|| next.to_string())}})
+                    }
+                    "bitget_perp" => json!({"code":"00000","data":rows}),
+                    "okx_perp" => json!({"code":"0","data":rows}),
+                    "bingx_perp" => json!({"code":0,"data":rows}),
+                    "lighter" => json!({"code":200,"fundings":rows}),
+                    "deribit_perp" => json!({"result":rows}),
+                    "kucoin_perp" => json!({"code":"200000","data":rows}),
+                    "mexc_perp" => json!({"success":true,"code":0,"data":{"resultList":rows}}),
+                    "bybit_perp" => json!({"retCode":0,"result":{"list":rows}}),
+                    _ => json!(rows),
+                })
+            };
+            let mut events = match venue {
+                "lighter" | "deribit_perp" | "kucoin_perp" | "mexc_perp" | "bybit_perp"
+                | "okx_perp" | "bingx_perp" => {
+                    fetch_additional(venue, "BTC", Some(1), 0..end, |url| request(url, None))?
+                }
+                _ => fetch_legacy_pages(venue, "BTC", 0, end, |url, body| {
+                    assert_ne!(venue, "ondo_spot", "spot must never request funding");
+                    request(url, body)
+                })?,
+            };
+            if venue == "ondo_spot" {
+                assert!(events.is_empty());
+                continue;
+            }
+            events.sort_by_key(|point| point.ts_ms);
+            assert_eq!(events.len(), 2160, "{venue}");
+            for (i, point) in events.iter().enumerate() {
+                assert_eq!(point.ts_ms, i as i64 * hour, "{venue}");
+                assert!((point.rate - (-0.000051)).abs() < 1e-15, "{venue}");
+            }
         }
         Ok(())
     }
