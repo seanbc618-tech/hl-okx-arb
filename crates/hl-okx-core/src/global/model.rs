@@ -250,6 +250,12 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("gate_spot", "AI") => "GATE.AI.SPOT",
         ("bybit_spot", "ON") => "BYBIT.ON.SPOT",
         ("gate_spot", "ON") => "GATE.ON.SPOT",
+        // The same tickers also identify unrelated equity or crypto perpetuals.
+        ("gate_spot", "BNC") => "BNC.BIFROST",
+        ("gate_spot", "EDGE") => "EDGE.DEFINITIVE",
+        ("gate_spot", "FLY") => "FLY.FLYTRADE",
+        ("gate_spot", "MA") => "MA.MINDAI",
+        ("gate_spot", "VT") => "VT.VTRADING",
         ("binance_spot", "AI") => "BINANCE.AI",
         ("okx_spot", "AI") => "OKX.AI.SPOT",
         ("gate_perp", "HK50") => "GATE.HK50",
@@ -330,6 +336,7 @@ pub fn classify_asset(asset: &str) -> AssetClass {
         "XAU" | "XAG" | "GOLD" | "SILVER" | "WTI" | "BRENT" | "BRENTOIL" | "OIL" | "NATGAS"
         | "COPPER" => AssetClass::Commodity,
         "CAT.CRYPTO" | "BB.CRYPTO" | "SPX.CRYPTO" | "CVX.CRYPTO" | "PURR.CRYPTO" | "ON.CRYPTO"
+        | "BNC.BIFROST" | "EDGE.DEFINITIVE" | "FLY.FLYTRADE" | "MA.MINDAI" | "VT.VTRADING"
         | "QNT" | "BTC" | "ETH" | "SOL" | "HYPE" | "AAVE" | "XRP" | "BNB" | "DOGE" | "SUI"
         | "ADA" | "AVAX" | "LINK" | "LTC" | "ARB" | "OP" | "ONDO" | "USDC" | "USDT" => {
             AssetClass::Crypto
@@ -474,6 +481,16 @@ mod live_identity_tests {
             ("HK50_USDT", "gate_perp", "GATE.HK50"),
             ("CATUSDT", "bybit_spot", "CAT.CRYPTO"),
             ("CAT_USDT", "gate_spot", "CAT.CRYPTO"),
+            ("BNC_USDT", "gate_spot", "BNC.BIFROST"),
+            ("BNCUSDT", "bybit_perp", "BNC"),
+            ("EDGE_USDT", "gate_spot", "EDGE.DEFINITIVE"),
+            ("EDGEUSDT", "binance_perp", "EDGE"),
+            ("FLY_USDT", "gate_spot", "FLY.FLYTRADE"),
+            ("FLY-USDT-SWAP", "okx_perp", "FLY"),
+            ("MA_USDT", "gate_spot", "MA.MINDAI"),
+            ("MAUSDT", "bybit_perp", "MA"),
+            ("VT_USDT", "gate_spot", "VT.VTRADING"),
+            ("VT_USDT", "mexc_perp", "VT"),
             ("SPX_USDT", "gate_spot", "SPX.CRYPTO"),
             ("BBUSDT", "bybit_spot", "BB.CRYPTO"),
             ("CVX_USDT", "gate_spot", "CVX.CRYPTO"),
