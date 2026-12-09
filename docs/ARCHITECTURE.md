@@ -294,6 +294,16 @@ limits freeze the affected positions and redistribute remaining headroom.
 Walk-forward measures volatility on the training slice. Missing hours are
 excluded from the return series.
 
+The optional treasury limit budgets cross-quote routes against total capital
+using instrument-level settlement currencies. Greedy sizing deducts consumed
+headroom. Inverse-volatility sizing freezes cross-quote positions when their
+shared constraint binds and continues funding same-quote positions under
+their remaining caps.
+
+The optional minimum funding regime uses the same classifier as the regime
+report. Walk-forward applies it to the training archive slice before sizing
+and carries the resulting target notionals into OOS.
+
 Funding regime diagnostics share the portfolio persistence bucket convention.
 They use only archived settled funding, report sample volatility and OLS
 lag-one persistence, and compare stationary half-life with modeled

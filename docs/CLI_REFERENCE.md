@@ -485,6 +485,14 @@ than two hourly increments uses the same sizing floor. Its raw volatility is
 reported as zero. Walk-forward reports each selected route's training
 volatility and uses the training notional for its subsequent OOS fold.
 
+The same three commands accept `--max-quote-mismatch-pct` (0 through 100)
+and `--min-regime structural|persistent|mean-reverting|spiky`. Both filters
+are opt-in. The treasury cap applies to total configured capital. Zero allows
+only same-quote routes. The stress/alert share uses allocated capital, so it
+can exceed the cap percentage when utilization is below 100%. The regime
+gate admits the selected class and stronger classes. Walk-forward evaluates
+the gate and sizes the treasury budget using training data only.
+
 `global-regime` diagnoses cached pair and basis-matrix archives. Repeat
 `--archive-file` to combine archives. `--extra-slip-bps` defaults to 4,
 `--min-days` defaults to 7 for AR(1), and `--top` caps the Markdown table

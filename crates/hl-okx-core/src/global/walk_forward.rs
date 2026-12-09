@@ -837,8 +837,17 @@ mod tests {
             archive("BTC", 99., 99., 101.),
             archive("ETH", 98., 98., 102.),
         ];
+        archives[1].carry.short_venue = "lighter".into();
+        for archive in &mut archives {
+            archive.carry.short_funding.push(FundingPoint {
+                ts_ms: HOUR_MS,
+                rate: 0.001,
+            });
+        }
         let mut cfg = options();
         cfg.portfolio.weight_mode = super::super::basis_portfolio::WeightMode::InvVol;
+        cfg.portfolio.min_regime = Some(super::super::regime::RegimeClass::Spiky);
+        cfg.portfolio.max_quote_mismatch_pct = Some(25.);
         cfg.portfolio.max_pairs = 2;
         cfg.portfolio.max_per_venue_pct = 100.;
         cfg.portfolio.max_per_asset_pct = 100.;

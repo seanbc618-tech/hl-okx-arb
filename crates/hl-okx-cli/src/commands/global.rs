@@ -522,6 +522,25 @@ pub(crate) fn global_basis_matrix(args: GlobalBasisMatrixArgs) -> Result<i32> {
     Ok(0)
 }
 
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum MinRegime {
+    Structural,
+    Persistent,
+    MeanReverting,
+    Spiky,
+}
+
+impl From<MinRegime> for hl_okx_core::global::regime::RegimeClass {
+    fn from(value: MinRegime) -> Self {
+        match value {
+            MinRegime::Structural => Self::Structural,
+            MinRegime::Persistent => Self::Persistent,
+            MinRegime::MeanReverting => Self::MeanReverting,
+            MinRegime::Spiky => Self::Spiky,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 pub(crate) struct GlobalBasisPortfolioArgs {
     #[arg(long, required = true)]
@@ -548,6 +567,10 @@ pub(crate) struct GlobalBasisPortfolioArgs {
     min_persistence_pct: Option<f64>,
     #[arg(long, allow_negative_numbers = true)]
     max_pair_corr: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_quote_mismatch_pct: Option<f64>,
+    #[arg(long, value_enum)]
+    min_regime: Option<MinRegime>,
     #[arg(long, value_parser=["greedy","inv-vol"], default_value="greedy")]
     weight_mode: String,
     #[arg(long, allow_negative_numbers = true)]
@@ -575,6 +598,8 @@ impl GlobalBasisPortfolioArgs {
             max_combined_dd_bps: self.max_combined_dd_bps,
             min_persistence_pct: self.min_persistence_pct,
             max_pair_corr: self.max_pair_corr,
+            max_quote_mismatch_pct: self.max_quote_mismatch_pct,
+            min_regime: self.min_regime.map(Into::into),
             weight_mode: if self.weight_mode == "inv-vol" {
                 WeightMode::InvVol
             } else {
@@ -898,6 +923,10 @@ pub(crate) struct GlobalCycleArgs {
     min_persistence_pct: Option<f64>,
     #[arg(long, allow_negative_numbers = true)]
     max_pair_corr: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_quote_mismatch_pct: Option<f64>,
+    #[arg(long, value_enum)]
+    min_regime: Option<MinRegime>,
     #[arg(long, value_parser=["greedy","inv-vol"], default_value="greedy")]
     weight_mode: String,
     #[arg(long, allow_negative_numbers = true)]
@@ -959,6 +988,8 @@ impl GlobalCycleArgs {
             max_combined_dd_bps: self.max_combined_dd_bps,
             min_persistence_pct: self.min_persistence_pct,
             max_pair_corr: self.max_pair_corr,
+            max_quote_mismatch_pct: self.max_quote_mismatch_pct,
+            min_regime: self.min_regime.map(Into::into),
             weight_mode: if self.weight_mode == "inv-vol" {
                 WeightMode::InvVol
             } else {

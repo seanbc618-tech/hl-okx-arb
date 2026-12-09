@@ -1114,6 +1114,8 @@ fn basis_portfolio_conservation_cap_and_diversification_invariants() -> Result<(
             weight_mode: Default::default(),
             max_per_pair_pct: None,
             max_pair_corr: None,
+            max_quote_mismatch_pct: None,
+            min_regime: None,
             min_persistence_pct: None,
             rank_by: if path % 3 == 0 {
                 RankBy::Calmar
@@ -1160,6 +1162,57 @@ fn basis_portfolio_conservation_cap_and_diversification_invariants() -> Result<(
                 .venue_exposure
                 .values()
                 .all(|e| e.usd <= cap(cfg.max_per_venue_pct)));
+        }
+        let treasury_pct = if path % 8 == 0 {
+            0.
+        } else {
+            rng.range(0., 100.)
+        };
+        for base in [&cfg, &weighted_cfg] {
+            let treasury_cfg = BasisPortfolioConfig {
+                max_quote_mismatch_pct: Some(treasury_pct),
+                ..base.clone()
+            };
+            let treasury = allocate_basis_portfolio(&archives, &treasury_cfg)?;
+            let is_usdc = |venue: &str| matches!(venue, "hl_perp" | "lighter");
+            let mismatch: f64 = treasury
+                .allocations
+                .iter()
+                .filter(|a| is_usdc(&a.long_venue) != is_usdc(&a.short_venue))
+                .map(|a| a.notional_usd)
+                .sum();
+            assert_eq!(treasury.quote_mismatch_notional_usd, Some(mismatch));
+            assert!(mismatch <= cap(treasury_pct), "path {path}");
+            assert_eq!(
+                treasury.allocated_capital_usd,
+                treasury
+                    .allocations
+                    .iter()
+                    .map(|a| a.notional_usd)
+                    .sum::<f64>()
+            );
+            assert!(treasury.allocated_capital_usd <= cap(100.));
+            assert!(treasury
+                .asset_exposure
+                .values()
+                .all(|e| e.usd <= cap(cfg.max_per_asset_pct)));
+            if cfg.max_long_venue_pct.is_some() || cfg.max_short_venue_pct.is_some() {
+                assert!(
+                    treasury
+                        .long_venue_exposure
+                        .values()
+                        .all(|e| e.usd
+                            <= cap(cfg.max_long_venue_pct.unwrap_or(cfg.max_per_venue_pct)))
+                );
+                assert!(treasury.short_venue_exposure.values().all(
+                    |e| e.usd <= cap(cfg.max_short_venue_pct.unwrap_or(cfg.max_per_venue_pct))
+                ));
+            } else {
+                assert!(treasury
+                    .venue_exposure
+                    .values()
+                    .all(|e| e.usd <= cap(cfg.max_per_venue_pct)));
+            }
         }
         let symmetric = allocate_basis_portfolio(
             &archives,

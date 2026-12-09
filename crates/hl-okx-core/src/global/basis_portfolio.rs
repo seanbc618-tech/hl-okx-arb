@@ -4,6 +4,7 @@ use super::{
     basis_matrix::BasisMatrixArchiveBundle,
     carry::CarryEvalConfig,
     portfolio::ExposureRow,
+    regime::{classify_archive_regime, RegimeClass, RegimeConfig},
 };
 use crate::{
     download::report_directory,
@@ -69,6 +70,10 @@ pub struct BasisPortfolioConfig {
     pub min_persistence_pct: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_pair_corr: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_quote_mismatch_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_regime: Option<RegimeClass>,
     pub rank_by: RankBy,
     pub export_csv: bool,
 }
@@ -88,6 +93,8 @@ impl Default for BasisPortfolioConfig {
             max_combined_dd_bps: 100.,
             min_persistence_pct: None,
             max_pair_corr: None,
+            max_quote_mismatch_pct: None,
+            min_regime: None,
             rank_by: RankBy::Apr,
             export_csv: false,
         }
@@ -127,6 +134,15 @@ impl BasisPortfolioConfig {
         ensure!(
             self.max_pair_corr.is_none_or(|v| v > 0. && v <= 1.),
             "max-pair-corr must be in (0, 1]"
+        );
+        ensure!(
+            self.max_quote_mismatch_pct
+                .is_none_or(|v| (0. ..=100.).contains(&v)),
+            "max-quote-mismatch-pct must be in [0, 100]"
+        );
+        ensure!(
+            self.min_regime != Some(RegimeClass::Negative),
+            "invalid min-regime"
         );
         ensure!(self.max_pairs > 0, "max-pairs must be at least 1");
         ensure!(
@@ -210,6 +226,10 @@ pub struct BasisPortfolioReport {
     pub capital_usd: f64,
     pub allocated_capital_usd: f64,
     pub idle_capital_usd: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote_mismatch_notional_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote_mismatch_pct_of_capital: Option<f64>,
     pub utilization_pct: f64,
     pub held_start_ms: Option<i64>,
     pub held_end_ms: Option<i64>,
@@ -249,6 +269,7 @@ fn calmar(apr: f64, dd_bps: f64) -> Option<f64> {
 #[derive(Default)]
 struct Exposure {
     allocated: f64,
+    mismatch_used_usd: f64,
     assets: BTreeMap<String, f64>,
     venues: BTreeMap<String, f64>,
     longs: BTreeMap<String, f64>,
@@ -350,11 +371,11 @@ fn hourly_volatility(report: &BasisCarryReport) -> Result<f64> {
 
 /// Grow all active positions at their fixed inverse-vol rates until the first
 /// shared constraint binds, then freeze its members and redistribute the rest.
-fn water_fill(pairs: &[(&PairKey, f64)], cfg: &BasisPortfolioConfig) -> Vec<f64> {
+fn water_fill(pairs: &[(&PairKey, f64, bool)], cfg: &BasisPortfolioConfig) -> Vec<f64> {
     type Group<'a> = (u8, &'a str);
     let mut groups = BTreeMap::<Group<'_>, (f64, Vec<usize>)>::new();
     let mut limits = Vec::new();
-    for (i, (k, _)) in pairs.iter().enumerate() {
+    for (i, (k, _, mismatched)) in pairs.iter().enumerate() {
         let split = cfg.split();
         for (kind, name, pct) in [
             (0, "", 100.),
@@ -376,12 +397,19 @@ fn water_fill(pairs: &[(&PairKey, f64)], cfg: &BasisPortfolioConfig) -> Vec<f64>
                 .1
                 .push(i);
         }
+        if let Some(pct) = cfg.max_quote_mismatch_pct.filter(|_| *mismatched) {
+            groups
+                .entry((4, ""))
+                .or_insert_with(|| (pct, Vec::new()))
+                .1
+                .push(i);
+        }
         limits.push((cfg.max_per_pair_pct.unwrap_or(100.), vec![i]));
     }
     limits.extend(groups.into_values());
     let weights: Vec<_> = pairs
         .iter()
-        .map(|(_, vol)| 1. / vol.max(VOL_FLOOR))
+        .map(|(_, vol, _)| 1. / vol.max(VOL_FLOOR))
         .collect();
     let mut amounts = vec![0.; pairs.len()];
     let mut active = vec![true; pairs.len()];
@@ -465,6 +493,13 @@ pub fn allocate_basis_portfolio(
                 reasons.push("funding_persistence_below_min");
             }
         }
+        if let Some(min) = cfg.min_regime {
+            if classify_archive_regime(a, cfg.extra_slip_bps, RegimeConfig::default().min_days)?
+                > min
+            {
+                reasons.push("funding_regime_below_min");
+            }
+        }
         if reasons.is_empty() {
             eligible.push((
                 key,
@@ -499,8 +534,28 @@ pub fn allocate_basis_portfolio(
     let mut curves = Vec::new();
     let mut allocations = Vec::new();
     let mut admitted = Vec::new();
+    let mismatch_budget = cfg
+        .max_quote_mismatch_pct
+        .map(|pct| cfg.capital_usd * (pct / 100.));
     'candidates: for (key, a, _, _, _, _) in eligible {
-        let (amount, reasons) = exposure.remaining(&key, cfg, allocations.len() + admitted.len());
+        let (mut amount, mut reasons) =
+            exposure.remaining(&key, cfg, allocations.len() + admitted.len());
+        let mut mismatched = false;
+        if let Some(budget) = mismatch_budget {
+            let quote = |venue: &str, symbol: &str| {
+                super::model::instrument_settlement_quote(venue, symbol)
+                    .with_context(|| format!("unknown settlement quote for {venue}"))
+            };
+            mismatched = quote(&key.long_venue, &a.carry.long_symbol)?
+                != quote(&key.short_venue, &a.carry.short_symbol)?;
+            if mismatched {
+                let headroom = budget - exposure.mismatch_used_usd;
+                if headroom <= 1e-9 {
+                    reasons.push("quote_mismatch_cap_reached");
+                }
+                amount = amount.min(headroom);
+            }
+        }
         if !reasons.is_empty() {
             excluded.push(BasisPortfolioExcluded { key, reasons });
             continue;
@@ -522,23 +577,32 @@ pub fn allocate_basis_portfolio(
         }
         if cfg.weight_mode == WeightMode::InvVol {
             let vol = hourly_volatility(&r)?;
-            admitted.push((key, a, vol));
+            admitted.push((key, a, vol, mismatched));
         } else {
             exposure.add(&key, amount);
+            if mismatched {
+                exposure.mismatch_used_usd += amount;
+            }
             allocations.push(allocation(key, &r));
         }
         curves.push(r);
     }
     if cfg.weight_mode == WeightMode::InvVol {
-        let weights: Vec<_> = admitted.iter().map(|(key, _, vol)| (key, *vol)).collect();
+        let weights: Vec<_> = admitted
+            .iter()
+            .map(|(key, _, vol, mismatched)| (key, *vol, *mismatched))
+            .collect();
         let amounts = water_fill(&weights, cfg);
         curves.clear();
-        for ((key, a, vol), amount) in admitted.into_iter().zip(amounts) {
+        for ((key, a, vol, mismatched), amount) in admitted.into_iter().zip(amounts) {
             if amount == 0. {
                 continue;
             }
             let r = evaluate_basis_carry(a, &cfg.eval(amount))?;
             exposure.add(&key, amount);
+            if mismatched {
+                exposure.mismatch_used_usd += amount;
+            }
             let mut row = allocation(key, &r);
             row.hourly_vol_bps = Some(vol * 10_000.);
             allocations.push(row);
@@ -546,14 +610,18 @@ pub fn allocate_basis_portfolio(
         }
     }
     excluded.sort_by(|a, b| a.key.cmp(&b.key));
-    summarize(
+    let mismatch = mismatch_budget.map(|_| exposure.mismatch_used_usd);
+    let mut report = summarize(
         cfg,
         exposure,
         allocations,
         &curves,
         excluded,
         PortfolioFeeTiming::default(),
-    )
+    )?;
+    report.quote_mismatch_notional_usd = mismatch;
+    report.quote_mismatch_pct_of_capital = mismatch.map(|usd| usd / cfg.capital_usd * 100.);
+    Ok(report)
 }
 
 fn allocation(key: PairKey, r: &BasisCarryReport) -> BasisPortfolioAllocation {
@@ -842,6 +910,7 @@ fn summarize(
             .collect()
     };
     Ok(BasisPortfolioReport{report_dir:None,csv_path:None,orders_submitted:false,config:cfg.clone(),capital_usd:capital,
+        quote_mismatch_notional_usd:None,quote_mismatch_pct_of_capital:None,
         allocated_capital_usd:exposure.allocated,idle_capital_usd:idle,utilization_pct:pct(exposure.allocated),
         held_start_ms:start,held_end_ms:end,actual_span_days:span,total_funding_gross_usd:funding,total_basis_pnl_usd:basis,
         total_round_trip_cost_usd:cost,total_combined_net_usd:net,portfolio_combined_net_return_pct:pct(net),portfolio_combined_net_apr_pct:apr,
@@ -974,6 +1043,13 @@ impl BasisPortfolioReport {
             let text = value.map_or_else(|| "—".into(), |v| format!("{v:.6}"));
             writeln!(out, "| {label} | {text} |")?;
         }
+        if let Some((usd, pct)) = self
+            .quote_mismatch_notional_usd
+            .zip(self.quote_mismatch_pct_of_capital)
+        {
+            writeln!(out, "| Cross-quote notional USD | {usd:.6} |")?;
+            writeln!(out, "| Cross-quote % of total capital | {pct:.6} |")?;
+        }
         if self.config.weight_mode == WeightMode::InvVol {
             out.push_str("\nWeight mode **inv-vol**. Sample hourly MTM volatility uses a 0.01 bps floor for sizing.\n\n| Asset | Long | Short | Hourly volatility bps |\n|---|---|---|---:|\n");
             for a in &self.allocations {
@@ -1081,6 +1157,78 @@ mod tests {
             long_candles: points([100.; 4]),
             short_candles: points(short),
         }
+    }
+
+    #[test]
+    fn treasury_budget_redistributes_to_same_quote_pairs() -> Result<()> {
+        let archives = [
+            pair("BTC", "binance_perp", [100.; 4]),
+            pair("ETH", "lighter", [100.; 4]),
+        ];
+        for weight_mode in [WeightMode::Greedy, WeightMode::InvVol] {
+            for pct in [0., 50.] {
+                let cfg = BasisPortfolioConfig {
+                    weight_mode,
+                    max_quote_mismatch_pct: Some(pct),
+                    max_per_asset_pct: 100.,
+                    max_per_venue_pct: 100.,
+                    min_combined_apr_pct: -1000.,
+                    ..Default::default()
+                };
+                let report = allocate_basis_portfolio(&archives, &cfg)?;
+                assert_eq!(report.allocated_capital_usd, 100_000.);
+                assert_eq!(report.quote_mismatch_notional_usd, Some(pct * 1000.));
+                assert_eq!(report.quote_mismatch_pct_of_capital, Some(pct));
+                if pct == 0. {
+                    assert_eq!(report.allocations.len(), 1);
+                    assert_eq!(report.excluded[0].reasons, ["quote_mismatch_cap_reached"]);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn structural_gate_excludes_persistent_and_spiky_carry() -> Result<()> {
+        let archives: Vec<_> = [("BTC", 8), ("ETH", 6), ("SOL", 1)]
+            .into_iter()
+            .map(|(asset, positive_days)| {
+                let mut a = pair(asset, "lighter", [100.; 4]);
+                a.carry.end_ms = 8 * DAY_MS;
+                a.carry.days = 8;
+                a.carry.short_funding = (0..positive_days)
+                    .map(|day| super::super::carry::FundingPoint {
+                        ts_ms: day * DAY_MS + 2 * HOUR_MS,
+                        rate: 0.01,
+                    })
+                    .collect();
+                a
+            })
+            .collect();
+        assert_eq!(
+            classify_archive_regime(&archives[1], 4., 7)?,
+            RegimeClass::Persistent
+        );
+        assert_eq!(
+            classify_archive_regime(&archives[2], 4., 7)?,
+            RegimeClass::Spiky
+        );
+        let report = allocate_basis_portfolio(
+            &archives,
+            &BasisPortfolioConfig {
+                min_regime: Some(RegimeClass::Structural),
+                min_combined_apr_pct: -1000.,
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(report.allocations.len(), 1);
+        assert_eq!(report.allocations[0].canonical_asset, "BTC");
+        assert_eq!(report.excluded.len(), 2);
+        assert!(report
+            .excluded
+            .iter()
+            .all(|r| r.reasons == ["funding_regime_below_min"]));
+        Ok(())
     }
 
     #[test]

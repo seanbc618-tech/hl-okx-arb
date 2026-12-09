@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{download::report_directory, venues::paths::resolve_output_dir, Config};
 use anyhow::{ensure, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fmt::Write,
@@ -41,7 +41,7 @@ impl RegimeConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RegimeClass {
     Structural,
@@ -193,6 +193,26 @@ fn diagnose(x: &[f64], cost: f64, min_days: usize) -> Result<FundingDiagnostics>
     })
 }
 
+fn archive_diagnostics(
+    a: &BasisCarryArchive,
+    cost: f64,
+    min_days: usize,
+) -> Result<FundingDiagnostics> {
+    let values: Vec<_> = daily_net_funding(&a.carry)?
+        .into_iter()
+        .map(|v| v * 36_500.)
+        .collect();
+    diagnose(&values, cost, min_days)
+}
+
+pub(super) fn classify_archive_regime(
+    a: &BasisCarryArchive,
+    extra_slip_bps: f64,
+    min_days: usize,
+) -> Result<RegimeClass> {
+    Ok(archive_diagnostics(a, a.carry.round_trip_cost_bps(extra_slip_bps), min_days)?.regime)
+}
+
 /// Evaluate settled events without accessing files or the network.
 pub fn evaluate_regime(archives: &[BasisCarryArchive], cfg: RegimeConfig) -> Result<RegimeReport> {
     cfg.validate()?;
@@ -209,17 +229,13 @@ pub fn evaluate_regime(archives: &[BasisCarryArchive], cfg: RegimeConfig) -> Res
             c.short_venue.to_ascii_lowercase(),
         );
         ensure!(keys.insert(key.clone()), "duplicate regime pair {key:?}");
-        let values: Vec<_> = daily_net_funding(c)?
-            .into_iter()
-            .map(|v| v * 36_500.)
-            .collect();
         let cost = c.round_trip_cost_bps(cfg.extra_slip_bps);
         rows.push(RegimeRow {
             canonical_asset: key.0,
             long_venue: key.1,
             short_venue: key.2,
             round_trip_cost_bps: cost,
-            metrics: diagnose(&values, cost, cfg.min_days)?,
+            metrics: archive_diagnostics(a, cost, cfg.min_days)?,
         });
     }
     let descending = |a: Option<f64>, b: Option<f64>| {

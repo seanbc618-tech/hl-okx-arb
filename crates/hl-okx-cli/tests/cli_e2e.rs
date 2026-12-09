@@ -2667,14 +2667,27 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
     for cmd in ["global-basis-portfolio", "global-walk-forward"] {
         let mut command = cli();
         command
-            .args([cmd, "--weight-mode", "inv-vol", "--archive-file"])
+            .args([
+                cmd,
+                "--weight-mode",
+                "inv-vol",
+                "--min-regime",
+                "spiky",
+                "--max-quote-mismatch-pct",
+                "25",
+                "--archive-file",
+            ])
             .arg(&archive);
         if cmd == "global-walk-forward" {
             command.args(["--train-days", "1", "--test-days", "1", "--step-days", "1"]);
         }
         let out = run(&mut command);
         success(&out);
-        assert!(String::from_utf8_lossy(&out.stdout).contains("inv-vol"));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(report.to_string().contains(r#""min_regime":"spiky""#));
+        assert!(report
+            .to_string()
+            .contains(r#""max_quote_mismatch_pct":25.0"#));
     }
     let invalid = temp.0.join("invalid-weight");
     refusal(
@@ -2684,6 +2697,20 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
         "invalid value",
     );
     assert!(!invalid.exists());
+    for (flag, value, message) in [
+        (
+            "--max-quote-mismatch-pct",
+            "101",
+            "max-quote-mismatch-pct must be",
+        ),
+        ("--min-regime", "negative", "invalid value"),
+    ] {
+        refusal(
+            &run(args().args([flag, value, "--reports-dir"]).arg(&invalid)),
+            message,
+        );
+        assert!(!invalid.exists());
+    }
     let dest = temp.0.join("out");
     let mut prior = None;
     for _ in 0..2 {
@@ -2691,6 +2718,10 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
             .args([
                 "--weight-mode",
                 "inv-vol",
+                "--min-regime",
+                "spiky",
+                "--max-quote-mismatch-pct",
+                "25",
                 "--min-persistence-pct",
                 "75",
                 "--max-pair-corr",
