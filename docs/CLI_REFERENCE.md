@@ -338,3 +338,13 @@ own public markets. Set the reference divergence limit with
 Optional `global-rebalance` gates `--min-live-apr-pct` and
 `--max-live-breakeven-hours` block opens and increases when the saved scan
 or preflight metric is missing or fails its threshold. Both gates default to off.
+
+`global-preflight` also attempts public, instrument-specific live funding
+enrichment for matched perpetual legs with missing rates. Unavailable funding
+is reported separately and leaves APR and breakeven unavailable.
+
+### `global-doctor`
+
+Runs offline registry, fee, historical coverage, blacklist, and read-only
+invariant checks. Use `--json` for structured stdout and `--reports-dir` to save
+the JSON and Markdown reports. A failed check returns a nonzero exit code.

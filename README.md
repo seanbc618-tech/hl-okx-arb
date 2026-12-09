@@ -59,33 +59,34 @@ Deep engineering notes live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and 
 Requires **Rust 1.88+** (verified on `rustc 1.100.1`). Run all commands from the repository root.
 
 ```bash
-# 1. Offline verification (271 tests, zero network, frozen archives untouched)
+# 1. Offline verification (277 tests, zero network, frozen archives untouched)
 cargo test --workspace --locked
+cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
 
 # 2. Inspect all 24 registered venues and capability matrix (add --probe-rtt for live latency)
-cargo run -p hl-okx-cli --locked -- global-venues
+cargo run -p hl-okx-arb --locked -- global-venues
 
 # 3. Live 24-venue spread scan with L2 order-book depth verification
-cargo run -p hl-okx-cli --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
+cargo run -p hl-okx-arb --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
 
 # 4. 60-day hourly MTM + settled funding matrix across crypto or RWA assets
-cargo run -p hl-okx-cli --locked -- global-basis-matrix \
+cargo run -p hl-okx-arb --locked -- global-basis-matrix \
   --assets BTC,ETH,SOL --days 60 --notional-usd 10000 --reports-dir /tmp/basis-60d
 
 # 5. Offline walk-forward OOS + Tier A/B/C institutional scorecard
-cargo run -p hl-okx-cli --locked -- global-walk-forward \
+cargo run -p hl-okx-arb --locked -- global-walk-forward \
   --archive-file /tmp/basis-60d/global_basis_matrix.json \
   --train-days 14 --test-days 14 --carry-over --rank-by funding-apr --reports-dir /tmp/wf-60d
-cargo run -p hl-okx-cli --locked -- global-scorecard \
+cargo run -p hl-okx-arb --locked -- global-scorecard \
   --archive-file /tmp/basis-60d/global_basis_matrix.json --reports-dir /tmp/scorecard-60d
 
 # 6. Closed-loop live L2 preflight -> gated rebalance plan (read-only)
-cargo run -p hl-okx-cli --locked -- global-basis-portfolio \
+cargo run -p hl-okx-arb --locked -- global-basis-portfolio \
   --archive-file /tmp/basis-60d/global_basis_matrix.json --capital-usd 100000 --reports-dir /tmp/target-port
-cargo run -p hl-okx-cli --locked -- global-preflight \
+cargo run -p hl-okx-arb --locked -- global-preflight \
   --target /tmp/target-port/global_basis_portfolio.json --reports-dir /tmp/preflight
-cargo run -p hl-okx-cli --locked -- global-rebalance \
+cargo run -p hl-okx-arb --locked -- global-rebalance \
   --target /tmp/target-port/global_basis_portfolio.json \
   --preflight /tmp/preflight/global_preflight.json \
   --min-live-apr-pct 2.0 --reports-dir /tmp/rebalance
@@ -107,10 +108,11 @@ cargo run -p hl-okx-cli --locked -- global-rebalance \
 
 ## CLI Command Reference
 
-### Global Arbitrage OS (`cargo run -p hl-okx-cli --locked -- <cmd>`)
+### Global Arbitrage OS (`cargo run -p hl-okx-arb --locked -- <cmd>`)
 
 | Command | Mode | Purpose |
 | --- | :---: | --- |
+| `global-doctor` | Offline | 5-check architectural self-audit across all registered venues, fees, history & blacklist |
 | `global-venues` | Offline / Live | List 24-venue capability table; optional concurrent `--probe-rtt` |
 | `global-scan` | Live | Discover cross-venue spreads & verify top candidates against live L2 depth |
 | `global-watch` / `global-watch-report` | Live / Offline | Record multi-poll live L2 persistence JSONL & aggregate session reports |

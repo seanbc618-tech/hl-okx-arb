@@ -739,3 +739,27 @@ pub(crate) fn global_preflight(args: GlobalPreflightArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalDoctorArgs {
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_doctor(args: GlobalDoctorArgs) -> Result<i32> {
+    let report = hl_okx_core::global::doctor::run_global_doctor();
+    if let Some(destination) = args.reports_dir {
+        report.write_reports(&load_config(None)?.repo_root, &destination)?;
+    }
+    println!(
+        "{}",
+        if args.json {
+            report.json()?
+        } else {
+            report.markdown()?
+        }
+    );
+    Ok(i32::from(!report.ok))
+}

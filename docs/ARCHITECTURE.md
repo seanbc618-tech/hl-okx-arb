@@ -207,3 +207,8 @@ target venue keys, including generic HIP-3 aliases, for offline rebalance.
 Rebalance can apply optional indicative APR and L2 fee-breakeven thresholds
 to new risk. Duplicate gate rows retain the lowest APR and longest breakeven
 time, with missing metrics failing closed when their gate is enabled.
+
+Preflight may request instrument-specific funding through the optional venue
+adapter hook for selected perpetual legs with missing rates. Discovery for
+the broader scanner does not call this hook. The offline `global/doctor.rs`
+checks venue registration and historical capability consistency in-process.

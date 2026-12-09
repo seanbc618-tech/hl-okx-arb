@@ -59,33 +59,34 @@ flowchart LR
 需要 **Rust 1.88+**（已于 `rustc 1.100.1` 验证）。以下所有命令均在仓库根目录执行。
 
 ```bash
-# 1. 离线全量校验（271 项测试，不碰外网、不覆盖冻结归档）
+# 1. 离线全量校验（277 项测试，不碰外网、不覆盖冻结归档）
 cargo test --workspace --locked
+cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
 
 # 2. 查看 24 家已注册交易所能力矩阵（加 --probe-rtt 可并发探测实时延迟）
-cargo run -p hl-okx-cli --locked -- global-venues
+cargo run -p hl-okx-arb --locked -- global-venues
 
 # 3. 实时 24 所跨市场价差扫描 + 顶部候选 L2 深度验证
-cargo run -p hl-okx-cli --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
+cargo run -p hl-okx-arb --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
 
 # 4. 60 天小时级基差 MTM + 已结算资金费矩阵回测（支持加密或 RWA 标的）
-cargo run -p hl-okx-cli --locked -- global-basis-matrix \
+cargo run -p hl-okx-arb --locked -- global-basis-matrix \
   --assets BTC,ETH,SOL --days 60 --notional-usd 10000 --reports-dir /tmp/basis-60d
 
 # 5. 离线滚动 Walk-Forward OOS 检验 + Tier A/B/C 机构评分卡
-cargo run -p hl-okx-cli --locked -- global-walk-forward \
+cargo run -p hl-okx-arb --locked -- global-walk-forward \
   --archive-file /tmp/basis-60d/global_basis_matrix.json \
   --train-days 14 --test-days 14 --carry-over --rank-by funding-apr --reports-dir /tmp/wf-60d
-cargo run -p hl-okx-cli --locked -- global-scorecard \
+cargo run -p hl-okx-arb --locked -- global-scorecard \
   --archive-file /tmp/basis-60d/global_basis_matrix.json --reports-dir /tmp/scorecard-60d
 
 # 6. 实盘闭环：目标组合 -> 精确金额 L2 预检 -> 实时门禁调仓计划（只读）
-cargo run -p hl-okx-cli --locked -- global-basis-portfolio \
+cargo run -p hl-okx-arb --locked -- global-basis-portfolio \
   --archive-file /tmp/basis-60d/global_basis_matrix.json --capital-usd 100000 --reports-dir /tmp/target-port
-cargo run -p hl-okx-cli --locked -- global-preflight \
+cargo run -p hl-okx-arb --locked -- global-preflight \
   --target /tmp/target-port/global_basis_portfolio.json --reports-dir /tmp/preflight
-cargo run -p hl-okx-cli --locked -- global-rebalance \
+cargo run -p hl-okx-arb --locked -- global-rebalance \
   --target /tmp/target-port/global_basis_portfolio.json \
   --preflight /tmp/preflight/global_preflight.json \
   --min-live-apr-pct 2.0 --reports-dir /tmp/rebalance
@@ -107,10 +108,11 @@ cargo run -p hl-okx-cli --locked -- global-rebalance \
 
 ## 核心 CLI 命令速查
 
-### 全球套利引擎（`cargo run -p hl-okx-cli --locked -- <命令>`）
+### 全球套利引擎（`cargo run -p hl-okx-arb --locked -- <命令>`）
 
 | 命令 | 模式 | 功能说明 |
 | --- | :---: | --- |
+| `global-doctor` | 离线 | 5 项全局架构自检（注册表、费率、历史覆盖一致性、黑名单、零下单保证） |
 | `global-venues` | 离线 / 实时 | 输出 24 所能力清单；可选 `--probe-rtt` 并发测速 |
 | `global-scan` | 实时 | 全网跨所价差发现与顶部候选 L2 盘口深度核验 |
 | `global-watch` / `global-watch-report` | 实时 / 离线 | 持续录制实时 L2 机会持续性 JSONL 并离线汇总 |

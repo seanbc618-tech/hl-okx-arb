@@ -1,5 +1,5 @@
 //! OKX linear USDT swap quotes and contract-size-aware depth.
-use super::{util::*, GlobalVenueAdapter, TIMEOUT};
+use super::{util::*, GlobalVenueAdapter, LiveFundingQuote, TIMEOUT};
 use crate::{
     global::{canonical_asset_from_cfg, GlobalVenueId, InstrumentKind, MarketQuote, VenueSnapshot},
     http::PublicClient,
@@ -109,6 +109,23 @@ fn parse_quotes(
     )
 }
 
+fn parse_live_funding(doc: &Value, symbol: &str) -> Result<LiveFundingQuote> {
+    ensure!(doc["code"] == "0", "OKX funding request failed: {}", doc["msg"]);
+    let row = doc["data"].as_array().and_then(|rows| rows.iter().find(|r| r["instId"] == symbol))
+        .context("missing OKX funding row for instrument")?;
+    let funding_rate_period = number(&row["fundingRate"]).context("invalid OKX funding rate")?;
+    let timestamp = |field: &str| row[field].as_i64().or_else(|| row[field].as_str()?.parse().ok());
+    let funding_interval_hours = match (timestamp("fundingTime"), timestamp("nextFundingTime")) {
+        (Some(start), Some(end)) => {
+            let delta = end.checked_sub(start).filter(|v| *v > 0 && start > 0)
+                .context("invalid OKX funding interval")?;
+            delta as f64 / crate::timeutil::HOUR_MS as f64
+        }
+        _ => 8.,
+    };
+    Ok(LiveFundingQuote { funding_rate_period, funding_interval_hours })
+}
+
 fn parse_book(response: &Value, ct_val: f64) -> Result<Book> {
     ensure!(response["code"] == "0", "OKX depth request failed");
     ensure!(
@@ -173,6 +190,13 @@ impl GlobalVenueAdapter for OkxPerpAdapter {
         })
     }
 
+    fn fetch_live_funding(&self, client: &PublicClient, symbol: &str) -> Result<Option<LiveFundingQuote>> {
+        ensure!(base(symbol).is_some() && super::canonical_asset(symbol, self.id().as_str()).is_some(),
+            "invalid or blacklisted OKX funding symbol");
+        let doc = client.get_json(&format!("{ROOT}/public/funding-rate?instId={symbol}"), TIMEOUT)?;
+        Ok(Some(parse_live_funding(&doc, symbol)?))
+    }
+
     fn fetch_l2_book(
         &self,
         client: &PublicClient,
@@ -198,6 +222,22 @@ impl GlobalVenueAdapter for OkxPerpAdapter {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn live_funding_intervals_and_errors() -> Result<()> {
+        let symbol = "ETH-USDT-SWAP";
+        let doc = |next, rate| serde_json::json!({"code":"0","data":[{"instId":symbol,
+            "fundingRate":rate,"fundingTime":"3600000","nextFundingTime":next}]});
+        let four = parse_live_funding(&doc("18000000","-0.0001"),symbol)?;
+        assert_eq!(four.funding_interval_hours, 4.);
+        assert_eq!(four.funding_rate_period, -0.0001);
+        assert_eq!(parse_live_funding(&doc("32400000","0.0001"),symbol)?.funding_interval_hours, 8.);
+        assert_eq!(parse_live_funding(&doc("","0.0001"),symbol)?.funding_interval_hours, 8.);
+        assert!(parse_live_funding(&doc("3600000","0.0001"),symbol).is_err());
+        assert!(parse_live_funding(&doc("18000000","NaN"),symbol).is_err());
+        assert!(parse_live_funding(&serde_json::json!({"code":"1"}),symbol).is_err());
+        Ok(())
+    }
 
     #[test]
     fn bulk_references_join_independently_and_skip_invalid_prices() -> Result<()> {

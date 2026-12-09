@@ -5,8 +5,8 @@ use super::{
     report::VenueHealth,
     risk::{has_hard_comparability_hazard, DEFAULT_MAX_INDEX_DIVERGE_BPS},
     scoring::{score_snapshots, verify_books, L2Verification, Opportunity},
-    venues::{build_adapter, fx::usd_reference_rates, VENUES},
-    GlobalScanConfig, GlobalVenueId, MarketQuote, VenueSnapshot,
+    venues::{build_adapter, fx::usd_reference_rates, LiveFundingQuote, VENUES},
+    GlobalScanConfig, GlobalVenueId, InstrumentKind, MarketQuote, VenueSnapshot,
 };
 use crate::{
     download::report_directory, http::PublicClient, types::Book, universe::is_banned_from_cfg,
@@ -53,6 +53,8 @@ pub struct TargetPreflightRow {
     pub l2_exec_spread_bps: Option<f64>,
     pub l2_net_spread_bps: Option<f64>,
     pub indicative_funding_apr_pct: Option<f64>,
+    pub l2_fee_breakeven_hours: Option<f64>,
+    pub funding_warnings: Vec<String>,
     pub market_hours_warning: bool,
     pub comparability_warnings: Vec<String>,
     pub issues: Vec<String>,
@@ -224,12 +226,38 @@ fn book_key(q: &MarketQuote) -> (String, String) {
     (q.venue.clone(), q.raw_symbol.clone())
 }
 
+type FundingUpdates = BTreeMap<(String, String), Result<Option<LiveFundingQuote>, String>>;
+
+fn needs_funding(q: &MarketQuote) -> bool {
+    q.instrument_kind == InstrumentKind::Perpetual && q.funding_rate_period.is_none()
+}
+
+fn enrich_funding(snapshots: &mut PreflightSnapshots, updates: &FundingUpdates) {
+    for q in snapshots
+        .values_mut()
+        .filter_map(|s| s.as_mut().ok())
+        .flat_map(|s| &mut s.quotes)
+        .filter(|q| needs_funding(q))
+    {
+        if let Some(Ok(Some(f))) = updates.get(&book_key(q)) {
+            if f.funding_rate_period.is_finite()
+                && f.funding_interval_hours.is_finite()
+                && f.funding_interval_hours > 0.
+            {
+                q.funding_rate_period = Some(f.funding_rate_period);
+                q.funding_interval_hours = Some(f.funding_interval_hours);
+            }
+        }
+    }
+}
+
 fn assemble(
     targets: &[Target],
     snapshots: &PreflightSnapshots,
     candidates: Vec<Result<Opportunity, Vec<String>>>,
     rates: &BTreeMap<String, f64>,
     books: &PreflightBooks,
+    funding: &FundingUpdates,
     ts_ms: i64,
 ) -> PreflightReport {
     let mut target_checks = Vec::new();
@@ -254,12 +282,26 @@ fn assemble(
             l2_exec_spread_bps: None,
             l2_net_spread_bps: None,
             indicative_funding_apr_pct: None,
+            l2_fee_breakeven_hours: None,
+            funding_warnings: vec![],
             market_hours_warning: false,
             comparability_warnings: vec![],
             issues: vec![],
         };
         match candidate {
             Ok(op) => {
+                for q in [&op.long_leg, &op.short_leg]
+                    .into_iter()
+                    .filter(|q| needs_funding(q))
+                {
+                    let reason = match funding.get(&book_key(q)) {
+                        Some(Err(e)) => e.as_str(),
+                        Some(Ok(_)) => "live funding unavailable",
+                        None => continue,
+                    };
+                    row.funding_warnings
+                        .push(format!("{} {}: {reason}", q.venue, q.raw_symbol));
+                }
                 let long = book(&op.long_leg);
                 let short = book(&op.short_leg);
                 let mut v = verify_books(op, long, short, rates, t.notional);
@@ -269,6 +311,7 @@ fn assemble(
                 row.l2_exec_spread_bps = v.l2_exec_spread_bps;
                 row.l2_net_spread_bps = v.l2_net_spread_bps;
                 row.indicative_funding_apr_pct = v.opportunity.indicative_funding_apr_pct;
+                row.l2_fee_breakeven_hours = v.l2_fee_breakeven_hours;
                 row.market_hours_warning = v.opportunity.market_hours_warning;
                 row.comparability_warnings
                     .clone_from(&v.opportunity.comparability_warnings);
@@ -339,7 +382,13 @@ pub fn evaluate_preflight(
     let targets = prepare(config, targets, cfg)?;
     let candidates = candidates(config, &targets, snapshots, cfg, ts_ms);
     Ok(assemble(
-        &targets, snapshots, candidates, rates, books, ts_ms,
+        &targets,
+        snapshots,
+        candidates,
+        rates,
+        books,
+        &FundingUpdates::new(),
+        ts_ms,
     ))
 }
 
@@ -363,7 +412,7 @@ pub fn run_global_preflight(
         .into_iter()
         .map(|(name, v)| (name, build_adapter(v.0, &v.1)))
         .collect();
-    let snapshots = std::thread::scope(|scope| {
+    let mut snapshots = std::thread::scope(|scope| {
         let workers: Vec<_> = adapters
             .iter()
             .map(|(name, adapter)| {
@@ -386,6 +435,45 @@ pub fn run_global_preflight(
             })
             .collect()
     });
+    let initial = candidates(config, &targets, &snapshots, cfg, ts_ms);
+    let missing: Vec<_> = initial
+        .iter()
+        .filter_map(|r| r.as_ref().ok())
+        .flat_map(|o| [&o.long_leg, &o.short_leg])
+        .filter(|q| needs_funding(q))
+        .map(book_key)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut funding = FundingUpdates::new();
+    for batch in missing.chunks(8) {
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = batch
+                .iter()
+                .map(|key| {
+                    let adapter = adapters.get(&key.0);
+                    let http = &http;
+                    (
+                        key,
+                        scope.spawn(move || {
+                            adapter
+                                .context("venue adapter unavailable")?
+                                .fetch_live_funding(http, &key.1)
+                        }),
+                    )
+                })
+                .collect();
+            for (key, job) in jobs {
+                funding.insert(
+                    key.clone(),
+                    job.join()
+                        .map_err(|_| "funding worker panicked".to_owned())
+                        .and_then(|r| r.map_err(|e| format!("{e:#}"))),
+                );
+            }
+        });
+    }
+    enrich_funding(&mut snapshots, &funding);
     let candidates = candidates(config, &targets, &snapshots, cfg, ts_ms);
     let legs = candidates
         .iter()
@@ -409,7 +497,9 @@ pub fn run_global_preflight(
                 .map_err(|e| format!("{e:#}"))
         });
     }
-    let mut report = assemble(&targets, &snapshots, candidates, &rates, &books, ts_ms);
+    let mut report = assemble(
+        &targets, &snapshots, candidates, &rates, &books, &funding, ts_ms,
+    );
     if let Some(destination) = destination {
         let dir = report_directory(&destination)?;
         report.report_dir = Some(dir.clone());
@@ -420,6 +510,7 @@ pub fn run_global_preflight(
                 .comparability_warnings
                 .iter()
                 .chain(&row.issues)
+                .chain(&row.funding_warnings)
                 .cloned()
                 .collect::<Vec<_>>()
                 .join(", ");
@@ -546,6 +637,49 @@ mod tests {
             .instructions
             .iter()
             .all(|r| r.action == RebalanceAction::Open));
+        let prepared = prepare(&config, &targets, &options)?;
+        for update in [
+            Ok(Some(LiveFundingQuote {
+                funding_rate_period: 0.00015,
+                funding_interval_hours: 1.,
+            })),
+            Ok(None),
+            Err("fixture timeout".into()),
+        ] {
+            let mut missing = short.clone();
+            missing.funding_rate_period = None;
+            missing.taker_bps = Some(1.);
+            let mut snapshots = snapshots(missing);
+            let long = snapshots
+                .get_mut("hl_hip3_xyz")
+                .context("missing fixture")?
+                .as_mut()
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            long.quotes[0].taker_bps = Some(1.);
+            let enriched = matches!(update, Ok(Some(_)));
+            let funding = FundingUpdates::from([(book_key(&short), update)]);
+            enrich_funding(&mut snapshots, &funding);
+            let selected = candidates(&config, &prepared, &snapshots, &options, 0);
+            let report = assemble(&prepared, &snapshots, selected, &rates, &books, &funding, 0);
+            for row in &report.target_checks {
+                assert!(row.ready);
+                if enriched {
+                    assert!(
+                        (row.indicative_funding_apr_pct.context("missing APR")? - 43.8).abs()
+                            < 1e-9
+                    );
+                    assert!(
+                        (row.l2_fee_breakeven_hours.context("missing breakeven")? - 8.).abs()
+                            < 1e-9
+                    );
+                    assert!(row.funding_warnings.is_empty());
+                } else {
+                    assert_eq!(row.indicative_funding_apr_pct, None);
+                    assert_eq!(row.l2_fee_breakeven_hours, None);
+                    assert_eq!(row.funding_warnings.len(), 1);
+                }
+            }
+        }
         books.insert(book_key(&short), Ok(book(249.)));
         let report = evaluate_preflight(
             &config,

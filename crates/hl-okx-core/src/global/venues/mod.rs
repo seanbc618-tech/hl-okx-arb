@@ -11,6 +11,13 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Signed live funding rate and its settlement interval.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveFundingQuote {
+    pub funding_rate_period: f64,
+    pub funding_interval_hours: f64,
+}
+
 /// Public discovery and depth for one venue or builder.
 pub trait GlobalVenueAdapter: Send + Sync {
     fn id(&self) -> GlobalVenueId;
@@ -28,6 +35,13 @@ pub trait GlobalVenueAdapter: Send + Sync {
         self.instrument_kind() != super::InstrumentKind::Oracle
     }
     fn fetch_snapshot(&self, cfg: &Config, client: &PublicClient) -> Result<VenueSnapshot>;
+    fn fetch_live_funding(
+        &self,
+        _client: &PublicClient,
+        _venue_symbol: &str,
+    ) -> Result<Option<LiveFundingQuote>> {
+        Ok(None)
+    }
     fn fetch_l2_book(
         &self,
         client: &PublicClient,

@@ -2408,3 +2408,36 @@ fn global_preflight_prevalidates_without_output() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("historical artifacts"));
 }
+
+#[test]
+fn global_doctor_reports_offline_and_guards_output_path() {
+    let temp = Temp::new();
+    let out = run(cli().arg("global-doctor"));
+    success(&out);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout)
+            .matches("| PASS |")
+            .count(),
+        5
+    );
+    let reports = temp.0.join("doctor");
+    let out = run(cli()
+        .args(["global-doctor", "--json", "--reports-dir"])
+        .arg(&reports));
+    success(&out);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["ok"], true);
+    assert_eq!(doc["orders_submitted"], false);
+    let dir = fs::read_dir(reports)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let saved: Value =
+        serde_json::from_slice(&fs::read(dir.join("global_doctor.json")).unwrap()).unwrap();
+    assert_eq!(doc, saved);
+    assert!(dir.join("global_doctor.md").is_file());
+    let out = run(cli().args(["global-doctor", "--reports-dir", "paper/reports"]));
+    assert!(!out.status.success());
+}
