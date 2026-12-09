@@ -2231,3 +2231,54 @@ fn global_walk_forward_replays_folds_offline_and_prevalidates() {
     );
     assert!(!dest.exists());
 }
+
+#[test]
+fn global_scorecard_replays_offline_and_prevalidates() {
+    let temp = Temp::new();
+    let closes: Vec<_> = (0..24)
+        .map(|h| serde_json::json!({"ts_ms":h*3_600_000_i64,"close":100}))
+        .collect();
+    let fixture = serde_json::json!({"archives":[{"carry":{"canonical_asset":"BTC","long_venue":"hl_perp",
+        "short_venue":"lighter","long_symbol":"BTC","short_symbol":"BTC","start_ms":0,
+        "end_ms":86400000,"days":1,"long_taker_bps":0,"short_taker_bps":0,"long_funding":[],
+        "short_funding":[{"ts_ms":3600000,"rate":0.005}]},
+        "long_candles":closes,"short_candles":closes}]});
+    let archive = temp.write("basis.json", &fixture.to_string());
+    let reports = temp.0.join("scorecard");
+    for options in [
+        vec!["--window-days", "0"],
+        vec!["--max-dd-bps", "0"],
+        vec!["--min-persistence-pct", "101"],
+    ] {
+        let out = run(cli()
+            .args(["global-scorecard", "--archive-file"])
+            .arg(&archive)
+            .args(options)
+            .arg("--reports-dir")
+            .arg(&reports));
+        assert!(!out.status.success());
+        assert!(!reports.exists());
+    }
+    for options in [vec!["--export-csv"], vec!["--reports-dir", "paper/reports"]] {
+        let out = run(cli()
+            .args(["global-scorecard", "--archive-file"])
+            .arg(&archive)
+            .args(options));
+        assert!(!out.status.success());
+    }
+    let out = run(cli()
+        .args(["global-scorecard", "--archive-file"])
+        .arg(&archive)
+        .args(["--export-csv", "--reports-dir"])
+        .arg(&reports));
+    success(&out);
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["orders_submitted"], false);
+    assert_eq!(doc["rows"][0]["tier"], "tier_a");
+    let dir = Path::new(doc["report_dir"].as_str().unwrap());
+    assert!(dir.join("global_scorecard.json").is_file());
+    assert!(dir.join("global_scorecard.md").is_file());
+    let csv = fs::read_to_string(dir.join("global_scorecard.csv")).unwrap();
+    assert_eq!(csv.lines().count(), 2);
+    assert!(csv.contains("BTC,hl_perp,lighter,tier_a"));
+}

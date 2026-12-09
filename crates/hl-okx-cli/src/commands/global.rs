@@ -615,3 +615,43 @@ pub(crate) fn global_walk_forward(args: GlobalWalkForwardArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalScorecardArgs {
+    #[arg(long, required = true)]
+    archive_file: Vec<PathBuf>,
+    #[arg(long, default_value_t = 7)]
+    window_days: u32,
+    #[arg(long, default_value_t = 4.0)]
+    extra_slip_bps: f64,
+    #[arg(long, default_value_t = 2.0, allow_negative_numbers = true)]
+    min_apr_pct: f64,
+    #[arg(long, default_value_t = 50.0)]
+    max_dd_bps: f64,
+    #[arg(long, default_value_t = 60.0)]
+    min_persistence_pct: f64,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+    #[arg(long)]
+    export_csv: bool,
+}
+
+pub(crate) fn global_scorecard(args: GlobalScorecardArgs) -> Result<i32> {
+    use hl_okx_core::global::scorecard::{run_scorecard, ScorecardConfig};
+    let config = ScorecardConfig {
+        window_days: args.window_days,
+        extra_slip_bps: args.extra_slip_bps,
+        min_apr_pct: args.min_apr_pct,
+        max_dd_bps: args.max_dd_bps,
+        min_persistence_pct: args.min_persistence_pct,
+        export_csv: args.export_csv,
+    };
+    let report = run_scorecard(
+        &load_config(None)?,
+        &args.archive_file,
+        &config,
+        args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}

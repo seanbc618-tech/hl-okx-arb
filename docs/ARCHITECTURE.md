@@ -181,3 +181,8 @@ candle open timestamps to close timestamps. The historical registries cover
 The walk-forward fee scheduler passes selected pair turnover costs to the
 shared portfolio accumulator, which books final liquidation on the last
 mark. Training may rank by funding APR while retaining combined risk gates.
+
+`global/scorecard.rs` reuses the basis portfolio archive loader and basis carry
+evaluator to score each pair independently offline. It ranks historical funding
+persistence, basis risk, cost efficiency, and return quality, and reports the
+blocking gates for each tier assignment.

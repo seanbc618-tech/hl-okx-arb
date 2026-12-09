@@ -299,3 +299,13 @@ initial entry and final liquidation. Turnover sums one-way changes in pair
 notional. Basis marks and funding attribution still use each fold's own
 hourly slice. This option changes costs and does not stitch a continuous
 position price series across fold boundaries.
+
+### `global-scorecard`
+
+Replay one or more basis matrix bundles with repeatable `--archive-file <PATH>`.
+Adjust funding persistence with `--window-days` (7), round-trip slippage with
+`--extra-slip-bps` (4), and Tier A gates with `--min-apr-pct` (2),
+`--max-dd-bps` (50), and `--min-persistence-pct` (60). Persistence counts complete
+non-overlapping windows, using the full held interval when it is shorter than one window.
+The four pillar scores and failed Tier A gates are included in the JSON.
+Optional `--reports-dir` saves JSON and Markdown. Add `--export-csv` to also save CSV.

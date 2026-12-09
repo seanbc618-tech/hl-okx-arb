@@ -1136,3 +1136,99 @@ fn basis_portfolio_conservation_cap_and_diversification_invariants() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn scorecard_bounds_tier_gates_and_determinism_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::{
+            basis_carry::{BasisCarryArchive, CandlePoint},
+            carry::{CarryArchive, FundingPoint},
+            scorecard::{score_basis_archives, DeployTier, ScorecardConfig},
+        },
+        timeutil::{DAY_MS, HOUR_MS},
+    };
+    for scenario in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(1024 + scenario));
+        let mut archives = Vec::new();
+        for asset in ["BTC", "ETH", "SOL"] {
+            let mut short_candles = Vec::new();
+            let mut long_candles = Vec::new();
+            let mut short_funding = Vec::new();
+            for hour in 0..48 {
+                let ts_ms = hour * HOUR_MS;
+                let close = rng.range(99., 101.);
+                if hour < 2 || rng.choice(20) != 0 {
+                    long_candles.push(CandlePoint { ts_ms, close });
+                    short_candles.push(CandlePoint {
+                        ts_ms,
+                        close: close * rng.range(0.999, 1.001),
+                    });
+                }
+                short_funding.push(FundingPoint {
+                    ts_ms,
+                    rate: rng.range(-0.0005, 0.001),
+                });
+            }
+            archives.push(BasisCarryArchive {
+                carry: CarryArchive {
+                    canonical_asset: asset.into(),
+                    long_venue: "hl_perp".into(),
+                    short_venue: "lighter".into(),
+                    long_symbol: asset.into(),
+                    short_symbol: asset.into(),
+                    start_ms: 0,
+                    end_ms: 2 * DAY_MS,
+                    days: 2,
+                    long_taker_bps: rng.range(0., 10.),
+                    short_taker_bps: 0.,
+                    long_funding: vec![],
+                    short_funding,
+                },
+                long_candles,
+                short_candles,
+            });
+        }
+        let cfg = ScorecardConfig {
+            window_days: 1 + rng.choice(3) as u32,
+            extra_slip_bps: rng.range(0., 20.),
+            min_apr_pct: rng.range(-2., 50.),
+            max_dd_bps: rng.range(1., 100.),
+            min_persistence_pct: rng.range(0., 100.),
+            export_csv: false,
+        };
+        let report = score_basis_archives(&archives, &cfg)?;
+        assert_eq!(
+            report.tier_a_count + report.tier_b_count + report.tier_c_count,
+            report.total_pairs
+        );
+        for row in &report.rows {
+            let scores = [
+                row.persistence_score,
+                row.basis_risk_score,
+                row.cost_efficiency_score,
+                row.return_quality_score,
+            ];
+            assert!(scores.iter().all(|v| (0. ..=25.).contains(v)));
+            assert!((0. ..=100.).contains(&row.total_score));
+            assert!((scores.iter().sum::<f64>() - row.total_score).abs() < 1e-9);
+            let passes = row.total_score >= 70.
+                && row.combined_net_apr_pct >= cfg.min_apr_pct
+                && row.funding_net_apr_pct > 0.
+                && row.combined_max_dd_bps <= cfg.max_dd_bps
+                && row.funding_persistence_pct >= cfg.min_persistence_pct
+                && row.coverage_pct >= 95.;
+            assert_eq!(row.tier == DeployTier::TierA, passes);
+            assert_eq!(row.blocking_gates.is_empty(), passes);
+        }
+        for i in (1..archives.len()).rev() {
+            archives.swap(i, rng.choice((i + 1) as u64) as usize);
+        }
+        assert_eq!(
+            serde_json::to_vec(&report)?,
+            serde_json::to_vec(&score_basis_archives(&archives, &cfg)?)?
+        );
+        archives[0].carry.canonical_asset = "SKHYNIX".into();
+        assert!(score_basis_archives(&archives, &cfg).is_err());
+    }
+    Ok(())
+}

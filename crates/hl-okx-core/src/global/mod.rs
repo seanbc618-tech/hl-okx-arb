@@ -11,6 +11,7 @@ pub mod portfolio;
 pub mod report;
 pub mod risk;
 pub mod scan;
+pub mod scorecard;
 pub mod scoring;
 pub mod shadow;
 pub mod venues;
