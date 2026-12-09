@@ -19,7 +19,7 @@ Where supported, `--reports-dir <DIR>` specifies the parent for a fresh `run_*` 
 | `replay-l2` | Repeatable required `--input <PATH>`. Optional inclusive `--start-ms <i64>` and `--end-ms <i64>` (Unix milliseconds). Optional `--strategy <NAME>`, `--compare-strategies`, `--entry-bps-grid <CSV>`, `--export-csv`, `--reports-dir <DIR>`. CSV export adds frame equity and simulated trade/funding ledgers, with separate files for each batch outcome. Funding amounts use native settlement currency. Compare conflicts with an explicit strategy and runs `hl_okx_basis`, `funding_carry`, and `patient_funding_carry`. Grid values must be finite and can only tighten the active floors. |
 | `paper-report` | Required `--run-dir <DIR>`. Repeatable `--compare-dir <DIR>` enables multi-run comparison. Optional `--reports-dir <DIR>`. The single-run report includes the stop reason when the event records one. The JSON `anomalies` block and Markdown `## Anomalies` section highlight slow polls, the longest gap, the deepest drawdown episode, and error-heavy hours. |
 | `scan` | `--watch`, `--duration-seconds <N>` (300), `--interval-seconds <N>` (15), `--reports-dir <DIR>`. Duration and interval apply to watch mode. Without watch it takes a single public scan. |
-| `global-scan` | Repeat `--venue <NAME>` or omit it to scan `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `dydx_perp`, `backpack_perp`, `kraken_perp`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, `bitfinex_perp`, `whitebit_perp`, `weex_perp`, `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, and `kucoin_spot` (30 venues). Repeat `--hip3-dex <DEX>` to scan multiple builders (default `xyz`, duplicate names are rejected). Use repeatable `--asset-class <CLASS>` (crypto, equity, pre_ipo, etf, commodity, fx) or `--asset <SYMBOL>`, `--notional-usd <USD>` (1000), and `--verify-top <N>` (10, set 0 for indicative rankings only). `--max-index-diverge-bps <BPS>` (50) sets the index or fallback reference divergence threshold. `--clean-only` excludes missing or divergent references, other comparability hazards, and RWA market-hours warnings. Optional `--reports-dir <DIR>` saves JSON and Markdown. |
+| `global-scan` | Repeat `--venue <NAME>` or omit it to scan `ondo_perp`, `ondo_spot`, `hl_hip3`, `lighter`, `paradex`, `aster`, `ostium`, `hl_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `dydx_perp`, `backpack_perp`, `kraken_perp`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, `bitfinex_perp`, `whitebit_perp`, `weex_perp`, `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, `kucoin_spot`, `coinbase_spot`, and `kraken_spot` (32 venues). Repeat `--hip3-dex <DEX>` to scan multiple builders (default `xyz`, duplicate names are rejected). Use repeatable `--asset-class <CLASS>` (crypto, equity, pre_ipo, etf, commodity, fx) or `--asset <SYMBOL>`, `--notional-usd <USD>` (1000), and `--verify-top <N>` (10, set 0 for indicative rankings only). `--max-index-diverge-bps <BPS>` (50) sets the index or fallback reference divergence threshold. `--clean-only` excludes missing or divergent references, other comparability hazards, and RWA market-hours warnings. Optional `--reports-dir <DIR>` saves JSON and Markdown. |
 | `global-watch` | Uses the same filters (including repeatable `--hip3-dex`, `--clean-only`, and `--max-index-diverge-bps`), USD notional, and verification limit as `global-scan`. Adds `--duration-seconds` (300) and `--interval-seconds` (15). Writes sample JSONL and persistence reports to a fresh run directory under optional `--reports-dir <DIR>`. |
 | `global-watch-report` | Repeat required `--input <PATH>` for separate global watch JSONL sessions. Optional `--reports-dir <DIR>`. Writes offline persistence, per-session, and hourly summaries. |
 | `watch-report` | Required repeatable `--input <PATH>`. Optional `--reports-dir <DIR>`. Each file is a separate session. The report shows each session’s Beijing-time window, sample health, longest gap, clearing observations, and best pair. |
@@ -114,7 +114,7 @@ fallback divergence are available as `reference_price_source` and
 ## `global-carry`
 
 Evaluate settled historical funding on constant USD notional. Live mode supports
-`ondo_spot`, `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, and `kucoin_spot` (long only), plus `ondo_perp`, `hl_hip3`, `hl_perp`, `aster`,
+`ondo_spot`, `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, `kucoin_spot`, `coinbase_spot`, and `kraken_spot` (long only), plus `ondo_perp`, `hl_hip3`, `hl_perp`, `aster`,
 `bitget_perp`, `gate_perp`, `lighter`, `bybit_perp`, `okx_perp`,
 `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, `kraken_perp`, `dydx_perp`, and `backpack_perp`. The window is 1–90 days (default 14).
 Use `--hip3-dex` (default `xyz`) or `--long-symbol` and `--short-symbol`
@@ -180,7 +180,7 @@ for visibility. Exclusions use `long_venue_cap_reached` and
 Combine hourly close-to-close price basis and settled funding for equal base
 units. Live public hourly candles were verified for `hl_hip3`, `hl_perp`,
 `aster`, `bitget_perp`, `bybit_perp`, `okx_perp`, `gate_perp`,
-`lighter`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, `kraken_perp`, `dydx_perp`, `backpack_perp`, `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, and `kucoin_spot`. Ondo Spot and Perps candle routes returned
+`lighter`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, `kraken_perp`, `dydx_perp`, `backpack_perp`, `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, `kucoin_spot`, and `coinbase_spot`. Ondo Spot and Perps candle routes returned
 HTTP 401 and are unsupported in live mode. Offline archives can supply observed
 Ondo closes. Prices must be expressed in comparable USD or USD-stablecoin quote
 units. The calculation applies no historical FX conversion.
@@ -249,7 +249,7 @@ notional, 4 bps extra slippage and HIP-3 builder `xyz`. The matrix fetches
 each venue symbol once and reports unavailable pairs as skips. Rows rank by
 combined net APR, then lower drawdown and pair identity. Calmar uses the
 combined hourly close drawdown. The verified Binance history endpoints
-and subsequent venue additions bring support to 25 carry venues and 23 basis venues. Bitfinex status snapshots and Paradex continuous funding index updates are excluded from historical carry.
+and subsequent venue additions bring support to 27 carry venues and 24 basis venues. Bitfinex status snapshots and Paradex continuous funding index updates are excluded from historical carry.
 
 ```sh
 ./paper/run.sh global-basis-matrix --asset BTC --asset ETH --long-venue binance_perp --short-venue hl_perp --reports-dir /tmp/basis-matrix --export-csv
@@ -395,3 +395,8 @@ per pair. It excludes venue maintenance margin and cross-margin offsets.
 Custody shocks use gross reported venue exposure. Historical tails measure
 the change between marks exactly 1, 24 or 168 hours apart. Missing endpoints
 are skipped and an unavailable horizon is reported as null.
+
+Coinbase Exchange discovery uses one public product list and up to six concurrent
+USD major ticker requests. Its Exchange candle windows support 60–90 days.
+Kraken Spot uses bulk USD metadata and tickers and supports zero-funding carry.
+Its public hourly OHLC retention is around 30 days, so it is excluded from basis-MTM.

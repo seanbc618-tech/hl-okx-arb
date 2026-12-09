@@ -29,6 +29,7 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "hl_perp",
     "aster",
     "binance_perp",
+    "coinbase_spot",
     "binance_spot",
     "okx_spot",
     "bybit_spot",
@@ -487,6 +488,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
                 );
                 Ok(point)
             }
+            "coinbase_spot" => close_point(&r[0], &r[4], true),
             "gate_spot" | "kucoin_spot" => close_point(&r[0], &r[2], true),
             "extended_perp" => close_point(&r["T"], &r["c"], false),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
@@ -504,13 +506,14 @@ fn fetch_candle_pages(
 ) -> Result<Vec<CandlePoint>> {
     // Request by open time, then filter and join by close time.
     let mut cursor = (start.div_euclid(HOUR_MS) - 1) * HOUR_MS;
+    let page_hours = if venue == "coinbase_spot" { 288 } else { 96 };
     let end_open = (end - 1).div_euclid(HOUR_MS) * HOUR_MS;
     let mut result = Vec::new();
     for _ in 0..32 {
         if cursor >= end_open {
             return Ok(result);
         }
-        let next = (cursor + 96 * HOUR_MS).min(end_open);
+        let next = (cursor + page_hours * HOUR_MS).min(end_open);
         ensure!(next > cursor, "candle cursor did not advance");
         // Bitget rounds the end down and can return a trailing window that
         // excludes the start. Pad the start and trim the overlapping end.
@@ -559,6 +562,11 @@ fn fetch_candles(
             "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
             "mexc_perp"=>format!("https://contract.mexc.com/api/v1/contract/kline/{symbol}?interval=Min60&start={}&end={}",from/1000,last/1000),
+            "coinbase_spot"=>{
+                let iso = |t| DateTime::<Utc>::from_timestamp_millis(t)
+                    .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)).context("invalid Coinbase candle timestamp");
+                format!("https://api.exchange.coinbase.com/products/{symbol}/candles?granularity=3600&start={}&end={}",iso(from)?,iso(to)?)
+            }
             "binance_spot"=>format!("https://api.binance.com/api/v3/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=1000"),
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
@@ -929,6 +937,11 @@ mod tests {
             "mexc_perp" => {
                 json!({"success":true,"code":0,"data":{"time":times.iter().map(|t| t/1000).collect::<Vec<_>>(),"close":closes}})
             }
+            "coinbase_spot" => json!(times
+                .iter()
+                .rev()
+                .map(|t| json!([t / 1000, 98, 103, 100, 101, 2]))
+                .collect::<Vec<_>>()),
             "aster" | "binance_perp" | "binance_spot" => json!(positional),
             "okx_perp" | "okx_spot" => json!({"code":"0","data":positional}),
             "bitget_spot" | "bitget_perp" => json!({"code":"00000","data":positional}),
@@ -1014,16 +1027,29 @@ mod tests {
                 calls += 1;
                 let times: Vec<_> = if venue == "bitget_perp" {
                     (from + HOUR_MS..=to).step_by(HOUR_MS as usize).collect()
+                } else if venue == "coinbase_spot" {
+                    (from - HOUR_MS..=to).step_by(HOUR_MS as usize).collect()
                 } else if venue == "bitget_spot" {
                     // The endpoint returns the trailing 200 opens before endTime.
                     (to - 200 * HOUR_MS..to).step_by(HOUR_MS as usize).collect()
                 } else {
                     (from..to).step_by(HOUR_MS as usize).collect()
                 };
-                assert!(times.len() <= if venue == "bitget_spot" { 200 } else { 100 });
+                assert!(
+                    times.len()
+                        <= match venue {
+                            "coinbase_spot" => 300,
+                            "bitget_spot" => 200,
+                            _ => 100,
+                        }
+                );
                 Ok(page(venue, times))
             })?;
-            assert_eq!(calls, 23, "{venue}");
+            assert_eq!(
+                calls,
+                if venue == "coinbase_spot" { 8 } else { 23 },
+                "{venue}"
+            );
             points.sort_by_key(|point| point.ts_ms);
             assert_eq!(
                 points.iter().map(|p| p.ts_ms).collect::<Vec<_>>(),

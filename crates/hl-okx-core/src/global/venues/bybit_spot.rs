@@ -27,7 +27,7 @@ fn parse(cfg: &Config, doc: &Value) -> Result<VenueSnapshot> {
         if ["UP", "DOWN"].iter().any(|suffix| asset.strip_suffix(suffix).is_some_and(|root| assets.contains(root))) {
             return None;
         }
-        let mut q = spot_quote(cfg, id, symbol, asset, positive(&r["bid1Price"])?, positive(&r["ask1Price"])?)?;
+        let mut q = spot_quote(cfg, id, symbol, asset, "USDT", positive(&r["bid1Price"])?, positive(&r["ask1Price"])?)?;
         q.quote_volume_24h = positive(&r["turnover24h"]);
         q.ts_ms = doc["time"].as_i64();
         Some(q)

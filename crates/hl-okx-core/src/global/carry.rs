@@ -114,6 +114,8 @@ pub struct CarryReport {
 }
 
 pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
+    "coinbase_spot",
+    "kraken_spot",
     "ondo_spot",
     "binance_spot",
     "okx_spot",
@@ -364,6 +366,15 @@ impl CarryRequest {
         let asset = self.asset.trim().to_ascii_uppercase();
         let symbol = |venue: &str, override_symbol: &Option<String>| {
             override_symbol.clone().unwrap_or_else(|| match venue {
+                "coinbase_spot" => format!("{asset}-USD"),
+                "kraken_spot" => format!(
+                    "{}USD",
+                    match asset.as_str() {
+                        "BTC" => "XBT",
+                        "DOGE" => "XDG",
+                        _ => asset.as_str(),
+                    }
+                ),
                 "ondo_spot" => format!("{asset}-USDC"),
                 "binance_spot" | "bybit_spot" | "bitget_spot" => format!("{asset}USDT"),
                 "gate_spot" => format!("{asset}_USDT"),

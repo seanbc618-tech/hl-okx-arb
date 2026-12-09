@@ -20,7 +20,7 @@ fn parse(cfg: &Config, doc: &Value) -> Result<VenueSnapshot> {
     let id = GlobalVenueId::OkxSpot;
     Ok(snapshot(id.as_str(), data(doc)?.iter().filter_map(|r| {
         let symbol = r["instId"].as_str()?;
-        let mut q = spot_quote(cfg,id,symbol,base(symbol)?,positive(&r["bidPx"])?,positive(&r["askPx"])?)?;
+        let mut q = spot_quote(cfg,id,symbol,base(symbol)?, "USDT",positive(&r["bidPx"])?,positive(&r["askPx"])?)?;
         q.ts_ms = r["ts"].as_str().and_then(|ts| ts.parse().ok());
         Some(q)
     })))

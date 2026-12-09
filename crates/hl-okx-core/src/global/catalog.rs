@@ -44,6 +44,12 @@ fn capability(adapter: &dyn GlobalVenueAdapter) -> VenueCapability {
         supports_historical_basis_carry: basis,
         default_taker_fee_bps: id.default_taker_fee_bps(),
         notes: match venue_kind {
+            InstrumentKind::Spot if venue_id == "kraken_spot" => {
+                "Fiat USD spot; public hourly OHLC is limited to about 30 days."
+            }
+            InstrumentKind::Spot if venue_id == "coinbase_spot" => {
+                "Fiat USD spot majors with public hourly candles."
+            }
             InstrumentKind::Spot => "Spot, long-only for carry with zero funding.",
             InstrumentKind::Oracle => "Public oracle quotes without an L2 order book.",
             InstrumentKind::Perpetual if basis => {

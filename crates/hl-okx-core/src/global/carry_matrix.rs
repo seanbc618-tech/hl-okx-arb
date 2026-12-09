@@ -504,6 +504,8 @@ mod tests {
             "gate_spot",
             "bitget_spot",
             "kucoin_spot",
+            "coinbase_spot",
+            "kraken_spot",
         ] {
             let request = CarryMatrixConfig {
                 assets: vec!["BTC".into()],

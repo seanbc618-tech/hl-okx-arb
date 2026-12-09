@@ -62,6 +62,8 @@ impl GlobalVenueId {
             | Self::BybitSpot
             | Self::BitgetSpot
             | Self::KucoinSpot
+            | Self::CoinbaseSpot
+            | Self::KrakenSpot
             | Self::GateSpot => InstrumentKind::Spot,
             Self::Ostium => InstrumentKind::Oracle,
             _ => InstrumentKind::Perpetual,
@@ -139,16 +141,29 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     let venue = venue.to_ascii_lowercase();
     let upper = raw.trim().to_ascii_uppercase();
+    if venue == "kraken_spot" && upper.ends_with(".D") {
+        return None;
+    }
     let mut base = upper
         .rsplit_once(':')
         .map_or(upper.as_str(), |(_, rhs)| rhs);
     if let Some((left, right)) = base.split_once('/') {
-        if currency(left) && currency(right) {
+        if venue != "kraken_spot" && currency(left) && currency(right) {
             base = base.trim();
             let pair = base.replace('/', "");
             return (!banned(left) && !banned(right) && !banned(&pair)).then_some(pair);
         }
         base = left;
+    }
+    if venue == "kraken_spot" && !upper.contains('/') {
+        base = match base {
+            "XXBTZUSD" => "XBT",
+            "XXDGZUSD" => "XDG",
+            _ => base
+                .strip_suffix("USD")
+                .filter(|b| !b.ends_with('-'))
+                .unwrap_or(base),
+        };
     }
     if venue == "whitebit_perp" {
         base = upper.strip_suffix("_PERP").unwrap_or(base);
@@ -211,6 +226,14 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             }
         }
     }
+    if matches!(venue.as_str(), "kraken_spot" | "coinbase_spot")
+        && ["2L", "2S", "3L", "3S", "5L", "5S"].iter().any(|suffix| {
+            base.strip_suffix(suffix)
+                .is_some_and(|root| !root.is_empty())
+        })
+    {
+        return None;
+    }
     // Venue namespaces and product suffixes can conceal a banned underlying.
     // Use the underlying only for the blacklist check, preserving product identity.
     let leveraged_underlying = base.strip_prefix("CSOP").and_then(|ticker| {
@@ -228,9 +251,8 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     let wrapped_underlying = match venue.as_str() {
         "mexc_perp" => base.strip_suffix("STOCK"),
         "bingx_perp" => ncsk_underlying(),
-        "bybit_spot" | "gate_spot" | "bitget_spot" | "kucoin_spot" => {
-            base.strip_suffix("STOCK").or_else(ncsk_underlying)
-        }
+        "bybit_spot" | "gate_spot" | "bitget_spot" | "kucoin_spot" | "coinbase_spot"
+        | "kraken_spot" => base.strip_suffix("STOCK").or_else(ncsk_underlying),
         _ => None,
     };
     if leveraged_underlying.is_some_and(&banned) || wrapped_underlying.is_some_and(&banned) {
@@ -246,6 +268,14 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
+        ("kraken_spot", "XBT") => "BTC",
+        ("kraken_spot", "XDG") => "DOGE",
+        ("kraken_spot" | "coinbase_spot", "CAT") => "CAT.CRYPTO",
+        ("kraken_spot" | "coinbase_spot", "SPX") => "SPX.CRYPTO",
+        ("kraken_spot" | "coinbase_spot", "CVX") => "CVX.CRYPTO",
+        ("kraken_spot" | "coinbase_spot", "BB") => "BB.CRYPTO",
+        ("kraken_spot", "AI") => "KRAKEN.AI.SPOT",
+        ("kraken_spot", "ON") => "KRAKEN.ON.SPOT",
         (
             "okx_spot" | "bybit_spot" | "gate_spot" | "bitget_spot" | "kucoin_spot" | "mexc_perp"
             | "weex_perp",
@@ -511,6 +541,11 @@ mod live_identity_tests {
             ("AIUSDT", "binance_spot", "BINANCE.AI"),
             ("AI-USDT", "okx_spot", "OKX.AI.SPOT"),
             ("HK50_USDT", "gate_perp", "GATE.HK50"),
+            ("XXBTZUSD", "kraken_spot", "BTC"),
+            ("XBT/USD", "kraken_spot", "BTC"),
+            ("XDG/USD", "kraken_spot", "DOGE"),
+            ("XDGUSD", "kraken_spot", "DOGE"),
+            ("CVXUSD", "kraken_spot", "CVX.CRYPTO"),
             ("CATUSDT", "bybit_spot", "CAT.CRYPTO"),
             ("CAT_USDT", "gate_spot", "CAT.CRYPTO"),
             ("ACN-USDT", "kucoin_spot", "ACN.AITECH"),

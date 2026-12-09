@@ -19,7 +19,7 @@ fn parse(cfg: &Config, doc: &Value) -> Result<VenueSnapshot> {
         if number(&r["etf_leverage"]).is_some_and(|v| v != 0.) {
             return None;
         }
-        let mut q = spot_quote(cfg, id, symbol, base(symbol)?, positive(&r["highest_bid"])?, positive(&r["lowest_ask"])?)?;
+        let mut q = spot_quote(cfg, id, symbol, base(symbol)?, "USDT", positive(&r["highest_bid"])?, positive(&r["lowest_ask"])?)?;
         q.quote_volume_24h = positive(&r["quote_volume"]);
         Some(q)
     })))

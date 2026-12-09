@@ -49,6 +49,7 @@ pub(super) fn spot_quote(
     id: GlobalVenueId,
     symbol: &str,
     asset: &str,
+    quote_currency: &str,
     bid: f64,
     ask: f64,
 ) -> Option<MarketQuote> {
@@ -78,7 +79,7 @@ pub(super) fn spot_quote(
         id,
         id.as_str(),
         symbol,
-        "USDT",
+        quote_currency,
         InstrumentKind::Spot,
         bid,
         ask,

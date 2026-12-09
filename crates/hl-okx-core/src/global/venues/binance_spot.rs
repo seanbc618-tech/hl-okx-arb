@@ -29,7 +29,7 @@ fn parse(cfg: &Config, info: &Value, tickers: &Value) -> Result<VenueSnapshot> {
             asset.strip_suffix(suffix).is_some_and(|underlying| listings.contains(format!("{underlying}USDT").as_str()))) {
             return None;
         }
-        spot_quote(cfg, id, symbol, asset, positive(&r["bidPrice"])?, positive(&r["askPrice"])?)
+        spot_quote(cfg, id, symbol, asset, "USDT", positive(&r["bidPrice"])?, positive(&r["askPrice"])?)
     })))
 }
 
