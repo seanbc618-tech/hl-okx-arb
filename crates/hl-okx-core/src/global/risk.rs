@@ -1,13 +1,25 @@
 //! Pure cross-venue comparability and carry diagnostics.
 
-use super::{scoring::Opportunity, AssetClass};
+use super::{scoring::Opportunity, AssetClass, InstrumentKind};
 use serde::Serialize;
 
 pub const DEFAULT_MAX_INDEX_DIVERGE_BPS: f64 = 50.0;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferencePriceSource {
+    Index,
+    Mark,
+    SpotMid,
+    Mixed,
+    Missing,
+}
+
 #[derive(Debug, Serialize)]
 pub struct RiskAssessment {
     pub index_divergence_bps: Option<f64>,
+    pub reference_divergence_bps: Option<f64>,
+    pub reference_price_source: ReferencePriceSource,
     pub warnings: Vec<String>,
     pub has_comparability_hazard: bool,
 }
@@ -37,24 +49,67 @@ pub fn assess_opportunity(opportunity: &Opportunity, max_index_diverge_bps: f64)
         .quote_currency
         .eq_ignore_ascii_case(&short.quote_currency)
         || (usd_like(&long.quote_currency) && usd_like(&short.quote_currency));
-    let index_divergence_bps = long
-        .index_price
-        .zip(short.index_price)
-        .filter(|&(a, b)| comparable_units && a.is_finite() && b.is_finite() && a > 0.0 && b > 0.0)
-        .map(|(a, b)| (a - b).abs() / (a / 2.0 + b / 2.0) * 10_000.0)
-        .filter(|v| v.is_finite());
+    let positive = |price: f64| price.is_finite() && price > 0.0;
+    let divergence = |(a, b): (f64, f64)| {
+        if !comparable_units
+            || long.quote_currency.trim().is_empty()
+            || !positive(a)
+            || !positive(b)
+        {
+            return None;
+        }
+        let result = (a - b).abs() / (a / 2.0 + b / 2.0) * 10_000.0;
+        result.is_finite().then_some(result)
+    };
+    let reference = |leg: &super::MarketQuote| {
+        use ReferencePriceSource::*;
+        if let Some(value) = leg.index_price.filter(|v| positive(*v)) {
+            Some((value, Index))
+        } else if let Some(value) = leg.mark_price.filter(|v| positive(*v)) {
+            Some((value, Mark))
+        } else if leg.instrument_kind == InstrumentKind::Spot
+            && positive(leg.bid)
+            && positive(leg.ask)
+            && leg.ask >= leg.bid
+        {
+            Some((leg.bid / 2.0 + leg.ask / 2.0, SpotMid))
+        } else {
+            None
+        }
+    };
+    let index_divergence_bps = long.index_price.zip(short.index_price).and_then(divergence);
+    let (reference_divergence_bps, reference_price_source) =
+        match reference(long).zip(reference(short)) {
+            Some(((a, source_a), (b, source_b))) => {
+                let measured = divergence((a, b));
+                let source = if measured.is_none() {
+                    ReferencePriceSource::Missing
+                } else if source_a == source_b {
+                    source_a
+                } else {
+                    ReferencePriceSource::Mixed
+                };
+                (measured, source)
+            }
+            None => (None, ReferencePriceSource::Missing),
+        };
     let diverged = index_divergence_bps.is_some_and(|d| d > max_index_diverge_bps);
+    let missing = reference_divergence_bps.is_none();
+    let fallback_diverged = index_divergence_bps.is_none()
+        && reference_divergence_bps.is_some_and(|d| d > max_index_diverge_bps);
     let pre_ipo = opportunity.asset_class == AssetClass::PreIpo;
     let commodity = opportunity.asset_class == AssetClass::Commodity;
     // One entry per condition, in lexical order.
     let warnings = [
         ("commodity_roll_risk", commodity),
         ("index_oracle_diverged", diverged),
+        ("missing_reference_price", missing),
         ("pre_ipo_contract", pre_ipo),
         (
             "quote_currency_mismatch",
             opportunity.quote_currency_mismatch,
         ),
+        ("reference_price_diverged", fallback_diverged),
         ("rwa_market_hours", opportunity.market_hours_warning),
     ]
     .into_iter()
@@ -63,8 +118,10 @@ pub fn assess_opportunity(opportunity: &Opportunity, max_index_diverge_bps: f64)
     .collect();
     RiskAssessment {
         index_divergence_bps,
+        reference_divergence_bps,
+        reference_price_source,
         warnings,
-        has_comparability_hazard: diverged || pre_ipo || commodity,
+        has_comparability_hazard: diverged || missing || fallback_diverged || pre_ipo || commodity,
     }
 }
 
@@ -117,6 +174,7 @@ mod tests {
             o.short_leg.index_price = index;
             assert_eq!(assess_opportunity(&o, 0.).index_divergence_bps, None);
         }
+        o.short_leg.mark_price = None;
         o.asset_class = AssetClass::PreIpo;
         o.market_hours_warning = true;
         let pre_ipo = assess_opportunity(&o, 0.);
@@ -124,6 +182,7 @@ mod tests {
         assert_eq!(
             pre_ipo.warnings,
             [
+                "missing_reference_price",
                 "pre_ipo_contract",
                 "quote_currency_mismatch",
                 "rwa_market_hours"
@@ -135,11 +194,57 @@ mod tests {
             commodity.warnings,
             [
                 "commodity_roll_risk",
+                "missing_reference_price",
                 "quote_currency_mismatch",
                 "rwa_market_hours"
             ]
         );
         assert!(commodity.has_comparability_hazard);
+        Ok(())
+    }
+
+    #[test]
+    fn clean_only_rejects_divergent_marks_and_missing_perp_references() -> Result<()> {
+        let cfg = load_config(None)?;
+        let mut long = quote(OkxPerp, "ZETA", 100., 0., 1., Some(5.));
+        let mut short = quote(BybitPerp, "ZETA", 124., 0., 1., Some(5.));
+        long.index_price = None;
+        short.index_price = None;
+        long.mark_price = Some(100.);
+        short.mark_price = Some(124.);
+        let default = GlobalScanConfig::default();
+        let clean = GlobalScanConfig {
+            clean_only: true,
+            ..default.clone()
+        };
+        for (mark, source, warning) in [
+            (
+                Some(124.),
+                ReferencePriceSource::Mark,
+                "reference_price_diverged",
+            ),
+            (
+                None,
+                ReferencePriceSource::Missing,
+                "missing_reference_price",
+            ),
+        ] {
+            short.mark_price = mark;
+            let quotes = vec![long.clone(), short.clone()];
+            let stage = score(&cfg, quotes.clone(), &default, 0);
+            assert_eq!(stage.spread_opportunities.len(), 2);
+            for opportunity in stage.spread_opportunities {
+                assert_eq!(opportunity.index_divergence_bps, None);
+                assert_eq!(opportunity.reference_price_source, source);
+                assert!(opportunity
+                    .comparability_warnings
+                    .iter()
+                    .any(|w| w == warning));
+            }
+            assert!(score(&cfg, quotes, &clean, 0)
+                .spread_opportunities
+                .is_empty());
+        }
         Ok(())
     }
 
@@ -181,7 +286,10 @@ mod tests {
                 Some(5.),
             );
             let mut short = quote(HlHip3, asset, 101., 0.0001, 1., Some(4.5));
-            long.index_price = Some(100.);
+            long.index_price = (asset != "NVDA").then_some(100.);
+            if asset == "NVDA" {
+                long.mark_price = None;
+            }
             short.index_price = Some(short_reference);
             quotes.extend([long, short]);
         }
@@ -213,6 +321,11 @@ mod tests {
             anyhow::bail!("expected only NVDA")
         };
         assert_eq!(nvda.canonical_asset, "NVDA");
+        assert_eq!(nvda.reference_price_source, ReferencePriceSource::Mixed);
+        assert!(nvda
+            .reference_divergence_bps
+            .is_some_and(|value| value < 50.));
+        assert!(!assess_opportunity(nvda, 50.).has_comparability_hazard);
         assert_eq!(nvda.fee_breakeven_hours, Some(19.));
         assert_eq!(filtered.cash_and_carry_opportunities.len(), 1);
         let book = crate::types::Book {

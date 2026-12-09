@@ -44,6 +44,8 @@ pub struct Opportunity {
     pub executable_both_top: bool,
     pub quote_currency_mismatch: bool,
     pub index_divergence_bps: Option<f64>,
+    pub reference_divergence_bps: Option<f64>,
+    pub reference_price_source: super::risk::ReferencePriceSource,
     pub comparability_warnings: Vec<String>,
     pub fee_breakeven_hours: Option<f64>,
 }
@@ -200,6 +202,8 @@ pub fn score_snapshots(
                         .quote_currency
                         .eq_ignore_ascii_case(&short.quote_currency),
                     index_divergence_bps: None,
+                    reference_divergence_bps: None,
+                    reference_price_source: super::risk::ReferencePriceSource::Missing,
                     comparability_warnings: vec![],
                     fee_breakeven_hours: fee_breakeven_hours(net_spread_bps, funding),
                 };
@@ -210,6 +214,8 @@ pub fn score_snapshots(
                     continue;
                 }
                 opportunity.index_divergence_bps = assessment.index_divergence_bps;
+                opportunity.reference_divergence_bps = assessment.reference_divergence_bps;
+                opportunity.reference_price_source = assessment.reference_price_source;
                 opportunity.comparability_warnings = assessment.warnings;
                 match kind {
                     OpportunityKind::PerpPerp => {

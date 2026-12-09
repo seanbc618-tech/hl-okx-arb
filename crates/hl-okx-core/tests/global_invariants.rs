@@ -286,6 +286,8 @@ fn scoring_directionality_fees_and_clean_only_invariants() -> Result<()> {
                             "index_oracle_diverged"
                                 | "pre_ipo_contract"
                                 | "commodity_roll_risk"
+                                | "missing_reference_price"
+                                | "reference_price_diverged"
                                 | "rwa_market_hours"
                         )
                     });
