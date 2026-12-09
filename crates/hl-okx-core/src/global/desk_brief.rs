@@ -160,6 +160,8 @@ struct Rebalance {
 
 #[derive(Deserialize, Serialize)]
 struct Correlation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pairs: Option<Vec<serde_json::Value>>,
     hourly_increments: usize,
     effective_independent_bets: f64,
     herfindahl_n: f64,

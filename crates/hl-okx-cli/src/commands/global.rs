@@ -1042,3 +1042,81 @@ pub(crate) fn global_correlation(args: GlobalCorrelationArgs) -> Result<i32> {
     );
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalAlertsArgs {
+    #[arg(long)]
+    cycle_dir: Option<PathBuf>,
+    #[arg(long)]
+    desk_brief: Option<PathBuf>,
+    #[arg(long)]
+    walk_forward: Option<PathBuf>,
+    #[arg(long)]
+    stress: Option<PathBuf>,
+    #[arg(long)]
+    correlation: Option<PathBuf>,
+    #[arg(long)]
+    preflight: Option<PathBuf>,
+    #[arg(long)]
+    rebalance: Option<PathBuf>,
+    #[arg(long)]
+    portfolio: Option<PathBuf>,
+    #[arg(long, default_value_t = 0., allow_negative_numbers = true)]
+    min_oos_apr_pct: f64,
+    #[arg(long, default_value_t = 100., allow_negative_numbers = true)]
+    max_oos_dd_bps: f64,
+    #[arg(long, default_value_t = 2., allow_negative_numbers = true)]
+    min_neff: f64,
+    #[arg(long, default_value_t = 40., allow_negative_numbers = true)]
+    max_custody_venue_pct: f64,
+    #[arg(long, default_value_t = 80., allow_negative_numbers = true)]
+    max_quote_mismatch_pct: f64,
+    #[arg(long, default_value_t = 80., allow_negative_numbers = true)]
+    min_preflight_ready_pct: f64,
+    #[arg(long, default_value_t=true, action=clap::ArgAction::Set)]
+    require_stress_within_limit: bool,
+    #[arg(long)]
+    fail_on_critical: bool,
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_alerts(a: GlobalAlertsArgs) -> Result<i32> {
+    use hl_okx_core::global::alerts::{run_alerts, AlertInputs, AlertThresholds, Severity};
+    let r = run_alerts(
+        &AlertInputs {
+            cycle_dir: a.cycle_dir,
+            desk_brief: a.desk_brief,
+            walk_forward: a.walk_forward,
+            stress: a.stress,
+            correlation: a.correlation,
+            preflight: a.preflight,
+            rebalance: a.rebalance,
+            portfolio: a.portfolio,
+        },
+        AlertThresholds {
+            min_oos_apr_pct: a.min_oos_apr_pct,
+            max_oos_dd_bps: a.max_oos_dd_bps,
+            min_neff: a.min_neff,
+            max_custody_venue_pct: a.max_custody_venue_pct,
+            max_quote_mismatch_pct: a.max_quote_mismatch_pct,
+            min_preflight_ready_pct: a.min_preflight_ready_pct,
+            require_stress_within_limit: a.require_stress_within_limit,
+        },
+        &load_config(None)?.repo_root,
+        a.reports_dir.as_deref(),
+    )?;
+    println!(
+        "{}",
+        if a.json {
+            serde_json::to_string_pretty(&r)?
+        } else {
+            r.markdown()?
+        }
+    );
+    Ok(i32::from(
+        a.fail_on_critical && r.overall_status == Severity::Critical,
+    ))
+}

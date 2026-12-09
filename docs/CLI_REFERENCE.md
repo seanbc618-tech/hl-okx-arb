@@ -462,3 +462,17 @@ BingX USDT spot and WOO X USDT perpetuals bring the registry to 40 venues,
 35 historical carry, 32 historical basis, 14 spot, 25 perpetual, and one
 oracle. WOO X bulk marks are indicative. Execution checks use its public
 order book. Both new venues support bounded 90-day BTC hourly history.
+
+`global-stress` includes `quote_depeg_50bps`, `quote_depeg_100bps`, and
+`quote_depeg_200bps` in its market loss limit and reports cross-quote notional.
+
+`global-alerts` accepts `--cycle-dir`, or individual input reports via
+`--desk-brief`, `--walk-forward`, `--stress`, `--correlation`, `--preflight`,
+`--rebalance`, and `--portfolio`. Use `--json` for JSON stdout and
+`--reports-dir` for persisted JSON and Markdown. `--fail-on-critical` returns
+exit code 1 after producing the report. Threshold overrides are
+`--min-oos-apr-pct`, `--max-oos-dd-bps`, `--min-neff`,
+`--max-custody-venue-pct`, `--max-quote-mismatch-pct`,
+`--min-preflight-ready-pct`, and `--require-stress-within-limit <true|false>`.
+`global-cycle` writes both alert files and includes status and counts in its
+manifest, bringing a full run to 19 files.

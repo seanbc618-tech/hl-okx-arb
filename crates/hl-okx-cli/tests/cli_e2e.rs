@@ -2579,8 +2579,8 @@ fn global_stress_is_offline_and_feeds_the_desk_brief() {
     let tmp = Temp::new();
     let p = tmp.write("portfolio.json", r#"{"capital_usd":100000,"allocated_capital_usd":25000,"actual_span_days":30,
         "total_funding_gross_usd":1000,"total_basis_pnl_usd":-100,"total_round_trip_cost_usd":200,"total_combined_net_usd":700,
-        "allocations":[{"long_venue":"spot","short_venue":"perp","notional_usd":25000}],
-        "venue_exposure":{"spot":{"usd":25000},"perp":{"usd":25000}},"asset_exposure":{"BTC":{"usd":25000}},
+        "allocations":[{"long_venue":"binance_spot","short_venue":"lighter","notional_usd":25000}],
+        "venue_exposure":{"binance_spot":{"usd":25000},"lighter":{"usd":25000}},"asset_exposure":{"BTC":{"usd":25000}},
         "hourly_curve":[{"ts_ms":0,"cumulative_net_usd":0},{"ts_ms":3600000,"cumulative_net_usd":-75}]}"#);
     let dest = tmp.0.join("stress");
     let out = run(cli()
@@ -2687,7 +2687,8 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
         let manifest: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(manifest["orders_submitted"], false);
         assert_eq!(manifest["rebalance_approved_turnover_usd"], 25_000.);
-        assert_eq!(manifest["artifacts"].as_object().unwrap().len(), 8);
+        assert_eq!(manifest["artifacts"].as_object().unwrap().len(), 9);
+        assert!(manifest["alerts_status"].is_string());
         assert_eq!(manifest["effective_independent_bets"], 1.);
         assert_eq!(
             manifest["artifacts"]["correlation"],
@@ -2710,6 +2711,8 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
                 bytes.push(fs::read(dir.join(name.as_str().unwrap())).unwrap());
             }
         }
+        assert_eq!(bytes.len(), 19);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 19);
         if let Some(prior) = prior {
             assert_eq!(bytes, prior);
         }
@@ -2789,4 +2792,35 @@ fn global_correlation_offline_modes_and_validation() {
         "historical artifacts",
     );
     assert!(!bad.exists());
+}
+
+#[test]
+fn global_alerts_critical_exit_and_prevalidation() {
+    let temp = Temp::new();
+    let file = temp.write(
+        "preflight.json",
+        r#"{"orders_submitted":false,"targets_requested":2,"targets_ready":0}"#,
+    );
+    let args = || {
+        let mut c = cli();
+        c.args(["global-alerts", "--json", "--preflight"])
+            .arg(&file);
+        c
+    };
+    let out = run(args().arg("--fail-on-critical"));
+    assert_eq!(out.status.code(), Some(1));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["overall_status"], "critical");
+    assert_eq!(report["counts"]["critical"], 1);
+    assert_eq!(run(&mut args()).stdout, out.stdout);
+    let dir = temp.0.join("invalid-alerts");
+    refusal(
+        &run(args().args(["--min-neff", "0", "--reports-dir"]).arg(&dir)),
+        "invalid min-neff",
+    );
+    assert!(!dir.exists());
+    refusal(
+        &run(args().args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
 }

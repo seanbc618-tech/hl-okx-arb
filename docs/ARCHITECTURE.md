@@ -276,3 +276,13 @@ BingX USDT spot and WOO X USDT perpetuals bring the registry to 40 venues,
 35 historical carry, 32 historical basis, 14 spot, 25 perpetual, and one
 oracle. WOO X bulk marks are indicative. Execution checks use its public
 order book. Both new venues support bounded 90-day BTC hourly history.
+
+Portfolio stress models 50, 100 and 200 bps quote depegs on cross-quote
+notional. New portfolio files preserve raw leg symbols to disambiguate
+multi-quote venues. Older files fall back to the venue's default historical
+quote. Unrecognized venues with positive notional fail closed. Quote exposure
+models quote denominations and does not infer exchange margin collateral.
+
+The pure alert evaluator checks metrics from existing offline reports. The
+cycle has nine report stages, producing 19 files including the manifest for a
+full run with allocations and walk-forward enabled.

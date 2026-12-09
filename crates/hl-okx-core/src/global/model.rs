@@ -53,6 +53,56 @@ macro_rules! domain_venue_ids {
 // Only the IDs and their stable wire names are expanded into the domain model.
 super::venues::venue_registry!(domain_venue_ids);
 
+/// Native quote for the venue's default historical instrument.
+pub fn venue_settlement_quote(venue: &str) -> Option<&'static str> {
+    let venue = venue.trim().to_ascii_lowercase();
+    if venue
+        .strip_prefix("hl_hip3_")
+        .is_some_and(|dex| !dex.is_empty())
+    {
+        return Some("USD");
+    }
+    let id = super::venues::VENUES
+        .iter()
+        .copied()
+        .find(|id| id.as_str() == venue)?;
+    use GlobalVenueId::*;
+    Some(match id {
+        CoinbaseSpot | BitfinexSpot | KrakenSpot | CryptocomSpot | CryptocomPerp | KrakenPerp
+        | HlHip3 | ExtendedPerp | OndoPerp | Paradex | Ostium => "USD",
+        HlPerp | Lighter | BackpackPerp | DydxPerp | DeribitPerp | OndoSpot => "USDC",
+        BinanceSpot | BinancePerp | OkxSpot | OkxPerp | BybitSpot | BybitPerp | GateSpot
+        | GatePerp | BitgetSpot | BitgetPerp | KucoinSpot | KucoinPerp | MexcSpot | MexcPerp
+        | BingxSpot | BingxPerp | HtxSpot | HtxPerp | WooPerp | Aster | BitfinexPerp
+        | WhitebitPerp | WeexPerp => "USDT",
+    })
+}
+
+pub(super) fn instrument_settlement_quote(venue: &str, symbol: &str) -> Option<&'static str> {
+    let symbol = symbol.to_ascii_uppercase();
+    let known = |q: &str| ["USD", "USDC", "USDT"].into_iter().find(|c| *c == q);
+    let quote = match venue {
+        "kucoin_perp" => ["USDC", "USDT"]
+            .into_iter()
+            .find(|q| symbol.ends_with(&format!("{q}M"))),
+        "bybit_perp" | "binance_perp" | "aster" | "ondo_spot" => ["USDC", "USDT", "USD"]
+            .into_iter()
+            .find(|q| symbol.ends_with(q)),
+        "lighter" | "ostium" => symbol.rsplit_once('/').and_then(|(_, q)| known(q)),
+        "backpack_perp" => symbol
+            .strip_suffix("_PERP")
+            .and_then(|s| s.rsplit_once('_'))
+            .and_then(|(_, q)| known(q)),
+        "paradex" | "ondo_perp" => symbol
+            .strip_suffix("-PERP")
+            .or_else(|| symbol.strip_suffix(".P"))
+            .and_then(|s| s.rsplit_once('-'))
+            .and_then(|(_, q)| known(q)),
+        _ => None,
+    };
+    quote.or_else(|| venue_settlement_quote(venue))
+}
+
 impl GlobalVenueId {
     pub const fn instrument_kind(self) -> InstrumentKind {
         match self {

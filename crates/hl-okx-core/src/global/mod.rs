@@ -1,5 +1,6 @@
 //! Public global market data, scoring, and scan reports.
 
+pub mod alerts;
 pub mod basis_carry;
 pub mod basis_matrix;
 pub mod basis_portfolio;

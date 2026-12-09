@@ -138,6 +138,8 @@ impl PairKey {
 
 #[derive(Serialize)]
 pub struct BasisPortfolioAllocation {
+    pub long_symbol: String,
+    pub short_symbol: String,
     pub canonical_asset: String,
     pub long_venue: String,
     pub short_venue: String,
@@ -421,6 +423,8 @@ pub fn allocate_basis_portfolio(
 
 fn allocation(key: PairKey, r: &BasisCarryReport) -> BasisPortfolioAllocation {
     BasisPortfolioAllocation {
+        long_symbol: r.long_symbol.clone(),
+        short_symbol: r.short_symbol.clone(),
         canonical_asset: key.canonical_asset,
         long_venue: key.long_venue,
         short_venue: key.short_venue,

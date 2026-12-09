@@ -52,6 +52,10 @@ pub struct StressPortfolio {
 
 #[derive(Deserialize)]
 pub struct StressAllocation {
+    #[serde(default)]
+    pub long_symbol: String,
+    #[serde(default)]
+    pub short_symbol: String,
     pub long_venue: String,
     pub short_venue: String,
     pub notional_usd: f64,
@@ -105,6 +109,10 @@ pub struct HistoricalTailMetrics {
 
 #[derive(Deserialize, Serialize)]
 pub struct GlobalStressReport {
+    #[serde(default)]
+    pub quote_mismatch_notional_usd: f64,
+    #[serde(default)]
+    pub quote_mismatch_pct_of_allocated: f64,
     pub orders_submitted: bool,
     pub config: StressConfig,
     pub capital_usd: f64,
@@ -190,6 +198,7 @@ pub fn evaluate_stress(p: &StressPortfolio, cfg: StressConfig) -> Result<GlobalS
     );
     let mut longs = BTreeMap::<String, Exposure>::new();
     let mut shorts = BTreeMap::<String, Exposure>::new();
+    let mut quote_mismatch_notional_usd = 0.;
     for a in &p.allocations {
         ensure!(
             a.notional_usd.is_finite()
@@ -199,6 +208,15 @@ pub fn evaluate_stress(p: &StressPortfolio, cfg: StressConfig) -> Result<GlobalS
                 && a.long_venue != a.short_venue,
             "invalid portfolio allocation"
         );
+        if a.notional_usd > 0. {
+            let quote = |venue: &str, symbol: &str| {
+                super::model::instrument_settlement_quote(venue, symbol)
+                    .with_context(|| format!("unknown settlement quote for {venue}"))
+            };
+            if quote(&a.long_venue, &a.long_symbol)? != quote(&a.short_venue, &a.short_symbol)? {
+                quote_mismatch_notional_usd += a.notional_usd;
+            }
+        }
         for (map, venue) in [(&mut longs, &a.long_venue), (&mut shorts, &a.short_venue)] {
             map.entry(venue.clone()).or_insert(Exposure { usd: 0. }).usd += a.notional_usd;
         }
@@ -330,12 +348,26 @@ pub fn evaluate_stress(p: &StressPortfolio, cfg: StressConfig) -> Result<GlobalS
     ] {
         add(id, -custody * fraction, false, false, false)?;
     }
+    for bps in [50, 100, 200] {
+        let loss = if quote_mismatch_notional_usd == 0. {
+            0.
+        } else {
+            -quote_mismatch_notional_usd * (f64::from(bps) / 10_000.)
+        };
+        add(&format!("quote_depeg_{bps}bps"), loss, false, false, true)?;
+    }
     let baseline_apr_pct = apr(baseline);
     ensure!(
         collateral.is_finite() && baseline_apr_pct.is_none_or(f64::is_finite),
         "baseline stress metric overflow"
     );
     Ok(GlobalStressReport {
+        quote_mismatch_notional_usd,
+        quote_mismatch_pct_of_allocated: if allocated > 0. {
+            quote_mismatch_notional_usd / allocated * 100.
+        } else {
+            0.
+        },
         orders_submitted: false,
         config: cfg,
         capital_usd: capital,
@@ -393,6 +425,11 @@ impl GlobalStressReport {
         let mut out = format!("# Global portfolio stress\n\nCapital USD {:.2} · allocated USD {:.2} ({:.2}%) · baseline net USD {:.2} · annualized APR {}%.\n\nMarket shocks within {:.2}% loss limit: {}.\n",
             self.capital_usd,self.allocated_capital_usd,self.utilization_pct,self.baseline_net_usd,metric(self.baseline_apr_pct),self.config.max_tolerable_loss_pct,self.market_shocks_within_limit);
         self.write_risk_section(&mut out)?;
+        writeln!(
+            out,
+            "\nCross-quote notional USD {:.2} ({:.2}% of allocated).",
+            self.quote_mismatch_notional_usd, self.quote_mismatch_pct_of_allocated
+        )?;
         writeln!(out,"\nModeled collateral USD {:.2} at {:.2}× leverage. Haircuts use gross venue exposure. This model omits maintenance margin and cross-margin offsets.",self.modeled_collateral_usd,self.config.assumed_leverage)?;
         for (label, largest) in [
             ("Venue", &self.largest_venue),
@@ -469,13 +506,15 @@ mod tests {
             total_round_trip_cost_usd: 200.,
             total_combined_net_usd: 700.,
             allocations: vec![StressAllocation {
-                long_venue: "a".into(),
-                short_venue: "b".into(),
+                long_symbol: String::new(),
+                short_symbol: String::new(),
+                long_venue: "binance_spot".into(),
+                short_venue: "binance_perp".into(),
                 notional_usd: 50_000.,
             }],
             venue_exposure: BTreeMap::from([
-                ("a".into(), Exposure { usd: 50_000. }),
-                ("b".into(), Exposure { usd: 50_000. }),
+                ("binance_spot".into(), Exposure { usd: 50_000. }),
+                ("binance_perp".into(), Exposure { usd: 50_000. }),
             ]),
             asset_exposure: BTreeMap::from([("BTC".into(), Exposure { usd: 50_000. })]),
             hourly_curve: (0..=170)
@@ -486,6 +525,34 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn instrument_quote_drives_depeg_notional_and_loss_limit() -> Result<()> {
+        use crate::global::{model::venue_settlement_quote, venues::VENUES};
+        assert!(VENUES
+            .iter()
+            .all(|id| venue_settlement_quote(id.as_str()).is_some()));
+        assert_eq!(venue_settlement_quote("hl_hip3_xyz"), Some("USD"));
+        let mut p = portfolio();
+        p.allocations[0].short_symbol = "BTCUSDC".into();
+        let r = evaluate_stress(
+            &p,
+            StressConfig {
+                max_tolerable_loss_pct: 0.4,
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(r.quote_mismatch_notional_usd, 50_000.);
+        assert_eq!(r.quote_mismatch_pct_of_allocated, 100.);
+        let scenarios = &r.scenarios[10..];
+        assert_eq!(
+            scenarios.iter().map(|s| s.pnl_usd).collect::<Vec<_>>(),
+            [-250., -500., -1000.]
+        );
+        assert_eq!(scenarios[0].within_loss_limit, Some(true));
+        assert_eq!(scenarios[1].within_loss_limit, Some(false));
+        Ok(())
     }
 
     #[test]
@@ -505,7 +572,10 @@ mod tests {
     #[test]
     fn exact_scenarios_tie_break_and_tail_endpoints() -> Result<()> {
         let r = evaluate_stress(&portfolio(), StressConfig::default())?;
-        assert_eq!(r.largest_venue.context("largest venue")?.name, "a");
+        assert_eq!(
+            r.largest_venue.context("largest venue")?.name,
+            "binance_perp"
+        );
         let values: Vec<_> = r.scenarios.iter().map(|s| s.pnl_usd).collect();
         assert_eq!(
             values,
@@ -519,7 +589,10 @@ mod tests {
                 300.,
                 -5000.,
                 -12500.,
-                -50000.
+                -50000.,
+                0.,
+                0.,
+                0.
             ]
         );
         assert_eq!(r.scenarios[4].remaining_collateral_usd, Some(24_000.));

@@ -1428,6 +1428,11 @@ fn portfolio_stress_monotonicity_invariants() -> Result<()> {
         let funding = rng.range(-1000., 1000.);
         let basis = rng.range(-1000., 1000.);
         let cost = rng.range(0., 1000.);
+        let short = if i % 2 == 0 {
+            "binance_perp"
+        } else {
+            "lighter"
+        };
         let p = StressPortfolio {
             capital_usd: capital,
             allocated_capital_usd: amount,
@@ -1437,13 +1442,15 @@ fn portfolio_stress_monotonicity_invariants() -> Result<()> {
             total_round_trip_cost_usd: cost,
             total_combined_net_usd: funding + basis - cost,
             allocations: vec![StressAllocation {
-                long_venue: "a".into(),
-                short_venue: "b".into(),
+                long_symbol: String::new(),
+                short_symbol: String::new(),
+                long_venue: "binance_spot".into(),
+                short_venue: short.into(),
                 notional_usd: amount,
             }],
             venue_exposure: BTreeMap::from([
-                ("a".into(), Exposure { usd: amount }),
-                ("b".into(), Exposure { usd: amount }),
+                ("binance_spot".into(), Exposure { usd: amount }),
+                (short.into(), Exposure { usd: amount }),
             ]),
             asset_exposure: BTreeMap::from([("BTC".into(), Exposure { usd: amount })]),
             hourly_curve: (0..=175)
@@ -1464,6 +1471,14 @@ fn portfolio_stress_monotonicity_invariants() -> Result<()> {
         assert!(s[4] <= s[3] && s[3] <= s[2]);
         assert!(s[6] <= s[5] && s[5] <= r.baseline_net_usd);
         assert!(s[9] <= s[8] && s[8] <= s[7] && s[7] <= 0.);
+        let mismatch = if i % 2 == 0 { 0. } else { amount };
+        assert_eq!(r.quote_mismatch_notional_usd, mismatch);
+        assert!((s[10] + mismatch * 0.005).abs() < 1e-9);
+        assert_eq!(s[11], s[10] * 2.);
+        assert_eq!(s[12], s[10] * 4.);
+        if mismatch == 0. {
+            assert_eq!(s[10].to_bits(), 0);
+        }
         assert!(s.into_iter().all(f64::is_finite));
         assert!(r.historical_tails.worst_168h.unwrap().pnl_usd <= 0.);
         assert!(r.scenarios.iter().all(|s| s.pnl_pct_of_capital.is_finite()));
@@ -1558,6 +1573,38 @@ fn correlation_matrix_invariants() -> Result<()> {
         for (i, row) in report.matrix.iter().enumerate() {
             assert!(row.iter().skip(i + 1).all(|r| *r <= cap + 1e-9));
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn alerts_escalation_and_counts_invariants() -> Result<()> {
+    use hl_okx_core::global::alerts::{evaluate_alerts, AlertMetrics, AlertThresholds, Severity};
+    for i in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(i));
+        let mut m = AlertMetrics {
+            oos_apr_pct: Some(rng.range(-10., 10.)),
+            oos_dd_bps: Some(rng.range(0., 200.)),
+            neff: Some(rng.range(1., 5.)),
+            active_pairs: Some(2),
+            custody_venue_pct: Some(rng.range(0., 100.)),
+            quote_mismatch_pct: Some(rng.range(0., 100.)),
+            preflight: Some((rng.choice(11) as usize, 10)),
+            stress_within_limit: Some(i % 2 == 0),
+        };
+        let r = evaluate_alerts(&m, AlertThresholds::default())?;
+        assert_eq!(r.counts.checks_evaluated, 7);
+        assert_eq!(r.counts.ok + r.counts.warn + r.counts.critical, 7);
+        assert_eq!(r.alerts.len(), r.counts.warn + r.counts.critical);
+        assert_eq!(
+            serde_json::to_vec(&r)?,
+            serde_json::to_vec(&evaluate_alerts(&m, AlertThresholds::default())?)?
+        );
+        m.oos_dd_bps = Some(201.);
+        let stressed = evaluate_alerts(&m, AlertThresholds::default())?;
+        assert_eq!(stressed.overall_status, Severity::Critical);
+        assert!(stressed.counts.critical >= r.counts.critical);
+        assert!(!r.orders_submitted);
     }
     Ok(())
 }

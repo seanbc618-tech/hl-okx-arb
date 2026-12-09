@@ -71,6 +71,8 @@ impl Default for GlobalCycleConfig {
 
 #[derive(Serialize)]
 pub struct CycleManifest {
+    pub alerts_status: super::alerts::Severity,
+    pub alerts_counts: super::alerts::AlertCounts,
     pub orders_submitted: bool,
     pub doctor_ok: bool,
     pub tier_a_count: usize,
@@ -332,7 +334,26 @@ pub fn run_global_cycle(
         &brief,
         Some(brief_markdown.clone()),
     )?;
+    let alerts = super::alerts::run_alerts(
+        &super::alerts::AlertInputs {
+            cycle_dir: Some(dir.clone()),
+            ..Default::default()
+        },
+        super::alerts::AlertThresholds::default(),
+        &config.repo_root,
+        None,
+    )?;
+    write_stage(
+        &dir,
+        &mut files,
+        "alerts",
+        "global_alerts",
+        &alerts,
+        Some(alerts.markdown()?),
+    )?;
     let manifest = CycleManifest {
+        alerts_status: alerts.overall_status,
+        alerts_counts: alerts.counts,
         orders_submitted: false,
         doctor_ok: run_global_doctor().ok,
         tier_a_count: scorecard.tier_a_count,
