@@ -232,6 +232,15 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
+        ("okx_spot" | "mexc_perp" | "weex_perp", "CAT") => "CAT.CRYPTO",
+        ("kraken_perp", "SPX") => "SPX.CRYPTO",
+        ("kraken_perp", "CVX") => "CVX.CRYPTO",
+        ("binance_spot", "AI") => "BINANCE.AI",
+        ("okx_spot", "AI") => "OKX.AI.SPOT",
+        ("gate_perp", "HK50") => "GATE.HK50",
+        ("mexc_perp", "JPY") => "JPYUSD",
+        ("hl_hip3_xyz", "JPY") => "USDJPY",
+
         ("binance_spot" | "okx_spot", "BB") => "BB.CRYPTO",
         ("binance_spot" | "okx_spot", "SPX") => "SPX.CRYPTO",
         ("binance_spot" | "okx_spot", "CVX") => "CVX.CRYPTO",
@@ -262,7 +271,10 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("extended_perp", "SPX") => "SPX.CRYPTO",
         ("bitfinex_perp", "IOT") => "IOTA",
         ("hl_perp", "PURR") => "PURR.CRYPTO",
-        ("aster" | "gate_perp" | "mexc_perp" | "bingx_perp", "ON") => "ON.CRYPTO",
+        (
+            "aster" | "gate_perp" | "mexc_perp" | "bingx_perp" | "binance_perp" | "kucoin_perp",
+            "ON",
+        ) => "ON.CRYPTO",
         ("gate_perp", "KR200") => "GATE.KR200",
         ("bitget_perp", "BP") => "BITGET.BP",
         ("bybit_perp", "ANTA") => "BYBIT.ANTA",
@@ -294,18 +306,19 @@ pub fn classify_asset(asset: &str) -> AssetClass {
     match upper.as_str() {
         "OPENAI" | "OKX.OPENAI" | "OURA" | "SPACEX" | "ANTHROPIC" | "STRIPE" | "DATABRICKS"
         | "ANDURIL" | "XAI" | "MINIMAX" | "CXMT" => AssetClass::PreIpo,
-        "BB" | "SNDK" | "BMNR" | "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG" | "GOOGL"
-        | "META" | "AMD" | "COIN" | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO" | "BRK.B" => {
-            AssetClass::Equity
-        }
+        "CAT" | "BB" | "SNDK" | "BMNR" | "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG"
+        | "GOOGL" | "META" | "AMD" | "COIN" | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO"
+        | "BRK.B" => AssetClass::Equity,
         "SPY" | "QQQ" | "IWM" | "DIA" | "VOO" | "VTI" | "GLD" | "SLV" | "TLT" | "USO" => {
             AssetClass::Etf
         }
         "XAU" | "XAG" | "GOLD" | "SILVER" | "WTI" | "BRENT" | "BRENTOIL" | "OIL" | "NATGAS"
         | "COPPER" => AssetClass::Commodity,
-        "BB.CRYPTO" | "SPX.CRYPTO" | "CVX.CRYPTO" | "PURR.CRYPTO" | "ON.CRYPTO" | "QNT" | "BTC"
-        | "ETH" | "SOL" | "HYPE" | "AAVE" | "XRP" | "BNB" | "DOGE" | "SUI" | "ADA" | "AVAX"
-        | "LINK" | "LTC" | "ARB" | "OP" | "ONDO" | "USDC" | "USDT" => AssetClass::Crypto,
+        "CAT.CRYPTO" | "BB.CRYPTO" | "SPX.CRYPTO" | "CVX.CRYPTO" | "PURR.CRYPTO" | "ON.CRYPTO"
+        | "QNT" | "BTC" | "ETH" | "SOL" | "HYPE" | "AAVE" | "XRP" | "BNB" | "DOGE" | "SUI"
+        | "ADA" | "AVAX" | "LINK" | "LTC" | "ARB" | "OP" | "ONDO" | "USDC" | "USDT" => {
+            AssetClass::Crypto
+        }
         pair if pair
             .split_at_checked(3)
             .is_some_and(|(base, quote)| currency(base) && currency(quote)) =>
@@ -437,6 +450,20 @@ mod live_identity_tests {
             ("OPENAI-USDT-SWAP", "okx_perp", "OKX.OPENAI"),
             ("QNT-USDT-SWAP", "okx_perp", "OKX.QNT"),
             ("AI-USDT-SWAP", "okx_perp", "OKX.AI"),
+            ("PF_SPXUSD", "kraken_perp", "SPX.CRYPTO"),
+            ("PF_CVXUSD", "kraken_perp", "CVX.CRYPTO"),
+            ("ONUSDT", "binance_perp", "ON.CRYPTO"),
+            ("ONUSDTM", "kucoin_perp", "ON.CRYPTO"),
+            ("AIUSDT", "binance_spot", "BINANCE.AI"),
+            ("AI-USDT", "okx_spot", "OKX.AI.SPOT"),
+            ("HK50_USDT", "gate_perp", "GATE.HK50"),
+            ("CAT-USDT", "okx_spot", "CAT.CRYPTO"),
+            ("CAT_USDT", "mexc_perp", "CAT.CRYPTO"),
+            ("CATUSDT", "weex_perp", "CAT.CRYPTO"),
+            ("CAT_PERP", "whitebit_perp", "CAT"),
+            ("CAT/USD", "ostium", "CAT"),
+            ("JPY_USDT", "mexc_perp", "JPYUSD"),
+            ("xyz:JPY", "hl_hip3_xyz", "USDJPY"),
             ("1000PEPE_USDT", "gate_perp", "1000PEPE"),
             ("PEPE_USDT", "gate_perp", "PEPE"),
         ] {

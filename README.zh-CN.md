@@ -2,16 +2,16 @@
 
 [English](README.md) | **简体中文**
 
-**Meridian** 是一套纯 Rust 实现的只读 **全球多资产套利操作系统**——集跨市场机会发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检于一体，覆盖全球 **24 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
+**Meridian** 是一套纯 Rust 实现的只读 **全球多资产套利操作系统**——集跨市场机会发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检于一体，覆盖全球 **26 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
 
-> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `271/271` 项离线测试全通过。
+> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `281/281` 项离线测试全通过。
 
 ---
 
 ## 核心亮点
 
-- **24 家全球交易所（~9,400+ 实时报价）**：统一接入主流 CEX 永续、链上永续 DEX 与 RWA 代币化股票/大宗商品场所，全部收敛于单一 `GlobalVenueAdapter` trait 与声明式 `venue_registry!`。
-- **真实小时级基差 + 已结算资金费 MTM 回测**：支持 **19 家历史资金费场所** 与 **17 家小时级基差 MTM 场所**（60–90 天全覆盖分页），精确刻画各所结算周期、小时级价格基差波动、Taker 手续费及多空独立场所上限。
+- **26 家全球交易所（~10,500+ 实时报价）**：统一接入主流 CEX 现货与永续、链上永续 DEX 与 RWA 代币化股票/大宗商品场所，全部收敛于单一 `GlobalVenueAdapter` trait 与声明式 `venue_registry!`。
+- **真实小时级基差 + 已结算资金费 MTM 回测**：支持 **21 家历史资金费场所** 与 **19 家小时级基差 MTM 场所**（60–90 天全覆盖分页），全面覆盖 **加密现货+永续期现套利（Long Spot + Short Perp，全所现货严格禁裸空）** 与跨所永续/RWA 套利。
 - **零前视 Walk-Forward OOS 与机构级评分卡**：支持滚动样本外组合评估（含 `--carry-over` 增量换手费建模）与四维 Tier A / B / C 评级（净收益、卡玛/回撤、周度资金费持续性、费用效率）。
 - **实盘级只读闭环预检**：通过 `global-preflight` 按目标名义金额逐档验证实时 L2 盘口深度，再由 `global-rebalance` 生成「先降风险、再开新仓」的只读调仓计划，并内置实时年化与回本时长硬门槛。
 - **严格隔离锁定基线**：完整保留经 24 小时真实墙钟验证的 Hyperliquid × OKX 纸面交易、L2 回放与压力测试套件，互不耦合。
@@ -24,7 +24,8 @@
 
 ```mermaid
 flowchart LR
-    subgraph Adapters["24 家全球交易所适配器 (crates/hl-okx-core/src/global/venues/)"]
+    subgraph Adapters["26 家全球交易所适配器 (crates/hl-okx-core/src/global/venues/)"]
+        SPOT["加密现货 (2 — 仅多头期现套利)\nBinance Spot · OKX Spot"]
         CEX["CEX 永续 (13)\nBinance · OKX · Bybit · Bitget · Gate\nKraken · KuCoin · MEXC · BingX\nDeribit · Bitfinex · WhiteBIT · WEEX"]
         DEX["链上永续 DEX (7)\nHyperliquid · Lighter · Extended · dYdX\nParadex · Aster · Backpack"]
         RWA["RWA 与代币化美股 (4)\nOndo Perp · Ondo Spot\nHL HIP-3 (xyz) · Ostium"]
@@ -59,15 +60,15 @@ flowchart LR
 需要 **Rust 1.88+**（已于 `rustc 1.100.1` 验证）。以下所有命令均在仓库根目录执行。
 
 ```bash
-# 1. 离线全量校验（277 项测试，不碰外网、不覆盖冻结归档）
+# 1. 离线全量校验（281 项测试，不碰外网、不覆盖冻结归档）
 cargo test --workspace --locked
 cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
 
-# 2. 查看 24 家已注册交易所能力矩阵（加 --probe-rtt 可并发探测实时延迟）
+# 2. 查看 26 家已注册交易所能力矩阵（加 --probe-rtt 可并发探测实时延迟）
 cargo run -p hl-okx-arb --locked -- global-venues
 
-# 3. 实时 24 所跨市场价差扫描 + 顶部候选 L2 深度验证
+# 3. 实时 26 所跨市场价差扫描 + 顶部候选 L2 深度验证
 cargo run -p hl-okx-arb --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
 
 # 4. 60 天小时级基差 MTM + 已结算资金费矩阵回测（支持加密或 RWA 标的）
@@ -96,8 +97,9 @@ cargo run -p hl-okx-arb --locked -- global-rebalance \
 
 ## 交易所覆盖矩阵
 
-| 类别 | 交易所列表 | 实时报价与 L2 | 历史资金费 (19) | 历史基差 MTM (17) |
+| 类别 | 交易所列表 | 实时报价与 L2 | 历史资金费 (21) | 历史基差 MTM (19) |
 | --- | --- | :---: | :---: | :---: |
+| **加密现货（仅多头）** | `binance_spot`, `okx_spot` | 支持 | 支持 (2，零资金费) | 支持 (2) |
 | **CEX 永续** | `binance_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `kraken_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `deribit_perp` | 支持 | 支持 (10) | 支持 (9，Deribit 仅资金费) |
 | **CEX 永续（实时发现）** | `bitfinex_perp`, `whitebit_perp`, `weex_perp` | 支持 | — | — |
 | **链上永续 DEX** | `hl_perp`, `lighter`, `extended_perp`, `dydx_perp`, `backpack_perp`, `aster` | 支持 | 支持 (6) | 支持 (6) |
