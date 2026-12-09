@@ -777,6 +777,7 @@ fn root_help_lists_documented_core_commands() {
         "global-watch",
         "global-watch-report",
         "global-carry",
+        "global-carry-matrix",
         "scan",
         "paper",
         "accept",
@@ -1687,4 +1688,72 @@ fn global_carry_replays_archive_offline_and_rejects_invalid_options() {
         .arg(&archive)
         .args(["--reports-dir", "paper/reports"]));
     assert!(!protected.status.success());
+}
+
+#[test]
+fn global_carry_matrix_replays_offline_with_opt_in_csv() {
+    let temp = Temp::new();
+    let archive = temp.write("matrix.json", r#"{"archives":[{"canonical_asset":"NVDA",
+        "long_venue":"ondo_spot","short_venue":"aster","long_symbol":"NVDA-USDC",
+        "short_symbol":"NVDAUSDT","start_ms":0,"end_ms":86400000,"days":1,
+        "long_taker_bps":6,"short_taker_bps":4,"long_funding":[],
+        "short_funding":[{"ts_ms":3600000,"rate":0.003}]}],
+        "skipped":[{"canonical_asset":"BTC","long_venue":"ondo_spot","short_venue":"aster","reason":"not listed on ondo_spot"}]}"#);
+    let reports = temp.0.join("reports");
+    let mut source = archive.clone();
+    for export in [true, false] {
+        let mut cmd = cli();
+        cmd.args(["global-carry-matrix", "--archive-file"])
+            .arg(&source)
+            .arg("--reports-dir")
+            .arg(&reports);
+        if export {
+            cmd.arg("--export-csv");
+        }
+        let out = run(&mut cmd);
+        success(&out);
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["rows"][0]["net_carry_usd"], 10.0);
+        assert_eq!(report["skipped_count"], 1);
+        assert_eq!(report["orders_submitted"], false);
+        let dir = Path::new(report["report_dir"].as_str().unwrap());
+        assert!(dir.join("global_carry_matrix.json").is_file());
+        assert!(fs::read_to_string(dir.join("global_carry_matrix.md"))
+            .unwrap()
+            .contains("## Skipped Pairs"));
+        let csv = dir.join("global_carry_matrix.csv");
+        assert_eq!(csv.exists(), export);
+        if export {
+            assert_eq!(fs::read_to_string(csv).unwrap().lines().count(), 2);
+        }
+        source = dir.join("global_carry_matrix_archives.json");
+    }
+    let rejected = temp.0.join("rejected");
+    for (asset, short, reason) in [
+        ("SKHYNIX", "aster", "blacklisted"),
+        ("NVDA", "ondo_spot", "cannot be shorted"),
+    ] {
+        refusal(
+            &run(cli()
+                .args([
+                    "global-carry-matrix",
+                    "--asset",
+                    asset,
+                    "--long-venue",
+                    "ondo_perp",
+                    "--short-venue",
+                    short,
+                    "--reports-dir",
+                ])
+                .arg(&rejected)),
+            reason,
+        );
+        assert!(!rejected.exists());
+    }
+    assert!(!run(cli()
+        .args(["global-carry-matrix", "--archive-file"])
+        .arg(&archive)
+        .args(["--reports-dir", "paper/reports"]))
+    .status
+    .success());
 }

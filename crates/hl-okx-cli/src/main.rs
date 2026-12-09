@@ -28,6 +28,8 @@ enum Cmd {
     GlobalScan(venues::GlobalScanArgs),
     /// Evaluate historical settled global funding carry.
     GlobalCarry(venues::GlobalCarryArgs),
+    /// Rank historical settled funding across assets and venues.
+    GlobalCarryMatrix(venues::GlobalCarryMatrixArgs),
     /// Monitor the persistence of public global L2 opportunities.
     GlobalWatch(venues::GlobalWatchArgs),
     /// Aggregate recorded global watch sessions offline.
@@ -175,6 +177,7 @@ fn main() -> Result<()> {
     let code = match Cli::parse().cmd {
         Cmd::GlobalScan(args) => venues::global_scan(args),
         Cmd::GlobalCarry(args) => venues::global_carry(args),
+        Cmd::GlobalCarryMatrix(args) => venues::global_carry_matrix(args),
         Cmd::GlobalWatch(args) => venues::global_watch(args),
         Cmd::GlobalWatchReport(args) => venues::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),

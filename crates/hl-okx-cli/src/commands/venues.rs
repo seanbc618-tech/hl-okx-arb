@@ -396,3 +396,56 @@ pub(crate) fn global_carry(args: GlobalCarryArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalCarryMatrixArgs {
+    /// Replay an archived matrix offline.
+    #[arg(long, conflicts_with_all = ["asset", "long_venue", "short_venue", "hip3_dex", "days"])]
+    archive_file: Option<PathBuf>,
+    #[arg(long, required_unless_present = "archive_file")]
+    asset: Vec<String>,
+    #[arg(long, required_unless_present = "archive_file")]
+    long_venue: Vec<String>,
+    #[arg(long, required_unless_present = "archive_file")]
+    short_venue: Vec<String>,
+    #[arg(long, default_value = "xyz")]
+    hip3_dex: String,
+    #[arg(long, default_value_t = 30)]
+    days: u32,
+    #[arg(long, default_value_t = 10_000.0, allow_negative_numbers = true)]
+    notional_usd: f64,
+    #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long, requires = "reports_dir")]
+    export_csv: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_carry_matrix(args: GlobalCarryMatrixArgs) -> Result<i32> {
+    use hl_okx_core::global::{
+        carry::CarryEvalConfig,
+        carry_matrix::{run_carry_matrix, CarryMatrixConfig},
+    };
+    let cfg = load_config(None)?;
+    let options = CarryMatrixConfig {
+        assets: args.asset,
+        long_venues: args.long_venue,
+        short_venues: args.short_venue,
+        hip3_dex: args.hip3_dex,
+        days: args.days,
+        export_csv: args.export_csv,
+        eval: CarryEvalConfig {
+            notional_usd: args.notional_usd,
+            extra_slip_bps: args.extra_slip_bps,
+        },
+    };
+    let report = run_carry_matrix(
+        &cfg,
+        &options,
+        args.archive_file.as_deref(),
+        args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}

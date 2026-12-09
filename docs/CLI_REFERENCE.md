@@ -131,3 +131,19 @@ The default notional is $10,000. Extra slippage is a round-trip cost in bps
 command prints JSON to stdout and writes no files. Archive replay is offline.
 Returns include settled funding, round-trip taker fees, and specified slippage.
 APR is simple annualization of carry and excludes price-basis mark-to-market.
+
+## `global-carry-matrix`
+
+Repeat `--asset`, `--long-venue` and `--short-venue` to evaluate all
+distinct-venue combinations with the historical carry venues. Ondo Spot is
+long-only. Defaults are 30 days, $10,000 notional, 0 bps extra round-trip
+slippage and HIP-3 builder `xyz`.
+
+```sh
+./paper/run.sh global-carry-matrix --asset NVDA --asset BTC --long-venue ondo_spot --long-venue hl_perp --short-venue aster --short-venue bitget_perp --reports-dir /tmp/carry-matrix --export-csv
+./paper/run.sh global-carry-matrix --archive-file /tmp/carry-matrix/run_EXAMPLE/global_carry_matrix_archives.json
+```
+
+With `--reports-dir`, the command saves JSON, Markdown and a replayable
+archive bundle. Add `--export-csv` to save the ranked rows as CSV. Offline
+replay preserves fetch-time skips and can use different cost and notional inputs.

@@ -107,3 +107,9 @@ archives, and a pure fixed-notional evaluator. The evaluator merges the two
 settlement streams in UTC, applies signed leg payments, and charges round-trip
 costs upfront. Missing settlements are never filled. The CLI can replay an
 archive through the same evaluator without constructing an HTTP client.
+
+`global/carry_matrix.rs` plans the batch on a shared time window and caches
+each venue–asset funding result, including failures. It checks Ondo Spot
+listings in one public request, sends viable archives to the single-pair carry
+evaluator, and ranks the resulting carry-only APRs. The archive bundle stores
+settlements and fetch-time skips for offline reproduction.

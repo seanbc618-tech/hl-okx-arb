@@ -112,7 +112,7 @@ pub struct CarryReport {
     pub return_scope: &'static str,
 }
 
-fn venue_fee(venue: &str) -> Result<f64> {
+pub(crate) fn venue_fee(venue: &str) -> Result<f64> {
     Ok(match venue {
         "ondo_spot" | "bitget_perp" => 6.0,
         "ondo_perp" => 5.0,
@@ -174,7 +174,7 @@ impl CarryArchive {
         Ok(())
     }
 
-    fn validate_blacklist(&self, cfg: &Config) -> Result<()> {
+    pub(crate) fn validate_blacklist(&self, cfg: &Config) -> Result<()> {
         for symbol in [&self.canonical_asset, &self.long_symbol, &self.short_symbol] {
             ensure!(
                 !is_banned_from_cfg(symbol, cfg),
@@ -316,7 +316,7 @@ pub struct CarryRequest {
 }
 
 impl CarryRequest {
-    fn prepare(&self, cfg: &Config, end_ms: i64) -> Result<CarryArchive> {
+    pub(crate) fn prepare(&self, cfg: &Config, end_ms: i64) -> Result<CarryArchive> {
         ensure!((1..=90).contains(&self.days), "days must be in 1..=90");
         ensure!(safe_token(&self.hip3_dex, b"_"), "invalid HIP-3 dex");
         let asset = self.asset.trim().to_ascii_uppercase();
@@ -404,7 +404,7 @@ fn integer(value: &Value) -> Result<i64> {
         .context("invalid funding timestamp")
 }
 
-fn fetch_leg(
+pub(crate) fn fetch_leg(
     client: &PublicClient,
     venue: &str,
     symbol: &str,
