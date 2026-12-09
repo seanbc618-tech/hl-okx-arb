@@ -547,30 +547,67 @@ pub(crate) struct GlobalBasisPortfolioArgs {
     export_csv: bool,
 }
 
+impl GlobalBasisPortfolioArgs {
+    fn options(&self) -> hl_okx_core::global::basis_portfolio::BasisPortfolioConfig {
+        use hl_okx_core::global::basis_portfolio::{BasisPortfolioConfig, RankBy};
+        BasisPortfolioConfig {
+            capital_usd: self.capital_usd,
+            extra_slip_bps: self.extra_slip_bps,
+            max_per_asset_pct: self.max_per_asset_pct,
+            max_per_venue_pct: self.max_per_venue_pct,
+            max_long_venue_pct: self.max_long_venue_pct,
+            max_short_venue_pct: self.max_short_venue_pct,
+            max_pairs: self.max_pairs,
+            min_combined_apr_pct: self.min_combined_apr_pct,
+            max_combined_dd_bps: self.max_combined_dd_bps,
+            rank_by: if self.rank_by == "calmar" {
+                RankBy::Calmar
+            } else {
+                RankBy::Apr
+            },
+            export_csv: self.export_csv,
+        }
+    }
+}
+
 pub(crate) fn global_basis_portfolio(args: GlobalBasisPortfolioArgs) -> Result<i32> {
-    use hl_okx_core::global::basis_portfolio::{run_basis_portfolio, BasisPortfolioConfig, RankBy};
-    let options = BasisPortfolioConfig {
-        capital_usd: args.capital_usd,
-        extra_slip_bps: args.extra_slip_bps,
-        max_per_asset_pct: args.max_per_asset_pct,
-        max_per_venue_pct: args.max_per_venue_pct,
-        max_long_venue_pct: args.max_long_venue_pct,
-        max_short_venue_pct: args.max_short_venue_pct,
-        max_pairs: args.max_pairs,
-        min_combined_apr_pct: args.min_combined_apr_pct,
-        max_combined_dd_bps: args.max_combined_dd_bps,
-        rank_by: if args.rank_by == "calmar" {
-            RankBy::Calmar
-        } else {
-            RankBy::Apr
-        },
-        export_csv: args.export_csv,
-    };
+    use hl_okx_core::global::basis_portfolio::run_basis_portfolio;
+    let options = args.options();
     let report = run_basis_portfolio(
         &load_config(None)?,
         &args.archive_file,
         &options,
         args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalWalkForwardArgs {
+    #[arg(long, default_value_t = 7)]
+    train_days: u32,
+    #[arg(long, default_value_t = 7)]
+    test_days: u32,
+    #[arg(long, default_value_t = 7)]
+    step_days: u32,
+    #[command(flatten)]
+    portfolio: GlobalBasisPortfolioArgs,
+}
+
+pub(crate) fn global_walk_forward(args: GlobalWalkForwardArgs) -> Result<i32> {
+    use hl_okx_core::global::walk_forward::{run_walk_forward, WalkForwardConfig};
+    let options = WalkForwardConfig {
+        train_days: args.train_days,
+        test_days: args.test_days,
+        step_days: args.step_days,
+        portfolio: args.portfolio.options(),
+    };
+    let report = run_walk_forward(
+        &load_config(None)?,
+        &args.portfolio.archive_file,
+        &options,
+        args.portfolio.reports_dir.as_deref(),
     )?;
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)

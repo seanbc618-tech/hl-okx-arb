@@ -14,6 +14,7 @@ pub mod scan;
 pub mod scoring;
 pub mod shadow;
 pub mod venues;
+pub mod walk_forward;
 pub mod watch;
 
 pub use model::*;

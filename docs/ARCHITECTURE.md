@@ -167,3 +167,8 @@ MTM Sharpe, combined Calmar and the weighted pair drawdown comparison.
 MEXC joins public contract details, tickers and published funding cycles. It
 converts depth contract counts using each symbol’s contract size. BingX
 joins its public market feeds and consumes depth directly in base units.
+
+`global/walk_forward.rs` schedules folds on common UTC close timestamps.
+It slices training data before invoking the basis allocator, then passes
+only the frozen selections and their unseen slices to the same portfolio
+MTM accumulator. Fold totals are additive on fixed capital.

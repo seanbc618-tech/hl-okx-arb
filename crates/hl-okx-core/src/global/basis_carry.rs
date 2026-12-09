@@ -116,7 +116,7 @@ pub struct BasisCarryReport {
     pub return_scope: &'static str,
 }
 
-fn candles(points: &[CandlePoint], start: i64, end: i64) -> Result<BTreeMap<i64, f64>> {
+pub(crate) fn candles(points: &[CandlePoint], start: i64, end: i64) -> Result<BTreeMap<i64, f64>> {
     let mut out = BTreeMap::new();
     for p in points {
         ensure!(

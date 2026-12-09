@@ -147,7 +147,7 @@ fn date(ts: i64) -> Result<DateTime<Utc>> {
 }
 
 impl CarryArchive {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         venue_fee(&self.long_venue)?;
         venue_fee(&self.short_venue)?;
         ensure!(

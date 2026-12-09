@@ -69,7 +69,7 @@ impl BasisPortfolioConfig {
             extra_slip_bps: self.extra_slip_bps,
         }
     }
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         self.eval(self.capital_usd)
             .validate()
             .context("invalid capital-usd or extra-slip-bps")?;
@@ -256,7 +256,7 @@ impl Exposure {
     }
 }
 
-fn ensure_not_banned(a: &BasisCarryArchive, config: Option<&Config>) -> Result<()> {
+pub(crate) fn ensure_not_banned(a: &BasisCarryArchive, config: Option<&Config>) -> Result<()> {
     for symbol in [
         &a.carry.canonical_asset,
         &a.carry.long_symbol,
@@ -347,23 +347,49 @@ pub fn allocate_basis_portfolio(
         }
         let r = evaluate_basis_carry(a, &cfg.eval(amount))?;
         exposure.add(&key, amount);
-        allocations.push(BasisPortfolioAllocation {
-            canonical_asset: key.canonical_asset,
-            long_venue: key.long_venue,
-            short_venue: key.short_venue,
-            notional_usd: amount,
-            combined_net_apr_pct: r.combined_net_apr_pct,
-            combined_max_dd_bps: r.combined_max_dd_bps,
-            combined_calmar_ratio: calmar(r.combined_net_apr_pct, r.combined_max_dd_bps),
-            funding_gross_usd: r.funding_gross_usd,
-            basis_pnl_usd: r.basis_pnl_usd,
-            round_trip_cost_usd: r.round_trip_cost_usd,
-            combined_net_usd: r.combined_net_usd,
-        });
+        allocations.push(allocation(key, &r));
         curves.push(r);
     }
     excluded.sort_by(|a, b| a.key.cmp(&b.key));
     summarize(cfg, exposure, allocations, curves, excluded)
+}
+
+fn allocation(key: PairKey, r: &BasisCarryReport) -> BasisPortfolioAllocation {
+    BasisPortfolioAllocation {
+        canonical_asset: key.canonical_asset,
+        long_venue: key.long_venue,
+        short_venue: key.short_venue,
+        notional_usd: r.notional_usd,
+        combined_net_apr_pct: r.combined_net_apr_pct,
+        combined_max_dd_bps: r.combined_max_dd_bps,
+        combined_calmar_ratio: calmar(r.combined_net_apr_pct, r.combined_max_dd_bps),
+        funding_gross_usd: r.funding_gross_usd,
+        basis_pnl_usd: r.basis_pnl_usd,
+        round_trip_cost_usd: r.round_trip_cost_usd,
+        combined_net_usd: r.combined_net_usd,
+    }
+}
+
+pub(crate) fn evaluate_fixed_basis_portfolio(
+    pairs: &[(BasisCarryArchive, f64)],
+    cfg: &BasisPortfolioConfig,
+) -> Result<BasisPortfolioReport> {
+    let mut exposure = Exposure::default();
+    let mut allocations = Vec::new();
+    let mut curves = Vec::new();
+    for (archive, amount) in pairs {
+        let key = PairKey::new(archive);
+        let r = evaluate_basis_carry(archive, &cfg.eval(*amount)).with_context(|| {
+            format!(
+                "evaluate OOS {} {} → {}",
+                key.canonical_asset, key.long_venue, key.short_venue
+            )
+        })?;
+        exposure.add(&key, *amount);
+        allocations.push(allocation(key, &r));
+        curves.push(r);
+    }
+    summarize(cfg, exposure, allocations, curves, Vec::new())
 }
 
 fn summarize(
@@ -511,21 +537,10 @@ fn sharpe(daily: &[BasisPortfolioDailyRow], capital: f64) -> Option<f64> {
     (sd > 0. && ratio.is_finite()).then_some(ratio)
 }
 
-pub fn run_basis_portfolio(
+pub(crate) fn load_basis_archives(
     config: &Config,
     inputs: &[PathBuf],
-    cfg: &BasisPortfolioConfig,
-    reports_dir: Option<&Path>,
-) -> Result<BasisPortfolioReport> {
-    cfg.validate()?;
-    ensure!(!inputs.is_empty(), "at least one archive-file is required");
-    ensure!(
-        !cfg.export_csv || reports_dir.is_some(),
-        "export-csv requires reports-dir"
-    );
-    let destination = reports_dir
-        .map(|dir| resolve_output_dir(&config.repo_root, dir, false))
-        .transpose()?;
+) -> Result<Vec<BasisCarryArchive>> {
     let mut archives = Vec::new();
     for path in inputs {
         let bundle: BasisMatrixArchiveBundle = serde_json::from_slice(
@@ -545,6 +560,25 @@ pub fn run_basis_portfolio(
         }
         archives.extend(bundle.archives);
     }
+    Ok(archives)
+}
+
+pub fn run_basis_portfolio(
+    config: &Config,
+    inputs: &[PathBuf],
+    cfg: &BasisPortfolioConfig,
+    reports_dir: Option<&Path>,
+) -> Result<BasisPortfolioReport> {
+    cfg.validate()?;
+    ensure!(!inputs.is_empty(), "at least one archive-file is required");
+    ensure!(
+        !cfg.export_csv || reports_dir.is_some(),
+        "export-csv requires reports-dir"
+    );
+    let destination = reports_dir
+        .map(|dir| resolve_output_dir(&config.repo_root, dir, false))
+        .transpose()?;
+    let archives = load_basis_archives(config, inputs)?;
     let mut report = allocate_basis_portfolio(&archives, cfg)?;
     if let Some(destination) = destination {
         let dir = report_directory(&destination)?;

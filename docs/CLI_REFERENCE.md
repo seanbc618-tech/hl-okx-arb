@@ -271,3 +271,22 @@ pair drawdown. Optional long and short caps work as in `global-portfolio`.
 Markdown with optional daily CSV. Daily MTM returns include the initial cost
 in the first UTC day and use sample standard deviation for annualized Sharpe.
 Portfolio APR and drawdown use full capital.
+
+## `global-walk-forward`
+
+Replay overlapping basis-matrix archives offline with repeatable
+`--archive-file`. The `--train-days`, `--test-days` and `--step-days` flags
+default to seven each. The portfolio caps, selection gates and `--rank-by`
+match `global-basis-portfolio`. Training and test windows are half-open.
+Only training observations determine pairs and sizes. Every test fold
+starts a fresh position and charges full round-trip costs.
+
+```sh
+./paper/run.sh global-walk-forward --archive-file /tmp/matrix/global_basis_matrix_archives.json --rank-by calmar --reports-dir /tmp/walk-forward --export-csv
+```
+
+JSON and Markdown reports are saved when requested. CSV export adds the
+fold table. The summary uses additive fixed-capital OOS return and annualizes
+by the sum of scheduled test-fold days. Overlapping folds are independent
+trials and their calendar overlap is counted in each trial. APR decay is
+mean training APR minus mean fold OOS APR in percentage points.

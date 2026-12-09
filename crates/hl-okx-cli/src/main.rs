@@ -42,6 +42,8 @@ enum Cmd {
     GlobalBasisMatrix(global::GlobalBasisMatrixArgs),
     /// Allocate an hourly basis and settled funding portfolio offline.
     GlobalBasisPortfolio(global::GlobalBasisPortfolioArgs),
+    /// Evaluate rolling out-of-sample basis portfolios offline.
+    GlobalWalkForward(global::GlobalWalkForwardArgs),
     /// Monitor the persistence of public global L2 opportunities.
     GlobalWatch(global::GlobalWatchArgs),
     /// Aggregate recorded global watch sessions offline.
@@ -196,6 +198,7 @@ fn main() -> Result<()> {
         Cmd::GlobalBasisCarry(args) => global::global_basis_carry(args),
         Cmd::GlobalBasisMatrix(args) => global::global_basis_matrix(args),
         Cmd::GlobalBasisPortfolio(args) => global::global_basis_portfolio(args),
+        Cmd::GlobalWalkForward(args) => global::global_walk_forward(args),
         Cmd::GlobalWatch(args) => global::global_watch(args),
         Cmd::GlobalWatchReport(args) => global::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),

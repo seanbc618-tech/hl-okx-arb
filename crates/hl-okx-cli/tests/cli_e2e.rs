@@ -2154,3 +2154,66 @@ fn global_basis_portfolio_merges_overlapping_archives_offline() {
     );
     assert!(!dest.exists());
 }
+
+#[test]
+fn global_walk_forward_replays_folds_offline_and_prevalidates() {
+    let temp = Temp::new();
+    let closes: Vec<_> = (0..48)
+        .map(|h| serde_json::json!({"ts_ms":h*3_600_000_i64,"close":100}))
+        .collect();
+    let fixture = serde_json::json!({"archives":[{"carry":{"canonical_asset":"BTC","long_venue":"hl_perp",
+        "short_venue":"binance_perp","long_symbol":"BTC","short_symbol":"BTCUSDT","start_ms":0,
+        "end_ms":172800000,"days":2,"long_taker_bps":0,"short_taker_bps":0,"long_funding":[],
+        "short_funding":[{"ts_ms":3600000,"rate":0.005},{"ts_ms":90000000,"rate":0.004}]},
+        "long_candles":closes,"short_candles":closes}]});
+    let archive = temp.write("basis.json", &fixture.to_string());
+    let reports = temp.0.join("reports");
+    let mut prior = None;
+    for _ in 0..2 {
+        let out = run(cli()
+            .args(["global-walk-forward", "--archive-file"])
+            .arg(&archive)
+            .args([
+                "--train-days",
+                "1",
+                "--test-days",
+                "1",
+                "--step-days",
+                "1",
+                "--export-csv",
+                "--reports-dir",
+            ])
+            .arg(&reports));
+        success(&out);
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["folds_evaluated"], 1);
+        assert_eq!(doc["orders_submitted"], false);
+        assert_eq!(doc["total_oos_combined_net_usd"], 90.);
+        let dir = Path::new(doc["report_dir"].as_str().unwrap());
+        let json = fs::read_to_string(dir.join("global_walk_forward.json")).unwrap();
+        let current = (
+            json.lines()
+                .filter(|line| {
+                    !line.starts_with("  \"report_dir\":") && !line.starts_with("  \"csv_path\":")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            fs::read(dir.join("global_walk_forward.md")).unwrap(),
+            fs::read(dir.join("global_walk_forward_folds.csv")).unwrap(),
+        );
+        if let Some(prior) = prior {
+            assert_eq!(prior, current);
+        }
+        prior = Some(current);
+    }
+    let dest = temp.0.join("rejected");
+    refusal(
+        &run(cli()
+            .args(["global-walk-forward", "--archive-file"])
+            .arg(temp.0.join("missing.json"))
+            .args(["--train-days", "0", "--reports-dir"])
+            .arg(&dest)),
+        "train-days",
+    );
+    assert!(!dest.exists());
+}
