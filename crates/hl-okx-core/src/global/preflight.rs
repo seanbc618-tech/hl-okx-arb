@@ -13,7 +13,7 @@ use crate::{
     venues::paths::resolve_output_dir, Config,
 };
 use anyhow::{ensure, Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -40,13 +40,14 @@ impl Default for PreflightConfig {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct TargetPreflightRow {
     pub canonical_asset: String,
     pub long_venue: String,
     pub short_venue: String,
     pub requested_notional_usd: f64,
     pub ready: bool,
+    #[serde(default)]
     pub l2_verified: bool,
     pub l2_long_depth_usd: Option<f64>,
     pub l2_short_depth_usd: Option<f64>,
@@ -54,8 +55,11 @@ pub struct TargetPreflightRow {
     pub l2_net_spread_bps: Option<f64>,
     pub indicative_funding_apr_pct: Option<f64>,
     pub l2_fee_breakeven_hours: Option<f64>,
+    #[serde(default)]
     pub funding_warnings: Vec<String>,
+    #[serde(default)]
     pub market_hours_warning: bool,
+    #[serde(default)]
     pub comparability_warnings: Vec<String>,
     pub issues: Vec<String>,
 }
@@ -529,32 +533,55 @@ pub(super) fn fetch_preflight(
 
 impl PreflightReport {
     pub(super) fn markdown(&self) -> Result<String> {
-        let mut md = format!("# Global preflight\n\nReady {}/{} · orders submitted false\n\n| Asset | Long | Short | Notional USD | Ready | L2 net bps | Warnings and issues |\n|---|---|---|---:|---|---:|---|\n",
-            self.targets_ready, self.targets_requested);
-        for row in &self.target_checks {
-            let issues = row
-                .comparability_warnings
-                .iter()
-                .chain(&row.issues)
-                .chain(&row.funding_warnings)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(
-                md,
-                "| {} | {} | {} | {:.2} | {} | {} | {} |",
-                row.canonical_asset,
-                row.long_venue,
-                row.short_venue,
-                row.requested_notional_usd,
-                row.ready,
-                row.l2_net_spread_bps
-                    .map_or_else(|| "—".into(), |v| format!("{v:.2}")),
-                issues.replace('|', "\\|").replace(['\n', '\r'], " ")
-            )?;
-        }
-        Ok(md)
+        render_preflight(
+            self.targets_ready,
+            self.targets_requested,
+            &self.target_checks,
+        )
     }
+}
+
+pub(super) fn render_saved_preflight(doc: serde_json::Value) -> Result<String> {
+    #[derive(Deserialize)]
+    struct SavedPreflight {
+        targets_ready: usize,
+        targets_requested: usize,
+        target_checks: Vec<TargetPreflightRow>,
+    }
+    let saved: SavedPreflight = serde_json::from_value(doc)?;
+    render_preflight(
+        saved.targets_ready,
+        saved.targets_requested,
+        &saved.target_checks,
+    )
+}
+
+fn render_preflight(ready: usize, requested: usize, rows: &[TargetPreflightRow]) -> Result<String> {
+    let mut md = format!("# Global preflight\n\nReady {}/{} · orders submitted false\n\n| Asset | Long | Short | Notional USD | Ready | L2 net bps | Warnings and issues |\n|---|---|---|---:|---|---:|---|\n",
+            ready, requested);
+    for row in rows {
+        let issues = row
+            .comparability_warnings
+            .iter()
+            .chain(&row.issues)
+            .chain(&row.funding_warnings)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(
+            md,
+            "| {} | {} | {} | {:.2} | {} | {} | {} |",
+            row.canonical_asset,
+            row.long_venue,
+            row.short_venue,
+            row.requested_notional_usd,
+            row.ready,
+            row.l2_net_spread_bps
+                .map_or_else(|| "—".into(), |v| format!("{v:.2}")),
+            issues.replace('|', "\\|").replace(['\n', '\r'], " ")
+        )?;
+    }
+    Ok(md)
 }
 
 #[cfg(test)]

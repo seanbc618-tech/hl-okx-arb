@@ -373,6 +373,8 @@ impl CarryRequest {
                         "IOTA" => "IOT",
                         "DASH" => "DSH",
                         "ALGO" => "ALG",
+                        "WBTC" => "WBT",
+                        "WBT" => "WHBT",
                         a => a,
                     };
                     let separator = if code.len() > 3 { ":" } else { "" };

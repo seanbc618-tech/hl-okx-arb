@@ -5,7 +5,7 @@ use super::{
     },
     desk_brief::{run_desk_brief, DeskBriefInputs},
     doctor::run_global_doctor,
-    preflight::{fetch_preflight, validate_config, PreflightConfig},
+    preflight::{fetch_preflight, render_saved_preflight, validate_config, PreflightConfig},
     rebalance::{
         load_positions, parse_live_gates, plan_rebalance, positions, PositionSpec, RebalanceAction,
         RebalanceConfig,
@@ -205,15 +205,11 @@ pub fn run_global_cycle(
         })
         .collect();
 
-    let (preflight, live_md, offline_bytes) = if let Some((report, bytes)) = offline {
-        (report, None, Some(bytes))
+    let (preflight, preflight_md, offline_bytes) = if let Some((report, bytes)) = offline {
+        (report.clone(), render_saved_preflight(report)?, Some(bytes))
     } else {
         let report = fetch_preflight(config, &targets, &preflight_cfg)?;
-        (
-            serde_json::to_value(&report)?,
-            Some(report.markdown()?),
-            None,
-        )
+        (serde_json::to_value(&report)?, report.markdown()?, None)
     };
     let ready = preflight["targets_ready"]
         .as_u64()
@@ -264,7 +260,9 @@ pub fn run_global_cycle(
         let name = "global_preflight.json";
         let path = dir.join(name);
         fs::write(&path, bytes)?;
-        files.insert("preflight", vec![name.into()]);
+        let md = "global_preflight.md";
+        fs::write(dir.join(md), &preflight_md)?;
+        files.insert("preflight", vec![name.into(), md.into()]);
         path
     } else {
         write_stage(
@@ -273,7 +271,7 @@ pub fn run_global_cycle(
             "preflight",
             "global_preflight",
             &preflight,
-            live_md,
+            Some(preflight_md),
         )?
     };
     let reb = write_stage(

@@ -2684,6 +2684,10 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
         assert_eq!(manifest["orders_submitted"], false);
         assert_eq!(manifest["rebalance_approved_turnover_usd"], 25_000.);
         assert_eq!(manifest["artifacts"].as_object().unwrap().len(), 7);
+        assert_eq!(
+            manifest["artifacts"]["preflight"],
+            serde_json::json!(["global_preflight.json", "global_preflight.md"])
+        );
         let path = PathBuf::from(String::from_utf8(out.stderr).unwrap().trim());
         let dir = path.parent().unwrap();
         let mut bytes = vec![fs::read(path.clone()).unwrap()];
