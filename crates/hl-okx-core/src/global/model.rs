@@ -74,7 +74,7 @@ pub fn venue_settlement_quote(venue: &str) -> Option<&'static str> {
         BinanceSpot | BinancePerp | OkxSpot | OkxPerp | BybitSpot | BybitPerp | GateSpot
         | GatePerp | BitgetSpot | BitgetPerp | KucoinSpot | KucoinPerp | MexcSpot | MexcPerp
         | BingxSpot | BingxPerp | HtxSpot | HtxPerp | WooPerp | Aster | BitfinexPerp
-        | WhitebitPerp | WeexPerp => "USDT",
+        | WhitebitPerp | WeexPerp | PoloniexSpot | XtSpot => "USDT",
     })
 }
 
@@ -113,6 +113,8 @@ impl GlobalVenueId {
             | Self::BitgetSpot
             | Self::KucoinSpot
             | Self::BingxSpot
+            | Self::PoloniexSpot
+            | Self::XtSpot
             | Self::CryptocomSpot
             | Self::HtxSpot
             | Self::MexcSpot
@@ -263,7 +265,10 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             .strip_suffix("USDTM")
             .or_else(|| base.strip_suffix("USDCM"))
             .unwrap_or(base);
-    } else if matches!(venue.as_str(), "gate_perp" | "gate_spot" | "mexc_perp") {
+    } else if matches!(
+        venue.as_str(),
+        "gate_perp" | "gate_spot" | "mexc_perp" | "poloniex_spot" | "xt_spot"
+    ) {
         base = base.strip_suffix("_USDT").unwrap_or(base);
     } else if venue == "deribit_perp" {
         base = base.strip_suffix("_USDC-PERPETUAL").unwrap_or(base);
@@ -346,7 +351,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         "mexc_perp" => base.strip_suffix("STOCK"),
         "bingx_perp" => ncsk_underlying(),
         "bybit_spot" | "gate_spot" | "bitget_spot" | "kucoin_spot" | "coinbase_spot"
-        | "kraken_spot" | "bitfinex_spot" | "mexc_spot" => {
+        | "kraken_spot" | "bitfinex_spot" | "mexc_spot" | "poloniex_spot" | "xt_spot" => {
             base.strip_suffix("STOCK").or_else(ncsk_underlying)
         }
         _ => None,
@@ -357,8 +362,11 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     let banned_alias_prefix =
         |ticker: &str| ticker.starts_with("SKHY") || ticker.starts_with("SKHX");
     if banned(base)
-        || (matches!(venue.as_str(), "whitebit_perp" | "weex_perp")
-            && (banned_alias_prefix(base) || leveraged_underlying.is_some_and(banned_alias_prefix)))
+        || (matches!(
+            venue.as_str(),
+            "whitebit_perp" | "weex_perp" | "poloniex_spot" | "xt_spot"
+        ) && (banned_alias_prefix(base)
+            || leveraged_underlying.is_some_and(banned_alias_prefix)))
     {
         return None;
     }
@@ -370,12 +378,12 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("cryptocom_spot" | "cryptocom_perp", "BB") => "BB.CRYPTO",
         ("cryptocom_spot" | "cryptocom_perp", "SPX") => "SPX.CRYPTO",
         ("cryptocom_spot" | "cryptocom_perp", "CVX") => "CVX.CRYPTO",
-        ("bingx_spot" | "woo_perp", "AI") => "AI.CRYPTO",
-        ("bingx_spot" | "woo_perp", "ON") => "ON.CRYPTO",
-        ("bingx_spot" | "woo_perp", "CAT") => "CAT.CRYPTO",
-        ("bingx_spot" | "woo_perp", "SPX") => "SPX.CRYPTO",
-        ("bingx_spot" | "woo_perp", "CVX") => "CVX.CRYPTO",
-        ("bingx_spot" | "woo_perp", "BB") => "BB.CRYPTO",
+        ("bingx_spot" | "woo_perp" | "poloniex_spot" | "xt_spot", "AI") => "AI.CRYPTO",
+        ("bingx_spot" | "woo_perp" | "poloniex_spot" | "xt_spot", "ON") => "ON.CRYPTO",
+        ("bingx_spot" | "woo_perp" | "poloniex_spot" | "xt_spot", "CAT") => "CAT.CRYPTO",
+        ("bingx_spot" | "woo_perp" | "poloniex_spot" | "xt_spot", "SPX") => "SPX.CRYPTO",
+        ("bingx_spot" | "woo_perp" | "poloniex_spot" | "xt_spot", "CVX") => "CVX.CRYPTO",
+        ("bingx_spot" | "woo_perp" | "poloniex_spot" | "xt_spot", "BB") => "BB.CRYPTO",
         ("htx_spot", "AI") => "HTX.AI.SPOT",
         ("htx_spot", "ON") => "HTX.ON.SPOT",
         ("htx_spot", "CAT") => "CAT.CRYPTO",

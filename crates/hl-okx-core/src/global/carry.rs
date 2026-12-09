@@ -118,6 +118,8 @@ pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "mexc_spot",
     "bingx_spot",
     "woo_perp",
+    "poloniex_spot",
+    "xt_spot",
     "cryptocom_spot",
     "cryptocom_perp",
     "htx_spot",
@@ -425,6 +427,14 @@ impl CarryRequest {
                     format!("{asset}USDT")
                 }
                 "gate_spot" => format!("{asset}_USDT"),
+                "poloniex_spot" | "xt_spot" => {
+                    let base = asset.strip_suffix(".CRYPTO").unwrap_or(&asset);
+                    if venue == "xt_spot" {
+                        format!("{}_usdt", base.to_ascii_lowercase())
+                    } else {
+                        format!("{base}_USDT")
+                    }
+                }
                 "okx_spot" | "kucoin_spot" => format!("{asset}-USDT"),
                 "ondo_perp" => format!("{asset}-USD.P"),
                 "hl_hip3" => {
@@ -1515,6 +1525,24 @@ mod tests {
             },
         ] {
             assert!(request.prepare(&cfg, 2 * DAY_MS).is_err());
+        }
+        for (venue, symbol) in [("poloniex_spot", "BTC_USDT"), ("xt_spot", "btc_usdt")] {
+            let cash_and_carry = CarryRequest {
+                long_venue: venue.into(),
+                short_venue: "hl_perp".into(),
+                asset: "BTC".into(),
+                ..request()
+            };
+            assert_eq!(
+                cash_and_carry.prepare(&cfg, 2 * DAY_MS)?.long_symbol,
+                symbol
+            );
+            let reversed = CarryRequest {
+                short_venue: venue.into(),
+                long_venue: "hl_perp".into(),
+                ..cash_and_carry
+            };
+            assert!(reversed.prepare(&cfg, 2 * DAY_MS).is_err());
         }
         for notional_usd in [0.0, -1.0, f64::INFINITY] {
             assert!(CarryEvalConfig {

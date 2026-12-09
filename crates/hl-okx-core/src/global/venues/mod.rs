@@ -79,6 +79,8 @@ macro_rules! venue_registry {
             kucoin_spot => [KucoinSpot("kucoin_spot", _dex, 10.0) => kucoin_spot::KucoinSpotAdapter],
             bingx_spot => [BingxSpot("bingx_spot", _dex, 10.0) => bingx_spot::BingxSpotAdapter],
             woo_perp => [WooPerp("woo_perp", _dex, 6.0) => woo_perp::WooPerpAdapter],
+            poloniex_spot => [PoloniexSpot("poloniex_spot", _dex, 20.0) => poloniex_spot::PoloniexSpotAdapter],
+            xt_spot => [XtSpot("xt_spot", _dex, 20.0) => xt_spot::XtSpotAdapter],
             cryptocom_spot => [CryptocomSpot("cryptocom_spot", _dex, 50.0) => cryptocom_spot::CryptocomSpotAdapter],
             cryptocom_perp => [CryptocomPerp("cryptocom_perp", _dex, 5.0) => cryptocom_perp::CryptocomPerpAdapter],
             htx_spot => [HtxSpot("htx_spot", _dex, 20.0) => htx_spot::HtxSpotAdapter],

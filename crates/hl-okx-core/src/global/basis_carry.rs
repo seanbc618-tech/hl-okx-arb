@@ -33,6 +33,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "mexc_spot",
     "bingx_spot",
     "woo_perp",
+    "poloniex_spot",
+    "xt_spot",
     "cryptocom_spot",
     "cryptocom_perp",
     "htx_spot",
@@ -399,6 +401,11 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             );
             &doc["candles"]
         }
+        "poloniex_spot" => doc,
+        "xt_spot" => {
+            ensure!(doc["rc"] == 0, "XT candle request failed");
+            &doc["result"]
+        }
         "woo_perp" => {
             ensure!(doc["success"] == true, "WOO X candle request failed");
             &doc["data"]["rows"]
@@ -515,6 +522,8 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             "cryptocom_perp" | "cryptocom_spot" => close_point(&r["t"], &r["c"], false),
             "htx_perp" | "htx_spot" => close_point(&r["id"], &r["close"], true),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
+            "poloniex_spot" => close_point(&r[12], &r[3], false),
+            "xt_spot" => close_point(&r["t"], &r["c"], false),
             "woo_perp" => close_point(&r["start_timestamp"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
             _ => close_point(&r[0], &r[4], false),
@@ -532,9 +541,11 @@ fn fetch_candle_pages(
     let mut cursor = (start.div_euclid(HOUR_MS) - 1) * HOUR_MS;
     let page_hours = if venue == "coinbase_spot" { 288 } else { 96 };
     let end_open = (end - 1).div_euclid(HOUR_MS) * HOUR_MS;
-    let mut result = Vec::new();
+    let mut result: Vec<CandlePoint> = Vec::new();
     for _ in 0..32 {
         if cursor >= end_open {
+            result.sort_by_key(|p| p.ts_ms);
+            result.dedup_by_key(|p| p.ts_ms);
             return Ok(result);
         }
         let next = (cursor + page_hours * HOUR_MS).min(end_open);
@@ -570,6 +581,11 @@ fn htx_spot_candles(doc: &Value, start: i64, end: i64, now: i64) -> Result<Vec<C
     candles.sort_by_key(|p| p.ts_ms);
     candles.dedup_by_key(|p| p.ts_ms);
     Ok(candles)
+}
+
+fn xt_candle_url(symbol: &str, from: i64, to: i64) -> String {
+    // XT floors endTime to the hour and excludes that hour.
+    format!("https://sapi.xt.com/v4/public/kline?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100")
 }
 
 fn fetch_candles(
@@ -612,6 +628,8 @@ fn fetch_candles(
             "backpack_perp"=>format!("https://api.backpack.exchange/api/v1/klines?symbol={symbol}&interval=1h&startTime={}&endTime={}",from/1000,to/1000),
             "extended_perp"=>format!("https://api.starknet.extended.exchange/api/v1/info/candles/{symbol}/trades?interval=1h&limit={}&endTime={to}", (to-from)/HOUR_MS),
             "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
+            "poloniex_spot" => format!("https://api.poloniex.com/markets/{symbol}/candles?interval=HOUR_1&startTime={from}&endTime={last}&limit=100"),
+            "xt_spot" => xt_candle_url(symbol, from, to),
             "woo_perp" => format!("https://api-pub.woo.org/v1/hist/kline?symbol={symbol}&type=1h&start_time={from}&end_time={last}&limit=100"),
             "bingx_spot" => format!("https://open-api.bingx.com/openApi/spot/v2/market/kline?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
@@ -988,6 +1006,28 @@ mod tests {
             "kraken_perp" => {
                 json!({"more_candles":false,"candles":times.iter().map(|t| json!({"time":t,"close":"101"})).collect::<Vec<_>>()})
             }
+            "poloniex_spot" => json!(times
+                .iter()
+                .map(|t| json!([
+                    98,
+                    102,
+                    99,
+                    "101",
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    t,
+                    0,
+                    "HOUR_1",
+                    t,
+                    t + HOUR_MS - 1
+                ]))
+                .collect::<Vec<_>>()),
+            "xt_spot" => {
+                json!({"rc":0,"result":times.iter().rev().map(|t|json!({"t":t,"c":"101"})).collect::<Vec<_>>()})
+            }
             "bingx_spot" => json!({"code":0,"data":positional}),
             "woo_perp" => {
                 json!({"success":true,"data":{"rows":times.iter().map(|t|json!({"start_timestamp":t,"close":101})).collect::<Vec<_>>()}})
@@ -1058,6 +1098,31 @@ mod tests {
         .into_iter();
         let doc = retry_bingx_candles(|| responses.next().context("unexpected retry"), || {})?;
         assert_eq!(parse_candles("bingx_perp", &doc)?[0].ts_ms, HOUR_MS);
+        Ok(())
+    }
+
+    #[test]
+    fn xt_exclusive_rounded_page_ends_keep_all_90_day_closes() -> Result<()> {
+        let bars = fetch_candle_pages("xt_spot", 1, 2160 * HOUR_MS + 1, |from, to| {
+            let url = xt_candle_url("btc_usdt", from, to);
+            let end: i64 = url
+                .split_once("&endTime=")
+                .context("missing endTime")?
+                .1
+                .split('&')
+                .next()
+                .context("missing timestamp")?
+                .parse()?;
+            let opens: Vec<_> = (from..end.div_euclid(HOUR_MS) * HOUR_MS)
+                .step_by(HOUR_MS as usize)
+                .collect();
+            assert!(opens.len() <= 100);
+            Ok(page("xt_spot", opens))
+        })?;
+        assert_eq!(
+            bars.iter().map(|p| p.ts_ms).collect::<Vec<_>>(),
+            (1..=2160).map(|i| i * HOUR_MS).collect::<Vec<_>>()
+        );
         Ok(())
     }
 

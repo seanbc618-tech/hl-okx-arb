@@ -131,7 +131,8 @@ fn raw_symbol(id: GlobalVenueId, asset: &str) -> String {
         BitfinexSpot => format!("t{asset}:USD"),
         CoinbaseSpot => format!("{asset}-USD"),
         KrakenSpot => format!("{asset}USD"),
-        GateSpot => format!("{asset}_USDT"),
+        GateSpot | PoloniexSpot => format!("{asset}_USDT"),
+        XtSpot => format!("{}_usdt", asset.to_ascii_lowercase()),
         BinanceSpot => format!("{asset}USDT"),
         OkxSpot | KucoinSpot => format!("{asset}-USDT"),
         WhitebitPerp => format!("{asset}_PERP"),
@@ -570,7 +571,7 @@ fn leveraged_wrappers_check_blacklisted_underlyings_across_venues() -> Result<()
 #[test]
 fn all_venues_registered_and_blacklist_proof() -> Result<()> {
     let cfg = load_config(None)?;
-    assert_eq!(VENUES.len(), 40);
+    assert_eq!(VENUES.len(), 42);
     assert_eq!(GlobalScanConfig::default().venues, VENUES);
     let mut names = BTreeSet::new();
     for id in VENUES {

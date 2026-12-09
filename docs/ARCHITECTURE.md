@@ -147,7 +147,7 @@ order. It sizes entries against observed L2 depth and remaining risk budgets,
 marks spread PnL and indicative funding, and latches the drawdown gate.
 Replay constructs no HTTP client and cannot submit orders.
 
-The adapter registry now includes 40 venues. WhiteBIT and WEEX use public bulk quotes,
+The adapter registry now includes 42 venues. WhiteBIT and WEEX use public bulk quotes,
 market-specific funding intervals in minutes, and decimal base-unit books. Extended joins public crypto perpetual
 market stats with hourly funding and base-unit depth. Bitfinex joins public
 derivatives status and tickers, with 8-hour funding and signed base-unit depth. Binance USDⓈ-M depth uses
@@ -272,10 +272,11 @@ hourly candle history and hourly perpetual settlements support 90-day replay.
 The spot fee assumption is 50 bps, the published Level 1 taker fee without CRO
 benefits. The perpetual model uses 5 bps. Targeted preflight fetches public Crypto.com mark and index valuations. Bulk discovery still avoids per-symbol requests.
 
-BingX USDT spot and WOO X USDT perpetuals bring the registry to 40 venues,
-35 historical carry, 32 historical basis, 14 spot, 25 perpetual, and one
-oracle. WOO X bulk marks are indicative. Execution checks use its public
-order book. Both new venues support bounded 90-day BTC hourly history.
+BingX USDT spot and WOO X USDT perpetuals use public quotes and order books;
+WOO X bulk marks are indicative and execution checks use its public order book.
+Poloniex and XT USDT spot bring the registry to 42 venues,
+37 historical carry, 34 historical basis, 16 spot, 25 perpetual, and one
+oracle, with bounded 90-day BTC hourly history and 20 bps default taker fees.
 
 Portfolio stress models 50, 100 and 200 bps quote depegs on cross-quote
 notional. New portfolio files preserve raw leg symbols to disambiguate
