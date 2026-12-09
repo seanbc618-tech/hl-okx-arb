@@ -24,6 +24,17 @@ pub struct RiskAssessment {
     pub has_comparability_hazard: bool,
 }
 
+/// Quote currency differences are informational after FX normalization.
+pub fn is_hard_comparability_warning(warning: &str) -> bool {
+    warning != "quote_currency_mismatch"
+}
+
+pub fn has_hard_comparability_hazard(warnings: &[String]) -> bool {
+    warnings
+        .iter()
+        .any(|warning| is_hard_comparability_warning(warning))
+}
+
 /// Hours of positive funding carry needed to offset the fee-adjusted spread deficit.
 pub fn fee_breakeven_hours(
     net_spread_bps: Option<f64>,
@@ -100,7 +111,7 @@ pub fn assess_opportunity(opportunity: &Opportunity, max_index_diverge_bps: f64)
     let pre_ipo = opportunity.asset_class == AssetClass::PreIpo;
     let commodity = opportunity.asset_class == AssetClass::Commodity;
     // One entry per condition, in lexical order.
-    let warnings = [
+    let warnings: Vec<String> = [
         ("commodity_roll_risk", commodity),
         ("index_oracle_diverged", diverged),
         ("missing_reference_price", missing),
@@ -120,8 +131,8 @@ pub fn assess_opportunity(opportunity: &Opportunity, max_index_diverge_bps: f64)
         index_divergence_bps,
         reference_divergence_bps,
         reference_price_source,
+        has_comparability_hazard: has_hard_comparability_hazard(&warnings),
         warnings,
-        has_comparability_hazard: diverged || missing || fallback_diverged || pre_ipo || commodity,
     }
 }
 
@@ -138,6 +149,22 @@ mod tests {
         },
     };
     use anyhow::{Context, Result};
+
+    #[test]
+    fn only_quote_currency_mismatch_is_informational() {
+        let mut warnings = vec!["quote_currency_mismatch".into()];
+        assert!(!has_hard_comparability_hazard(&warnings));
+        for warning in [
+            "missing_reference_price",
+            "reference_price_diverged",
+            "rwa_market_hours",
+            "unknown_warning",
+        ] {
+            warnings.push(warning.into());
+            assert!(has_hard_comparability_hazard(&warnings));
+            warnings.pop();
+        }
+    }
 
     #[test]
     fn reference_index_units_and_threshold_are_explicit() -> Result<()> {

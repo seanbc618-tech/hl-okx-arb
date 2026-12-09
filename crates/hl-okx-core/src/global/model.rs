@@ -131,7 +131,12 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     if venue == "kraken_perp" {
         base = upper.strip_prefix("PF_")?.strip_suffix("USD")?;
     }
-    if venue == "gate_perp" {
+    if venue == "kucoin_perp" {
+        base = base
+            .strip_suffix("USDTM")
+            .or_else(|| base.strip_suffix("USDCM"))
+            .unwrap_or(base);
+    } else if venue == "gate_perp" {
         base = base.strip_suffix("_USDT").unwrap_or(base);
     } else if venue == "deribit_perp" {
         base = base.strip_suffix("_USDC-PERPETUAL").unwrap_or(base);
@@ -155,6 +160,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "ostium"
             | "bybit_perp"
             | "bitget_perp"
+            | "binance_perp"
     ) && !(venue == "ostium" && classify_asset(base) == AssetClass::Fx)
     {
         base = ["USDT", "USDC", "USD"]
@@ -178,13 +184,20 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
-        ("aster" | "bybit_perp" | "bitget_perp" | "gate_perp", "BB") => "BB.CRYPTO",
+        (
+            "aster" | "bybit_perp" | "bitget_perp" | "gate_perp" | "binance_perp" | "kucoin_perp",
+            "BB",
+        ) => "BB.CRYPTO",
         (
             "aster" | "lighter" | "hl_perp" | "okx_perp" | "bybit_perp" | "bitget_perp"
-            | "gate_perp",
+            | "gate_perp" | "binance_perp" | "kucoin_perp",
             "SPX",
         ) => "SPX.CRYPTO",
-        ("okx_perp" | "bybit_perp" | "bitget_perp" | "gate_perp", "CVX") => "CVX.CRYPTO",
+        (
+            "okx_perp" | "bybit_perp" | "bitget_perp" | "gate_perp" | "binance_perp"
+            | "kucoin_perp",
+            "CVX",
+        ) => "CVX.CRYPTO",
         ("hl_perp", "PURR") => "PURR.CRYPTO",
         ("aster" | "gate_perp", "ON") => "ON.CRYPTO",
         ("gate_perp", "KR200") => "GATE.KR200",
@@ -194,7 +207,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("okx_perp", "QNT") => "OKX.QNT",
         ("okx_perp", "AI") => "OKX.AI",
         ("lighter", "PRL") => "LIGHTER.PRL",
-        ("kraken_perp", "XBT") => "BTC",
+        ("kraken_perp" | "kucoin_perp", "XBT") => "BTC",
         ("kraken_perp", "XDG") => "DOGE",
         ("hl_hip3_xyz", "QNT") => "XYZ.QNT",
         _ => base,

@@ -1908,7 +1908,7 @@ fn global_venues_offline_catalog_and_prevalidation() {
     let out = run(cli().arg("global-venues"));
     success(&out);
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(doc["summary"]["total_venues"], 16);
+    assert_eq!(doc["summary"]["total_venues"], 18);
     assert_eq!(doc["summary"]["historical_carry_venues"], 11);
     assert_eq!(doc["summary"]["historical_basis_carry_venues"], 9);
     assert_eq!(doc["probed"], false);

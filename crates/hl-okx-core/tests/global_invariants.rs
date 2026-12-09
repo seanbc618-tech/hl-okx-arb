@@ -125,6 +125,8 @@ fn raw_symbol(id: GlobalVenueId, asset: &str) -> String {
         BackpackPerp => format!("{asset}_USDC_PERP"),
         KrakenPerp => format!("PF_{asset}USD"),
         DeribitPerp => format!("{asset}_USDC-PERPETUAL"),
+        BinancePerp => format!("{asset}USDT"),
+        KucoinPerp => format!("{asset}USDTM"),
         HlPerp | Lighter => asset.into(),
     }
 }
@@ -527,9 +529,9 @@ fn global_watch_persistence_and_session_boundary_invariants() -> Result<()> {
 }
 
 #[test]
-fn all_16_venues_registered_and_blacklist_proof() -> Result<()> {
+fn all_18_venues_registered_and_blacklist_proof() -> Result<()> {
     let cfg = load_config(None)?;
-    assert_eq!(VENUES.len(), 16);
+    assert_eq!(VENUES.len(), 18);
     assert_eq!(GlobalScanConfig::default().venues, VENUES);
     let mut names = BTreeSet::new();
     for id in VENUES {

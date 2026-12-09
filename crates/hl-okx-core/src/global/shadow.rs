@@ -171,7 +171,7 @@ fn finite(value: Option<f64>) -> Option<f64> {
 }
 
 fn exit_reason(obs: &GlobalWatchObservation, cfg: &ShadowConfig) -> Option<&'static str> {
-    if !obs.comparability_warnings.is_empty() {
+    if super::risk::has_hard_comparability_hazard(&obs.comparability_warnings) {
         Some("comparability_hazard")
     } else if !cfg.allow_market_hours_warning && obs.market_hours_warning {
         Some("market_hours_warning")
@@ -654,6 +654,32 @@ mod tests {
             venues_total: 2,
             verified,
         }
+    }
+
+    #[test]
+    fn informational_quote_mismatch_allows_entry_but_hard_warning_exits() -> Result<()> {
+        let mut entry = obs("BTC", "aster", 10_000., 20.);
+        entry
+            .comparability_warnings
+            .push("quote_currency_mismatch".into());
+        let mut hazard = obs("BTC", "aster", 10_000., 19.);
+        hazard
+            .comparability_warnings
+            .push("missing_reference_price".into());
+        let mut blocked = obs("ETH", "aster", 10_000., 22.);
+        blocked
+            .comparability_warnings
+            .push("reference_price_diverged".into());
+        let r = simulate_global_shadow(
+            &[sample(0, vec![entry, blocked]), sample(1, vec![hazard])],
+            &ShadowConfig::default(),
+        )?;
+        assert_eq!(
+            r.events.iter().map(|e| e.event_type).collect::<Vec<_>>(),
+            ["entry", "exit"]
+        );
+        assert_eq!(r.closed_positions[0].reason, "comparability_hazard");
+        Ok(())
     }
 
     #[test]
