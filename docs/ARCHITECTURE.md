@@ -179,7 +179,9 @@ KuCoin historical funding uses bounded millisecond windows. MEXC funding
 uses backward page traversal and its candle timestamps are in seconds. BingX
 uses bounded funding windows with signed decimal rates and converts hourly
 candle open timestamps to close timestamps. The historical registries cover
-17 carry venues and 15 basis venues. Extended funding uses bounded time windows
+19 carry venues and 17 basis venues. dYdX uses a descending ISO timestamp
+cursor for settled funding. Backpack uses increasing offsets and interprets
+its timezone-less funding and candle timestamps as UTC. Extended funding uses bounded time windows
 and retains the exact millisecond settlement times. Kraken funding uses the
 relative decimal rate from one no-cursor history response, filtered to the
 requested window. Both candle adapters normalize hourly opens to closes.
@@ -200,3 +202,7 @@ to reductions first, and derives one-way costs from the venue registry.
 discovery, deduplicates market book requests, and reuses scan risk assessment
 and VWAP evaluation at each requested notional. Exported gates retain the
 target venue keys, including generic HIP-3 aliases, for offline rebalance.
+
+Rebalance can apply optional indicative APR and L2 fee-breakeven thresholds
+to new risk. Duplicate gate rows retain the lowest APR and longest breakeven
+time, with missing metrics failing closed when their gate is enabled.

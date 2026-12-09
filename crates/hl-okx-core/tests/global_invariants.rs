@@ -1267,6 +1267,8 @@ fn rebalance_conservation_turnover_and_risk_reduction_invariants() -> Result<()>
                     has_hard_hazard: true,
                     market_hours_warning: true,
                     round_trip_fee_bps: None,
+                    indicative_funding_apr_pct: None,
+                    l2_fee_breakeven_hours: None,
                 },
             );
         }

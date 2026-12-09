@@ -116,7 +116,7 @@ fallback divergence are available as `reference_price_source` and
 Evaluate settled historical funding on constant USD notional. Live mode supports
 `ondo_spot` (long only), `ondo_perp`, `hl_hip3`, `hl_perp`, `aster`,
 `bitget_perp`, `gate_perp`, `lighter`, `bybit_perp`, `okx_perp`,
-`deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, and `kraken_perp`. The window is 1–90 days (default 14).
+`deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, `kraken_perp`, `dydx_perp`, and `backpack_perp`. The window is 1–90 days (default 14).
 Use `--hip3-dex` (default `xyz`) or `--long-symbol` and `--short-symbol`
 to select non-default exchange tickers.
 
@@ -180,7 +180,7 @@ for visibility. Exclusions use `long_venue_cap_reached` and
 Combine hourly close-to-close price basis and settled funding for equal base
 units. Live public hourly candles were verified for `hl_hip3`, `hl_perp`,
 `aster`, `bitget_perp`, `bybit_perp`, `okx_perp`, `gate_perp`,
-`lighter`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, and `kraken_perp`. Ondo Spot and Perps candle routes returned
+`lighter`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, `kraken_perp`, `dydx_perp`, and `backpack_perp`. Ondo Spot and Perps candle routes returned
 HTTP 401 and are unsupported in live mode. Offline archives can supply observed
 Ondo closes. Prices must be expressed in comparable USD or USD-stablecoin quote
 units. The calculation applies no historical FX conversion.
@@ -242,7 +242,7 @@ notional, 4 bps extra slippage and HIP-3 builder `xyz`. The matrix fetches
 each venue symbol once and reports unavailable pairs as skips. Rows rank by
 combined net APR, then lower drawdown and pair identity. Calmar uses the
 combined hourly close drawdown. The verified Binance history endpoints
-plus KuCoin, MEXC, BingX, Extended, and Kraken bring support to 17 carry venues and 15 basis venues. Bitfinex status snapshots are excluded from historical carry.
+plus KuCoin, MEXC, BingX, Extended, and Kraken along with dYdX and Backpack bring support to 19 carry venues and 17 basis venues. Bitfinex status snapshots and Paradex continuous funding index updates are excluded from historical carry.
 
 ```sh
 ./paper/run.sh global-basis-matrix --asset BTC --asset ETH --long-venue binance_perp --short-venue hl_perp --reports-dir /tmp/basis-matrix --export-csv
@@ -334,3 +334,7 @@ uses the first builder (default `xyz`), and explicitly named builders use their
 own public markets. Set the reference divergence limit with
 `--max-index-diverge-bps`. With `--reports-dir`, pass the resulting
 `global_preflight.json` to `global-rebalance --scan-file`.
+
+Optional `global-rebalance` gates `--min-live-apr-pct` and
+`--max-live-breakeven-hours` block opens and increases when the saved scan
+or preflight metric is missing or fails its threshold. Both gates default to off.

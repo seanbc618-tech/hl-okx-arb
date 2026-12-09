@@ -58,6 +58,10 @@ pub struct RebalanceConfig {
     pub extra_slip_bps: f64,
     pub allow_market_hours_warning: bool,
     pub require_live_l2: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_live_apr_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_live_breakeven_hours: Option<f64>,
     pub export_csv: bool,
 }
 
@@ -69,6 +73,8 @@ impl Default for RebalanceConfig {
             extra_slip_bps: 4.,
             allow_market_hours_warning: false,
             require_live_l2: true,
+            min_live_apr_pct: None,
+            max_live_breakeven_hours: None,
             export_csv: false,
         }
     }
@@ -89,6 +95,15 @@ impl RebalanceConfig {
                 .is_none_or(|v| v.is_finite() && v > 0.),
             "invalid max-turnover-usd"
         );
+        ensure!(
+            self.min_live_apr_pct.is_none_or(f64::is_finite),
+            "invalid min-live-apr-pct"
+        );
+        ensure!(
+            self.max_live_breakeven_hours
+                .is_none_or(|v| v.is_finite() && v > 0.),
+            "invalid max-live-breakeven-hours"
+        );
         Ok(())
     }
 }
@@ -100,6 +115,8 @@ pub struct LiveGate {
     pub has_hard_hazard: bool,
     pub market_hours_warning: bool,
     pub round_trip_fee_bps: Option<f64>,
+    pub indicative_funding_apr_pct: Option<f64>,
+    pub l2_fee_breakeven_hours: Option<f64>,
 }
 
 impl LiveGate {
@@ -109,6 +126,16 @@ impl LiveGate {
             .min_depth_usd
             .zip(other.min_depth_usd)
             .map(|(a, b)| a.min(b));
+        self.indicative_funding_apr_pct = self
+            .indicative_funding_apr_pct
+            .zip(other.indicative_funding_apr_pct)
+            .filter(|(a, b)| a.is_finite() && b.is_finite())
+            .map(|(a, b)| a.min(b));
+        self.l2_fee_breakeven_hours = self
+            .l2_fee_breakeven_hours
+            .zip(other.l2_fee_breakeven_hours)
+            .filter(|(a, b)| a.is_finite() && b.is_finite())
+            .map(|(a, b)| a.max(b));
         self.has_hard_hazard |= other.has_hard_hazard;
         self.market_hours_warning |= other.market_hours_warning;
         self.round_trip_fee_bps = match (self.round_trip_fee_bps, other.round_trip_fee_bps) {
@@ -210,27 +237,39 @@ fn fee(venue: &str) -> Option<f64> {
 }
 
 fn blockers(gate: Option<&LiveGate>, delta: f64, cfg: &RebalanceConfig) -> Vec<&'static str> {
-    let Some(gate) = gate else {
-        return if cfg.require_live_l2 {
-            vec!["missing_in_live_scan"]
-        } else {
-            vec![]
-        };
-    };
+    let apr_blocked = cfg.min_live_apr_pct.is_some_and(|min| {
+        gate.and_then(|g| g.indicative_funding_apr_pct)
+            .is_none_or(|v| !v.is_finite() || v < min)
+    });
+    let breakeven_blocked = cfg.max_live_breakeven_hours.is_some_and(|max| {
+        gate.and_then(|g| g.l2_fee_breakeven_hours)
+            .is_none_or(|v| !v.is_finite() || v > max)
+    });
     [
-        (cfg.require_live_l2 && !gate.l2_verified, "l2_not_verified"),
-        (gate.has_hard_hazard, "comparability_hazard"),
         (
-            !cfg.allow_market_hours_warning && gate.market_hours_warning,
+            cfg.require_live_l2 && gate.is_none(),
+            "missing_in_live_scan",
+        ),
+        (
+            cfg.require_live_l2 && gate.is_some_and(|g| !g.l2_verified),
+            "l2_not_verified",
+        ),
+        (
+            gate.is_some_and(|g| g.has_hard_hazard),
+            "comparability_hazard",
+        ),
+        (
+            !cfg.allow_market_hours_warning && gate.is_some_and(|g| g.market_hours_warning),
             "market_hours_warning",
         ),
         (
             cfg.require_live_l2
                 && gate
-                    .min_depth_usd
-                    .is_none_or(|d| !d.is_finite() || d < delta),
+                    .is_some_and(|g| g.min_depth_usd.is_none_or(|d| !d.is_finite() || d < delta)),
             "insufficient_l2_depth",
         ),
+        (apr_blocked, "live_apr_below_min"),
+        (breakeven_blocked, "live_breakeven_above_max"),
     ]
     .into_iter()
     .filter_map(|(blocked, reason)| blocked.then_some(reason))
@@ -271,7 +310,11 @@ pub fn plan_rebalance(
         if delta != 0. && target != 0. && delta.abs() < cfg.min_trade_usd {
             planned = 0.;
             reasons.push("below_min_trade_deadband");
-        } else if delta > 0. && live_gates.is_some() {
+        } else if delta > 0.
+            && (live_gates.is_some()
+                || cfg.min_live_apr_pct.is_some()
+                || cfg.max_live_breakeven_hours.is_some())
+        {
             reasons = blockers(gate, delta, cfg);
             blocked = !reasons.is_empty();
             if blocked {
@@ -402,6 +445,8 @@ pub fn load_live_gates(path: &Path) -> Result<BTreeMap<PairKey, LiveGate>> {
         market_hours_warning: bool,
         comparability_warnings: Vec<String>,
         round_trip_fee_bps: Option<f64>,
+        indicative_funding_apr_pct: Option<f64>,
+        l2_fee_breakeven_hours: Option<f64>,
     }
     let scan: Scan = load(path)?;
     let mut gates: BTreeMap<PairKey, LiveGate> = BTreeMap::new();
@@ -423,6 +468,8 @@ pub fn load_live_gates(path: &Path) -> Result<BTreeMap<PairKey, LiveGate>> {
             has_hard_hazard: has_hard_comparability_hazard(&row.comparability_warnings),
             market_hours_warning: row.market_hours_warning,
             round_trip_fee_bps: row.round_trip_fee_bps,
+            indicative_funding_apr_pct: row.indicative_funding_apr_pct,
+            l2_fee_breakeven_hours: row.l2_fee_breakeven_hours,
         };
         gates
             .entry(key)
@@ -540,6 +587,46 @@ mod tests {
     }
 
     #[test]
+    fn live_carry_gates_only_block_increased_risk() -> Result<()> {
+        let current = [pos("NVDA", 1000.)];
+        let target = [pos("ETH", 1000.), pos("BTC", 1000.)];
+        let gate = LiveGate {
+            l2_verified: true,
+            min_depth_usd: Some(2000.),
+            has_hard_hazard: false,
+            market_hours_warning: false,
+            round_trip_fee_bps: None,
+            indicative_funding_apr_pct: Some(-9.21),
+            l2_fee_breakeven_hours: Some(24.),
+        };
+        let gates = BTreeMap::from([
+            (key("NVDA", "okx_perp", "lighter")?, gate.clone()),
+            (key("BTC", "okx_perp", "lighter")?, gate.clone()),
+            (
+                key("ETH", "okx_perp", "lighter")?,
+                LiveGate {
+                    indicative_funding_apr_pct: Some(5.),
+                    l2_fee_breakeven_hours: Some(240.),
+                    ..gate
+                },
+            ),
+        ]);
+        let cfg = RebalanceConfig {
+            min_live_apr_pct: Some(2.),
+            max_live_breakeven_hours: Some(168.),
+            ..Default::default()
+        };
+        let r = plan_rebalance(&current, &target, Some(&gates), &cfg)?;
+        assert_eq!(r.instructions[0].action, RebalanceAction::Close);
+        assert_eq!(r.instructions[1].reasons, ["live_apr_below_min"]);
+        assert_eq!(r.instructions[2].reasons, ["live_breakeven_above_max"]);
+        assert_eq!(
+            plan_rebalance(&[], &target, None, &cfg)?.instructions[0].action,
+            RebalanceAction::Blocked
+        );
+        Ok(())
+    }
+    #[test]
     fn duplicate_scan_rows_merge_conservatively_in_either_order() {
         let good = LiveGate {
             l2_verified: true,
@@ -547,6 +634,8 @@ mod tests {
             has_hard_hazard: false,
             market_hours_warning: false,
             round_trip_fee_bps: Some(10.),
+            indicative_funding_apr_pct: Some(5.),
+            l2_fee_breakeven_hours: Some(24.),
         };
         let risky = LiveGate {
             l2_verified: false,
@@ -554,17 +643,25 @@ mod tests {
             has_hard_hazard: true,
             market_hours_warning: true,
             round_trip_fee_bps: Some(18.),
+            indicative_funding_apr_pct: Some(-9.21),
+            l2_fee_breakeven_hours: Some(240.),
         };
         for (mut first, second) in [(good.clone(), risky.clone()), (risky, good)] {
             first.merge(&second);
             assert!(!first.l2_verified && first.has_hard_hazard && first.market_hours_warning);
             assert_eq!(first.min_depth_usd, Some(5_000.));
             assert_eq!(first.round_trip_fee_bps, Some(18.));
+            assert_eq!(first.indicative_funding_apr_pct, Some(-9.21));
+            assert_eq!(first.l2_fee_breakeven_hours, Some(240.));
             first.merge(&LiveGate {
                 min_depth_usd: None,
+                indicative_funding_apr_pct: None,
+                l2_fee_breakeven_hours: None,
                 ..second
             });
             assert_eq!(first.min_depth_usd, None);
+            assert_eq!(first.indicative_funding_apr_pct, None);
+            assert_eq!(first.l2_fee_breakeven_hours, None);
         }
     }
 
@@ -602,6 +699,8 @@ mod tests {
             has_hard_hazard: true,
             market_hours_warning: true,
             round_trip_fee_bps: None,
+            indicative_funding_apr_pct: None,
+            l2_fee_breakeven_hours: None,
         };
         let gates = BTreeMap::from([
             (key("btc", "okx_perp", "lighter")?, gate.clone()),

@@ -124,6 +124,8 @@ pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "bingx_perp",
     "extended_perp",
     "kraken_perp",
+    "dydx_perp",
+    "backpack_perp",
     "bitget_perp",
     "gate_perp",
     "lighter",
@@ -350,7 +352,8 @@ impl CarryRequest {
                 "kucoin_perp" => format!("{}USDTM", if asset == "BTC" { "XBT" } else { &asset }),
                 "mexc_perp" => format!("{asset}_USDT"),
                 "bingx_perp" => format!("{asset}-USDT"),
-                "extended_perp" => format!("{asset}-USD"),
+                "extended_perp" | "dydx_perp" => format!("{asset}-USD"),
+                "backpack_perp" => format!("{asset}_USDC_PERP"),
                 "kraken_perp" => format!(
                     "PF_{}USD",
                     match asset.as_str() {
@@ -383,6 +386,15 @@ impl CarryRequest {
         archive.validate_blacklist(cfg)?;
         Ok(archive)
     }
+}
+
+pub(super) fn backpack_time(value: &Value) -> Result<i64> {
+    let time = value.as_str().context("missing Backpack UTC timestamp")?;
+    Ok(
+        chrono::NaiveDateTime::parse_from_str(&time.replace('T', " "), "%Y-%m-%d %H:%M:%S%.f")?
+            .and_utc()
+            .timestamp_millis(),
+    )
 }
 
 fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
@@ -442,6 +454,7 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
             ensure!(doc["result"] == "success", "Kraken funding request failed");
             &doc["rates"]
         }
+        "dydx_perp" => &doc["historicalFunding"],
         "deribit_perp" => &doc["result"],
         _ => doc,
     };
@@ -461,6 +474,14 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
                     integer(&row["fundingTime"])?
                 }
                 "extended_perp" => integer(&row["T"])?,
+                "dydx_perp" => DateTime::parse_from_rfc3339(
+                    row["effectiveAt"]
+                        .as_str()
+                        .context("missing dYdX settlement time")?,
+                )?
+                .timestamp_millis(),
+                "backpack_perp" => backpack_time(&row["intervalEndTimestamp"])?,
+
                 "kraken_perp" => DateTime::parse_from_rfc3339(
                     row["timestamp"]
                         .as_str()
@@ -480,6 +501,7 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
             let rate_value = match venue {
                 "gate_perp" => &row["r"],
                 "extended_perp" => &row["f"],
+                "dydx_perp" => &row["rate"],
                 "kraken_perp" => &row["relativeFundingRate"],
                 "lighter" => &row["rate"],
                 "deribit_perp" => &row["interest_1h"],
@@ -695,7 +717,9 @@ impl<'a> FundingClient<'a> {
         let market_id = match venue {
             "lighter" => Some(self.lighter_market_id(symbol)?),
             "bybit_perp" | "okx_perp" | "deribit_perp" | "kucoin_perp" | "mexc_perp"
-            | "bingx_perp" | "extended_perp" | "kraken_perp" => None,
+            | "bingx_perp" | "extended_perp" | "kraken_perp" | "dydx_perp" | "backpack_perp" => {
+                None
+            }
             _ => return fetch_legacy_leg(self.client, venue, symbol, start, end),
         };
         fetch_additional(venue, symbol, market_id, start..end, get)
@@ -724,6 +748,7 @@ fn fetch_additional(
     let mut cursor = window.start;
     let mut before = window.end;
     let mut after = None;
+    let mut offset = 0;
     for page in 1..=500 {
         // Leave room below the 500-row limit even for inclusive endpoints.
         let chunk_end = (cursor
@@ -745,6 +770,11 @@ fn fetch_additional(
             }
                 "kucoin_perp" => format!("https://api-futures.kucoin.com/api/v1/contract/funding-rates?symbol={symbol}&from={cursor}&to={}", chunk_end - 1),
             "mexc_perp" => format!("https://contract.mexc.com/api/v1/contract/funding_rate/history?symbol={symbol}&page_num={page}&page_size=100"),
+            "dydx_perp" => {
+                let cutoff = date(before - 1)?.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+                format!("https://indexer.dydx.trade/v4/historicalFunding/{symbol}?effectiveBeforeOrAt={cutoff}&limit=100")
+            }
+            "backpack_perp" => format!("https://api.backpack.exchange/api/v1/fundingRates?symbol={symbol}&limit=1000&offset={offset}"),
             "extended_perp" => format!("https://api.starknet.extended.exchange/api/v1/info/{symbol}/funding?startTime={cursor}&endTime={}", chunk_end - 1),
             "bingx_perp" => format!("https://open-api.bingx.com/openApi/swap/v2/quote/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", chunk_end - 1),
             "deribit_perp" => format!("https://www.deribit.com/api/v2/public/get_funding_rate_history?instrument_name={symbol}&start_timestamp={cursor}&end_timestamp={}", chunk_end - 1),
@@ -757,6 +787,7 @@ fn fetch_additional(
         };
         let events = parse_page(venue, &get(&url)?)
             .with_context(|| format!("{venue} funding page {page}"))?;
+        offset += events.len();
         let oldest = events.iter().map(|point| point.ts_ms).min();
         let chunked = matches!(
             venue,
@@ -781,7 +812,7 @@ fn fetch_additional(
             if oldest <= window.start {
                 return Ok(result);
             }
-            let upper = if venue == "bybit_perp" {
+            let upper = if matches!(venue, "bybit_perp" | "dydx_perp") {
                 Some(before)
             } else {
                 after
@@ -1190,17 +1221,35 @@ mod tests {
                         (first..end).step_by(hour as usize).take(limit).collect()
                     }
                     _ => {
-                        let limit = if venue == "bybit_perp" { 200 } else { 100 };
+                        let limit = match venue {
+                            "bybit_perp" => 200,
+                            "backpack_perp" => 1000,
+                            _ => 100,
+                        };
                         let upper = end - next * hour;
                         match venue {
                             "bybit_perp" => assert_eq!(param("endTime")?, upper - 1),
+                            "dydx_perp" => {
+                                let cutoff = DateTime::parse_from_rfc3339(
+                                    query.get("effectiveBeforeOrAt").context("missing cutoff")?,
+                                )?;
+                                assert_eq!(
+                                    cutoff.timestamp_millis(),
+                                    upper - 1 + if next == 0 { 0 } else { 430 }
+                                );
+                            }
+                            "backpack_perp" => assert_eq!(param("offset")?, next),
                             "okx_perp" if next > 0 => assert_eq!(param("after")?, upper),
                             "bitget_perp" => assert_eq!(param("pageNo")?, next / limit + 1),
                             "mexc_perp" => assert_eq!(param("page_num")?, next / limit + 1),
                             "ondo_perp" if next > 0 => assert_eq!(param("cursor")?, next),
                             _ => {}
                         }
-                        next += limit;
+                        next += if venue == "dydx_perp" {
+                            limit.min(upper / hour)
+                        } else {
+                            limit
+                        };
                         (0..upper / hour)
                             .rev()
                             .map(|i| i * hour)
@@ -1215,6 +1264,8 @@ mod tests {
                     "deribit_perp" => json!({"timestamp":t,"interest_1h":rate,"interest_8h":0.5}),
                     "kucoin_perp" => json!({"timepoint":t,"fundingRate":rate}),
                     "extended_perp" => json!({"T":t+673,"f":rate}),
+                    "dydx_perp" => json!({"effectiveAt":date(t+430).expect("fixture time").to_rfc3339(),"rate":rate}),
+                    "backpack_perp" => json!({"intervalEndTimestamp":date(t).expect("fixture time").format("%Y-%m-%dT%H:%M:%S").to_string(),"fundingRate":rate}),
                     "kraken_perp" => json!({"timestamp":date(t).expect("fixture time").to_rfc3339(),"fundingRate":17.0,"relativeFundingRate":rate}),
                     "mexc_perp" => json!({"settleTime":t,"fundingRate":rate}),
                     "bybit_perp" => json!({"fundingRateTimestamp":t,"fundingRate":rate}),
@@ -1229,6 +1280,7 @@ mod tests {
                     "okx_perp" => json!({"code":"0","data":rows}),
                     "bingx_perp" => json!({"code":0,"data":rows}),
                     "extended_perp" => json!({"status":"OK","data":rows}),
+                    "dydx_perp" => json!({"historicalFunding":rows}),
                     "kraken_perp" => json!({"result":"success","rates":rows}),
                     "lighter" => json!({"code":200,"fundings":rows}),
                     "deribit_perp" => json!({"result":rows}),
@@ -1240,7 +1292,8 @@ mod tests {
             };
             let mut events = match venue {
                 "lighter" | "deribit_perp" | "kucoin_perp" | "mexc_perp" | "bybit_perp"
-                | "okx_perp" | "bingx_perp" | "extended_perp" | "kraken_perp" => {
+                | "okx_perp" | "bingx_perp" | "extended_perp" | "kraken_perp" | "dydx_perp"
+                | "backpack_perp" => {
                     fetch_additional(venue, "BTC", Some(1), 0..end, |url| request(url, None))?
                 }
                 _ => fetch_legacy_pages(venue, "BTC", 0, end, |url, body| {
@@ -1257,7 +1310,12 @@ mod tests {
             for (i, point) in events.iter().enumerate() {
                 assert_eq!(
                     point.ts_ms,
-                    i as i64 * hour + if venue == "extended_perp" { 673 } else { 0 },
+                    i as i64 * hour
+                        + match venue {
+                            "extended_perp" => 673,
+                            "dydx_perp" => 430,
+                            _ => 0,
+                        },
                     "{venue}"
                 );
                 assert!((point.rate - (-0.000051)).abs() < 1e-15, "{venue}");

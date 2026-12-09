@@ -674,6 +674,10 @@ pub(crate) struct GlobalRebalanceArgs {
     allow_market_hours_warning: bool,
     #[arg(long)]
     no_require_live_l2: bool,
+    #[arg(long, allow_negative_numbers = true)]
+    min_live_apr_pct: Option<f64>,
+    #[arg(long)]
+    max_live_breakeven_hours: Option<f64>,
     #[arg(long)]
     reports_dir: Option<PathBuf>,
     #[arg(long)]
@@ -688,6 +692,8 @@ pub(crate) fn global_rebalance(args: GlobalRebalanceArgs) -> Result<i32> {
         extra_slip_bps: args.extra_slip_bps,
         allow_market_hours_warning: args.allow_market_hours_warning,
         require_live_l2: !args.no_require_live_l2,
+        min_live_apr_pct: args.min_live_apr_pct,
+        max_live_breakeven_hours: args.max_live_breakeven_hours,
         export_csv: args.export_csv,
     };
     let report = run_rebalance(

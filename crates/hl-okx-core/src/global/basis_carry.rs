@@ -34,6 +34,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "bingx_perp",
     "extended_perp",
     "kraken_perp",
+    "dydx_perp",
+    "backpack_perp",
     "bitget_perp",
     "bybit_perp",
     "okx_perp",
@@ -289,6 +291,7 @@ fn close_point(time: &Value, price: &Value, seconds: bool) -> Result<CandlePoint
 
 fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
     let rows = match venue {
+        "dydx_perp" => &doc["candles"],
         "extended_perp" => {
             ensure!(doc["status"] == "OK", "Extended candle request failed");
             &doc["data"]
@@ -384,6 +387,23 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             "hl_hip3" | "hl_perp" | "lighter" | "gate_perp" => {
                 close_point(&r["t"], &r["c"], venue == "gate_perp")
             }
+            "dydx_perp" => {
+                let open = DateTime::parse_from_rfc3339(
+                    r["startedAt"]
+                        .as_str()
+                        .context("missing dYdX candle start")?,
+                )?;
+                close_point(&json!(open.timestamp_millis()), &r["close"], false)
+            }
+            "backpack_perp" => {
+                let open = super::carry::backpack_time(&r["start"])?;
+                let point = close_point(&json!(open), &r["close"], false)?;
+                ensure!(
+                    point.ts_ms == super::carry::backpack_time(&r["end"])?,
+                    "unexpected Backpack candle duration"
+                );
+                Ok(point)
+            }
             "extended_perp" => close_point(&r["T"], &r["c"], false),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
@@ -446,6 +466,11 @@ fn fetch_candles(
                 "type":"candleSnapshot","req":{"coin":symbol,"interval":"1h","startTime":from,"endTime":last}
             }),TIMEOUT),
             "kucoin_perp"=>format!("https://api-futures.kucoin.com/api/v1/kline/query?symbol={symbol}&granularity=60&from={from}&to={last}"),
+            "dydx_perp"=>{
+                let iso = |t| DateTime::<Utc>::from_timestamp_millis(t).map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)).context("invalid dYdX candle timestamp");
+                format!("https://indexer.dydx.trade/v4/candles/perpetualMarkets/{symbol}?resolution=1HOUR&fromISO={}&toISO={}&limit=100", iso(from)?, iso(to)?)
+            }
+            "backpack_perp"=>format!("https://api.backpack.exchange/api/v1/klines?symbol={symbol}&interval=1h&startTime={}&endTime={}",from/1000,to/1000),
             "extended_perp"=>format!("https://api.starknet.extended.exchange/api/v1/info/candles/{symbol}/trades?interval=1h&limit={}&endTime={to}", (to-from)/HOUR_MS),
             "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
@@ -725,6 +750,22 @@ mod tests {
             .collect();
         let closes = vec![101; times.len()];
         match venue {
+            "dydx_perp" => json!({"candles":times.iter().rev().map(|t| json!({
+                "startedAt":DateTime::<Utc>::from_timestamp_millis(*t).expect("fixture").to_rfc3339(),"close":"101"
+            })).collect::<Vec<_>>()}),
+            "backpack_perp" => {
+                let time = |t| {
+                    DateTime::<Utc>::from_timestamp_millis(t)
+                        .expect("fixture")
+                        .format("%Y-%m-%d %H:%M:%S")
+                        .to_string()
+                };
+                json!(times
+                    .iter()
+                    .map(|t| json!({"start":time(*t),"end":time(*t+HOUR_MS),"close":"101"}))
+                    .collect::<Vec<_>>())
+            }
+
             "extended_perp" => {
                 json!({"status":"OK","data":times.iter().rev().map(|t| json!({"T":t,"c":"101"})).collect::<Vec<_>>()})
             }
