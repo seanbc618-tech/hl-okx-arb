@@ -247,3 +247,8 @@ MEXC Spot joins the public USDT product list and bulk best-bid/ask feed,
 using a modeled taker fee of 5 bps. Bitfinex Spot uses native fiat USD
 quotes and a modeled 20 bps taker fee. Both support paginated hourly
 spot candles and have zero funding settlements.
+
+`global/correlation.rs` replays basis archives offline and measures Pearson correlation
+on shared, consecutive hourly marks. It reports the full correlation quadratic form
+as effective independent bets alongside the weight-only Herfindahl count. Flat
+series have zero off-diagonal correlation. Missing hours do not become returns.

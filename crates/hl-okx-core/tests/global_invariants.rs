@@ -1463,3 +1463,70 @@ fn portfolio_stress_monotonicity_invariants() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn correlation_matrix_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::{
+            basis_carry::BasisCarryArchive,
+            correlation::{evaluate_correlation, CorrelationConfig},
+        },
+        timeutil::HOUR_MS,
+    };
+    for path in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(path));
+        let marks: Vec<_> = (0..12)
+            .map(|i| serde_json::json!({"ts_ms":i*HOUR_MS,"close":rng.range(99.,101.)}))
+            .collect();
+        let base: BasisCarryArchive = serde_json::from_value(serde_json::json!({
+            "carry":{"canonical_asset":"BTC","long_venue":"hl_perp","short_venue":"lighter",
+            "long_symbol":"BTC","short_symbol":"BTC","start_ms":0,"end_ms":24*HOUR_MS,"days":1,
+            "long_taker_bps":0,"short_taker_bps":0,"long_funding":[],"short_funding":[]},
+            "long_candles":(0..12).map(|i|serde_json::json!({"ts_ms":i*HOUR_MS,"close":100})).collect::<Vec<_>>(),
+            "short_candles":marks
+        }))?;
+        let mut copy: BasisCarryArchive = serde_json::from_value(serde_json::to_value(&base)?)?;
+        copy.carry.short_venue = "aster".into();
+        let mut other: BasisCarryArchive = serde_json::from_value(serde_json::to_value(&base)?)?;
+        other.carry.canonical_asset = "ETH".into();
+        other.carry.long_symbol = "ETH".into();
+        other.carry.short_symbol = "ETH".into();
+        for c in &mut other.short_candles {
+            c.close = rng.range(99., 101.);
+        }
+        let archives = [base, copy, other];
+        let r = evaluate_correlation(&archives, None, &CorrelationConfig::default())?;
+        assert!(r.effective_independent_bets.is_finite() && r.effective_independent_bets > 0.);
+        for (i, row) in r.matrix.iter().enumerate() {
+            assert_eq!(row[i], 1.);
+            for (j, c) in row.iter().enumerate() {
+                assert!((-1. ..=1.).contains(c));
+                assert!((c - r.matrix[j][i]).abs() < 1e-12);
+            }
+        }
+        assert!(r.redundant_pairs.iter().any(|c| c.corr == 1.
+            && r.pairs[c.left].canonical_asset == "BTC"
+            && r.pairs[c.right].canonical_asset == "BTC"));
+        let positions = [
+            hl_okx_core::global::rebalance::PositionSpec {
+                canonical_asset: "BTC".into(),
+                long_venue: "hl_perp".into(),
+                short_venue: "lighter".into(),
+                notional_usd: 7500.,
+            },
+            hl_okx_core::global::rebalance::PositionSpec {
+                canonical_asset: "ETH".into(),
+                long_venue: "hl_perp".into(),
+                short_venue: "lighter".into(),
+                notional_usd: 2500.,
+            },
+        ];
+        let weighted =
+            evaluate_correlation(&archives, Some(&positions), &CorrelationConfig::default())?;
+        assert_eq!(weighted.pairs.len(), 2);
+        assert_eq!(weighted.pairs[0].weight, 0.75);
+        assert_eq!(weighted.pairs[1].weight, 0.25);
+        assert_eq!(weighted.herfindahl_n, 1.6);
+    }
+    Ok(())
+}

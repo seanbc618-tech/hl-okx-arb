@@ -2719,3 +2719,60 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
         .args(["--skip-walk-forward", "--reports-dir"])
         .arg(&bad)));
 }
+
+#[test]
+fn global_correlation_offline_modes_and_validation() {
+    let temp = Temp::new();
+    let marks: Vec<_> = (0..4)
+        .map(|h| serde_json::json!({"ts_ms":h*3_600_000_i64,"close":100}))
+        .collect();
+    let archive = temp.write(
+        "correlation_pair.json",
+        &serde_json::json!({
+            "carry":{"canonical_asset":"BTC","long_venue":"hl_perp","short_venue":"lighter",
+            "long_symbol":"BTC","short_symbol":"BTC","start_ms":0,"end_ms":86400000,"days":1,
+            "long_taker_bps":0,"short_taker_bps":0,"long_funding":[],"short_funding":[]},
+            "long_candles":marks,"short_candles":marks
+        })
+        .to_string(),
+    );
+    let portfolio = temp.write("portfolio.json",r#"{"allocations":[{"canonical_asset":"BTC","long_venue":"hl_perp","short_venue":"lighter","notional_usd":7500}]}"#);
+    let args = || {
+        let mut c = cli();
+        c.args(["global-correlation", "--json", "--archive-file"])
+            .arg(&archive);
+        c
+    };
+    let top = run(&mut args());
+    success(&top);
+    let report: Value = serde_json::from_slice(&top.stdout).unwrap();
+    assert_eq!(report["portfolio_weighted"], false);
+    let dir = temp.0.join("correlation");
+    let weighted = || {
+        run(args()
+            .arg("--portfolio")
+            .arg(&portfolio)
+            .arg("--reports-dir")
+            .arg(&dir))
+    };
+    let first = weighted();
+    success(&first);
+    let md = fs::read(dir.join("global_correlation.md")).unwrap();
+    assert_eq!(weighted().stdout, first.stdout);
+    assert_eq!(fs::read(dir.join("global_correlation.md")).unwrap(), md);
+    let report: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(report["pairs"][0]["notional_usd"], 7500.);
+    assert_eq!(report["orders_submitted"], false);
+    let bad = temp.0.join("invalid_correlation");
+    refusal(
+        &run(args()
+            .args(["--redundancy-threshold", "0", "--reports-dir"])
+            .arg(&bad)),
+        "redundancy-threshold",
+    );
+    refusal(
+        &run(args().args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+    assert!(!bad.exists());
+}

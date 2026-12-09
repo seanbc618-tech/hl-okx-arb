@@ -6,6 +6,7 @@ pub mod basis_portfolio;
 pub mod carry;
 pub mod carry_matrix;
 pub mod catalog;
+pub mod correlation;
 pub mod cycle;
 pub mod desk_brief;
 pub mod doctor;

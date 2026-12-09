@@ -425,3 +425,13 @@ MEXC Spot joins the public USDT product list and bulk best-bid/ask feed,
 using a modeled taker fee of 5 bps. Bitfinex Spot uses native fiat USD
 quotes and a modeled 20 bps taker fee. Both support paginated hourly
 spot candles and have zero funding settlements.
+
+### `global-correlation`
+
+Replay one or more `--archive-file` inputs offline. By default the command takes
+the top 12 pairs by combined APR with equal weights. Change the count with
+`--top-pairs` (1–50), or supply `--portfolio` to use its positive allocations
+and their relative notionals. Set modeled slippage with `--extra-slip-bps`
+(default 4). The command flags absolute correlations at or above
+`--redundancy-threshold` (default 0.75), including negative correlations.
+Use `--json` for JSON stdout or `--reports-dir` to save JSON and Markdown.

@@ -985,3 +985,45 @@ pub(crate) fn global_cycle(args: GlobalCycleArgs) -> Result<i32> {
     );
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalCorrelationArgs {
+    #[arg(long, required = true)]
+    archive_file: Vec<PathBuf>,
+    #[arg(long)]
+    portfolio: Option<PathBuf>,
+    #[arg(long, default_value_t = 12)]
+    top_pairs: usize,
+    #[arg(long, default_value_t = 4., allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long, default_value_t = 0.75, allow_negative_numbers = true)]
+    redundancy_threshold: f64,
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_correlation(args: GlobalCorrelationArgs) -> Result<i32> {
+    use hl_okx_core::global::correlation::{run_correlation, CorrelationConfig};
+    let report = run_correlation(
+        &load_config(None)?,
+        &CorrelationConfig {
+            archive_files: args.archive_file,
+            portfolio_file: args.portfolio,
+            top_pairs: args.top_pairs,
+            extra_slip_bps: args.extra_slip_bps,
+            redundancy_threshold: args.redundancy_threshold,
+        },
+        args.reports_dir.as_deref(),
+    )?;
+    println!(
+        "{}",
+        if args.json {
+            report.json()?
+        } else {
+            report.markdown()?
+        }
+    );
+    Ok(0)
+}
