@@ -148,3 +148,22 @@ slippage and HIP-3 builder `xyz`.
 With `--reports-dir`, the command saves JSON, Markdown and a replayable
 archive bundle. Add `--export-csv` to save the ranked rows as CSV. Offline
 replay preserves fetch-time skips and can use different cost and notional inputs.
+
+## `global-portfolio`
+
+Allocate capital offline from a matrix archive. All candidate archives must
+share the same UTC start and end timestamps. Each dollar of pair notional
+consumes one dollar of capital, one dollar of asset budget, and one dollar on
+each venue's budget, tracked by venue name across long and short legs.
+
+```sh
+./paper/run.sh global-portfolio --archive-file /tmp/matrix/global_carry_matrix_archives.json --reports-dir /tmp/portfolio --export-csv
+```
+
+Defaults are `--capital-usd 100000`, `--extra-slip-bps 4`,
+`--max-per-asset-pct 25`, `--max-per-venue-pct 40`, `--max-pairs 8`,
+`--min-net-apr-pct 3` and `--max-carry-dd-bps 25`. Without
+`--reports-dir` the command prints JSON. With it, the command also saves
+JSON and Markdown, and `--export-csv` adds the daily curve CSV.
+The carry-only consistency ratio uses daily gross returns and sample standard
+deviation. Annualized carry and the ratio exclude price mark-to-market.

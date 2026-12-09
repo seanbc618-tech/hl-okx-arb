@@ -121,3 +121,9 @@ Ondo Spot is long-only. Historical perpetual legs are available on
 A run shares a single cached Lighter market catalog across its legs.
 Lighter history converts signed hourly percentages to decimals, OKX prefers
 realized rates, and Deribit uses hourly interest.
+
+`global/portfolio.rs` consumes the matrix archive loader without a public HTTP
+client. It screens and ranks pairs using the single-pair carry evaluator, then
+allocates against capital, asset and both venue budgets. It combines signed
+settlements at equal timestamps before calculating drawdown and publishes UTC
+daily totals. Portfolio return uses full capital, including unallocated cash.

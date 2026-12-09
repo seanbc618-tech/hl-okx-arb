@@ -449,3 +449,49 @@ pub(crate) fn global_carry_matrix(args: GlobalCarryMatrixArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalPortfolioArgs {
+    #[arg(long)]
+    archive_file: PathBuf,
+    #[arg(long, default_value_t = 100_000.0, allow_negative_numbers = true)]
+    capital_usd: f64,
+    #[arg(long, default_value_t = 4.0, allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long, default_value_t = 25.0, allow_negative_numbers = true)]
+    max_per_asset_pct: f64,
+    #[arg(long, default_value_t = 40.0, allow_negative_numbers = true)]
+    max_per_venue_pct: f64,
+    #[arg(long, default_value_t = 8)]
+    max_pairs: usize,
+    #[arg(long, default_value_t = 3.0, allow_negative_numbers = true)]
+    min_net_apr_pct: f64,
+    #[arg(long, default_value_t = 25.0, allow_negative_numbers = true)]
+    max_carry_dd_bps: f64,
+    #[arg(long, requires = "reports_dir")]
+    export_csv: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_portfolio(args: GlobalPortfolioArgs) -> Result<i32> {
+    use hl_okx_core::global::portfolio::{run_portfolio, PortfolioConfig};
+    let options = PortfolioConfig {
+        capital_usd: args.capital_usd,
+        extra_slip_bps: args.extra_slip_bps,
+        max_per_asset_pct: args.max_per_asset_pct,
+        max_per_venue_pct: args.max_per_venue_pct,
+        max_pairs: args.max_pairs,
+        min_net_apr_pct: args.min_net_apr_pct,
+        max_carry_dd_bps: args.max_carry_dd_bps,
+        export_csv: args.export_csv,
+    };
+    let report = run_portfolio(
+        &load_config(None)?,
+        &options,
+        &args.archive_file,
+        args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}

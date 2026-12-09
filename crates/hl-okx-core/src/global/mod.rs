@@ -3,6 +3,7 @@
 pub mod carry;
 pub mod carry_matrix;
 pub mod model;
+pub mod portfolio;
 pub mod report;
 pub mod risk;
 pub mod scan;

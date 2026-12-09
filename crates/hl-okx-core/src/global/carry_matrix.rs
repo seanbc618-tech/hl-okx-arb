@@ -112,17 +112,30 @@ pub struct CarryMatrixReport {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct ArchiveBundle {
-    archives: Vec<CarryArchive>,
+pub struct CarryMatrixBundle {
+    pub archives: Vec<CarryArchive>,
     #[serde(default)]
-    skipped: Vec<CarryMatrixSkipped>,
+    pub skipped: Vec<CarryMatrixSkipped>,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum ArchiveFile {
-    Bundle(ArchiveBundle),
+    Bundle(CarryMatrixBundle),
     Series(Vec<CarryArchive>),
+}
+
+pub fn load_archive_bundle(path: &Path) -> Result<CarryMatrixBundle> {
+    let parsed: ArchiveFile = serde_json::from_slice(
+        &fs::read(path).with_context(|| format!("read {}", path.display()))?,
+    )?;
+    Ok(match parsed {
+        ArchiveFile::Bundle(bundle) => bundle,
+        ArchiveFile::Series(archives) => CarryMatrixBundle {
+            archives,
+            skipped: Vec::new(),
+        },
+    })
 }
 
 fn skipped(a: &CarryArchive, reason: String) -> CarryMatrixSkipped {
@@ -264,9 +277,9 @@ fn spot_listings(doc: &Value) -> Result<BTreeSet<String>> {
 fn collect_series(
     pairs: Vec<CarryArchive>,
     mut fetch: impl FnMut(&str, &str, i64, i64) -> Result<Vec<FundingPoint>>,
-) -> ArchiveBundle {
+) -> CarryMatrixBundle {
     let mut cache = BTreeMap::<(String, String), Result<Vec<FundingPoint>, String>>::new();
-    let mut bundle = ArchiveBundle::default();
+    let mut bundle = CarryMatrixBundle::default();
     for mut a in pairs {
         let mut errors = Vec::new();
         for (venue, symbol, points) in [
@@ -318,16 +331,7 @@ pub fn run_carry_matrix(
         .map(|dir| resolve_output_dir(&cfg.repo_root, dir, false))
         .transpose()?;
     let bundle = if let Some(path) = archive_file {
-        let parsed: ArchiveFile = serde_json::from_slice(
-            &fs::read(path).with_context(|| format!("read {}", path.display()))?,
-        )?;
-        let bundle = match parsed {
-            ArchiveFile::Bundle(bundle) => bundle,
-            ArchiveFile::Series(archives) => ArchiveBundle {
-                archives,
-                skipped: Vec::new(),
-            },
-        };
+        let bundle = load_archive_bundle(path)?;
         for archive in &bundle.archives {
             archive.validate_blacklist(cfg)?;
         }
@@ -496,7 +500,7 @@ mod tests {
             .skipped
             .iter()
             .all(|s| s.canonical_asset == "BTC" && s.reason.contains("not listed on ondo_spot")));
-        let restored: ArchiveBundle = serde_json::from_slice(&serde_json::to_vec(&bundle)?)?;
+        let restored: CarryMatrixBundle = serde_json::from_slice(&serde_json::to_vec(&bundle)?)?;
         let report = evaluate_carry_matrix(&restored.archives, &options.eval)?;
         assert_eq!(report.rows.len(), 4);
         assert_eq!(report.rows[0].short_venue, "aster");

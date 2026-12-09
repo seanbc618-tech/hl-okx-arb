@@ -778,6 +778,7 @@ fn root_help_lists_documented_core_commands() {
         "global-watch-report",
         "global-carry",
         "global-carry-matrix",
+        "global-portfolio",
         "scan",
         "paper",
         "accept",
@@ -1752,6 +1753,70 @@ fn global_carry_matrix_replays_offline_with_opt_in_csv() {
     }
     assert!(!run(cli()
         .args(["global-carry-matrix", "--archive-file"])
+        .arg(&archive)
+        .args(["--reports-dir", "paper/reports"]))
+    .status
+    .success());
+}
+
+#[test]
+fn global_portfolio_replays_offline_and_validates_before_output() {
+    let temp = Temp::new();
+    let fixture = r#"{"archives":[{"canonical_asset":"NVDA","long_venue":"ondo_spot",
+        "short_venue":"aster","long_symbol":"NVDA-USDC","short_symbol":"NVDAUSDT",
+        "start_ms":0,"end_ms":86400000,"days":1,"long_taker_bps":6,"short_taker_bps":4,
+        "long_funding":[],"short_funding":[{"ts_ms":3600000,"rate":0.0044}]}]}"#;
+    let archive = temp.write("portfolio.json", fixture);
+    let dest = temp.0.join("reports");
+    for export in [false, true] {
+        let mut cmd = cli();
+        cmd.args(["global-portfolio", "--archive-file"])
+            .arg(&archive)
+            .arg("--reports-dir")
+            .arg(&dest);
+        if export {
+            cmd.arg("--export-csv");
+        }
+        let out = run(&mut cmd);
+        success(&out);
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["allocated_capital_usd"], 25_000.);
+        assert!((doc["total_net_carry_usd"].as_f64().unwrap() - 50.).abs() < 1e-9);
+        assert_eq!(doc["orders_submitted"], false);
+        let dir = Path::new(doc["report_dir"].as_str().unwrap());
+        assert!(dir.join("global_portfolio.json").is_file());
+        assert!(fs::read_to_string(dir.join("global_portfolio.md"))
+            .unwrap()
+            .contains("## Daily Carry Curve"));
+        assert_eq!(dir.join("global_portfolio_daily.csv").exists(), export);
+    }
+    let rejected = temp.0.join("rejected");
+    for (flag, value, error) in [
+        ("--capital-usd", "0", "capital-usd"),
+        ("--max-per-asset-pct", "120", "max-per-asset-pct"),
+    ] {
+        refusal(
+            &run(cli()
+                .args(["global-portfolio", "--archive-file"])
+                .arg(temp.0.join("missing.json"))
+                .args([flag, value, "--reports-dir"])
+                .arg(&rejected)),
+            error,
+        );
+        assert!(!rejected.exists());
+    }
+    let banned = temp.write("banned.json", &fixture.replace("NVDAUSDT", "SKHYUSDT"));
+    refusal(
+        &run(cli()
+            .args(["global-portfolio", "--archive-file"])
+            .arg(banned)
+            .arg("--reports-dir")
+            .arg(&rejected)),
+        "blacklisted",
+    );
+    assert!(!rejected.exists());
+    assert!(!run(cli()
+        .args(["global-portfolio", "--archive-file"])
         .arg(&archive)
         .args(["--reports-dir", "paper/reports"]))
     .status

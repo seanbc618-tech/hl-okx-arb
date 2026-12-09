@@ -189,7 +189,7 @@ impl CarryArchive {
     }
 }
 
-fn points(input: &[FundingPoint], start: i64, end: i64) -> Result<BTreeMap<i64, f64>> {
+pub(crate) fn points(input: &[FundingPoint], start: i64, end: i64) -> Result<BTreeMap<i64, f64>> {
     let mut result = BTreeMap::new();
     for p in input {
         ensure!(p.rate.is_finite(), "non-finite funding rate at {}", p.ts_ms);
