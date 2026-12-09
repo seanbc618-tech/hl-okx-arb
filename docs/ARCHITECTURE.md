@@ -127,3 +127,10 @@ client. It screens and ranks pairs using the single-pair carry evaluator, then
 allocates against capital, asset and both venue budgets. It combines signed
 settlements at equal timestamps before calculating drawdown and publishes UTC
 daily totals. Portfolio return uses full capital, including unallocated cash.
+
+`global/basis_carry.rs` pages public candles in bounded time windows and
+normalizes exchange open timestamps to completed close timestamps. Its
+offline evaluator inner-joins the two close series, holds equal base units,
+and combines basis MTM with actual settled funding. It shares funding and
+Lighter market discovery with the carry module and never writes into the
+protected data or report trees.

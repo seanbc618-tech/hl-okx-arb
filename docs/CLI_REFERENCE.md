@@ -174,3 +174,25 @@ side uses `--max-per-venue-pct`. With neither flag, that limit applies to the
 sum of both sides at each venue. In split mode, combined exposure is reported
 for visibility. Exclusions use `long_venue_cap_reached` and
 `short_venue_cap_reached` in split mode, or `venue_cap_reached` in combined mode.
+
+## `global-basis-carry`
+
+Combine hourly close-to-close price basis and settled funding for equal base
+units. Live public hourly candles were verified for `hl_hip3`, `hl_perp`,
+`aster`, `bitget_perp`, `bybit_perp`, `okx_perp`, `gate_perp`,
+`lighter`, and `deribit_perp`. Ondo Spot and Perps candle routes returned
+HTTP 401 and are unsupported in live mode. Offline archives can supply observed
+Ondo closes. Prices must be expressed in comparable USD or USD-stablecoin quote
+units. The calculation applies no historical FX conversion.
+
+```sh
+./paper/run.sh global-basis-carry --asset BTC --long-venue hl_perp --short-venue aster --days 30 --reports-dir /tmp/basis --export-csv
+./paper/run.sh global-basis-carry --archive-file /tmp/basis/run_EXAMPLE/global_basis_carry_archive.json
+```
+
+Defaults are 30 days, $10,000 notional, 4 bps extra slippage and HIP-3 builder
+`xyz`. The holdings start and end at the first and last shared closes, with
+funding included at both boundary times. Drawdown marks the combined curve
+at hourly closes. Missing closes are never interpolated. Gap coverage is
+reported so a sparse curve can be identified before interpreting drawdown.
+Reports include JSON, Markdown, the replayable archive, and optional hourly CSV.

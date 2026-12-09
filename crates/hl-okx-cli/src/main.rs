@@ -32,6 +32,8 @@ enum Cmd {
     GlobalCarryMatrix(venues::GlobalCarryMatrixArgs),
     /// Allocate a historical funding-carry portfolio offline.
     GlobalPortfolio(venues::GlobalPortfolioArgs),
+    /// Simulate historical hourly price basis and settled funding.
+    GlobalBasisCarry(venues::GlobalBasisCarryArgs),
     /// Monitor the persistence of public global L2 opportunities.
     GlobalWatch(venues::GlobalWatchArgs),
     /// Aggregate recorded global watch sessions offline.
@@ -181,6 +183,7 @@ fn main() -> Result<()> {
         Cmd::GlobalCarry(args) => venues::global_carry(args),
         Cmd::GlobalCarryMatrix(args) => venues::global_carry_matrix(args),
         Cmd::GlobalPortfolio(args) => venues::global_portfolio(args),
+        Cmd::GlobalBasisCarry(args) => venues::global_basis_carry(args),
         Cmd::GlobalWatch(args) => venues::global_watch(args),
         Cmd::GlobalWatchReport(args) => venues::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),

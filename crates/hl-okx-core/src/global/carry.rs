@@ -581,6 +581,23 @@ impl<'a> FundingClient<'a> {
         }
     }
 
+    pub(crate) fn lighter_market_id(&self, symbol: &str) -> Result<u64> {
+        let markets = self.lighter.get_or_init(|| {
+            self.client
+                .get_json(
+                    &format!("{LIGHTER_ROOT}/orderBookDetails"),
+                    Duration::from_secs(15),
+                )
+                .and_then(|doc| lighter_markets(&doc))
+        });
+        markets
+            .as_ref()
+            .map_err(|err| anyhow::anyhow!("{err:#}"))?
+            .get(&symbol.to_ascii_uppercase())
+            .copied()
+            .context("not listed on lighter")
+    }
+
     pub(crate) fn fetch(
         &self,
         venue: &str,
@@ -590,19 +607,7 @@ impl<'a> FundingClient<'a> {
     ) -> Result<Vec<FundingPoint>> {
         let get = |url: &str| self.client.get_json(url, Duration::from_secs(15));
         let market_id = match venue {
-            "lighter" => {
-                let markets = self.lighter.get_or_init(|| {
-                    get(&format!("{LIGHTER_ROOT}/orderBookDetails"))
-                        .and_then(|doc| lighter_markets(&doc))
-                });
-                Some(
-                    *markets
-                        .as_ref()
-                        .map_err(|err| anyhow::anyhow!("{err:#}"))?
-                        .get(&symbol.to_ascii_uppercase())
-                        .context("not listed on lighter")?,
-                )
-            }
+            "lighter" => Some(self.lighter_market_id(symbol)?),
             "bybit_perp" | "okx_perp" | "deribit_perp" => None,
             _ => return fetch_legacy_leg(self.client, venue, symbol, start, end),
         };

@@ -1839,3 +1839,65 @@ fn global_portfolio_replays_offline_and_validates_before_output() {
     .status
     .success());
 }
+
+#[test]
+fn basis_carry_offline_replay_is_deterministic_and_validates_first() {
+    let temp = Temp::new();
+    let archive=temp.write("basis.json",r#"{"carry":{"canonical_asset":"BTC","long_venue":"hl_perp",
+      "short_venue":"aster","long_symbol":"BTC","short_symbol":"BTCUSDT","start_ms":0,
+      "end_ms":86400000,"days":1,"long_taker_bps":0,"short_taker_bps":0,"long_funding":[],
+      "short_funding":[]},"long_candles":[{"ts_ms":3600000,"close":100},{"ts_ms":7200000,"close":102}],
+      "short_candles":[{"ts_ms":3600000,"close":102},{"ts_ms":7200000,"close":102}]}"#);
+    let reports = temp.0.join("reports");
+    let mut prior = None;
+    let mut source = archive;
+    for _ in 0..2 {
+        let out = run(cli()
+            .args(["global-basis-carry", "--archive-file"])
+            .arg(&source)
+            .args(["--export-csv", "--reports-dir"])
+            .arg(&reports));
+        success(&out);
+        let mut doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["aligned_bars"], 2);
+        assert_eq!(doc["orders_submitted"], false);
+        let csv = fs::read(doc["csv_path"].as_str().unwrap()).unwrap();
+        let markdown =
+            fs::read(Path::new(doc["report_dir"].as_str().unwrap()).join("global_basis_carry.md"))
+                .unwrap();
+        source = PathBuf::from(doc["archive_path"].as_str().unwrap());
+        for key in ["report_dir", "csv_path", "archive_path"] {
+            doc.as_object_mut().unwrap().remove(key);
+        }
+        let current = (doc, csv, markdown);
+        if let Some(prior) = prior {
+            assert_eq!(prior, current);
+        }
+        prior = Some(current);
+    }
+    let rejected = temp.0.join("rejected");
+    refusal(
+        &run(cli()
+            .args(["global-basis-carry", "--archive-file"])
+            .arg(temp.0.join("missing.json"))
+            .args(["--notional-usd", "0", "--reports-dir"])
+            .arg(&rejected)),
+        "notional-usd",
+    );
+    refusal(
+        &run(cli()
+            .args([
+                "global-basis-carry",
+                "--asset",
+                "NVDA",
+                "--long-venue",
+                "ondo_spot",
+                "--short-venue",
+                "aster",
+                "--reports-dir",
+            ])
+            .arg(&rejected)),
+        "unsupported public hourly candle venue",
+    );
+    assert!(!rejected.exists());
+}

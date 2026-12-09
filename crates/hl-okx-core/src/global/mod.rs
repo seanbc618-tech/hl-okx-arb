@@ -1,5 +1,6 @@
 //! Public global market data, scoring, and scan reports.
 
+pub mod basis_carry;
 pub mod carry;
 pub mod carry_matrix;
 pub mod model;

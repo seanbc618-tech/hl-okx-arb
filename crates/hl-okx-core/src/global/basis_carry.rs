@@ -1,0 +1,666 @@
+//! Unit-matched historical price-basis and settled-funding simulation.
+
+use super::carry::{
+    evaluate_carry, points, CarryArchive, CarryEvalConfig, CarryRequest, FundingClient,
+};
+use crate::{
+    download::report_directory,
+    http::PublicClient,
+    paper::runtime::csv_row,
+    timeutil::{DAY_MS, HOUR_MS},
+    venues::paths::resolve_output_dir,
+    Config,
+};
+use anyhow::{ensure, Context, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
+    "hl_hip3",
+    "hl_perp",
+    "aster",
+    "bitget_perp",
+    "bybit_perp",
+    "okx_perp",
+    "gate_perp",
+    "lighter",
+    "deribit_perp",
+];
+
+/// Timestamp of the completed candle's close, in Unix milliseconds.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct CandlePoint {
+    pub ts_ms: i64,
+    pub close: f64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct BasisCarryArchive {
+    pub carry: CarryArchive,
+    pub long_candles: Vec<CandlePoint>,
+    pub short_candles: Vec<CandlePoint>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct BasisCarryHourlyRow {
+    pub ts_ms: i64,
+    pub utc_time: String,
+    pub long_close: f64,
+    pub short_close: f64,
+    pub basis_bps: f64,
+    pub cum_funding_usd: f64,
+    pub unrealized_basis_usd: f64,
+    pub combined_net_usd: f64,
+    pub combined_net_pct: f64,
+}
+
+#[derive(Serialize)]
+pub struct BasisCarryReport {
+    pub report_dir: Option<PathBuf>,
+    pub archive_path: Option<PathBuf>,
+    pub csv_path: Option<PathBuf>,
+    pub orders_submitted: bool,
+    pub canonical_asset: String,
+    pub long_venue: String,
+    pub short_venue: String,
+    pub long_symbol: String,
+    pub short_symbol: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub held_start_ms: i64,
+    pub held_end_ms: i64,
+    pub actual_span_days: f64,
+    pub notional_usd: f64,
+    pub unit_qty: f64,
+    pub extra_slip_bps: f64,
+    pub long_taker_bps: f64,
+    pub short_taker_bps: f64,
+    pub round_trip_cost_bps: f64,
+    pub round_trip_cost_usd: f64,
+    pub aligned_bars: usize,
+    pub long_candle_count: usize,
+    pub short_candle_count: usize,
+    pub coverage_pct: f64,
+    pub entry_long_price: f64,
+    pub entry_short_price: f64,
+    pub exit_long_price: f64,
+    pub exit_short_price: f64,
+    pub entry_basis_bps: f64,
+    pub exit_basis_bps: f64,
+    pub min_basis_bps: f64,
+    pub max_basis_bps: f64,
+    pub basis_std_bps: f64,
+    pub long_settlements: usize,
+    pub short_settlements: usize,
+    pub funding_gross_usd: f64,
+    pub funding_net_usd: f64,
+    pub funding_net_apr_pct: f64,
+    pub funding_max_dd_bps: f64,
+    pub basis_pnl_usd: f64,
+    pub combined_net_usd: f64,
+    pub combined_net_return_pct: f64,
+    pub combined_net_apr_pct: f64,
+    pub combined_max_dd_usd: f64,
+    pub combined_max_dd_bps: f64,
+    pub hourly_curve: Vec<BasisCarryHourlyRow>,
+    pub return_scope: &'static str,
+}
+
+fn candles(points: &[CandlePoint], start: i64, end: i64) -> Result<BTreeMap<i64, f64>> {
+    let mut out = BTreeMap::new();
+    for p in points {
+        ensure!(
+            p.close.is_finite() && p.close > 0.,
+            "invalid close at {}",
+            p.ts_ms
+        );
+        ensure!(
+            p.ts_ms.rem_euclid(HOUR_MS) == 0,
+            "unaligned hourly close timestamp {}",
+            p.ts_ms
+        );
+        ensure!(
+            out.insert(p.ts_ms, p.close).is_none(),
+            "duplicate candle timestamp {}",
+            p.ts_ms
+        );
+    }
+    out.retain(|ts, _| (start..end).contains(ts));
+    Ok(out)
+}
+
+pub fn evaluate_basis_carry(
+    archive: &BasisCarryArchive,
+    cfg: &CarryEvalConfig,
+) -> Result<BasisCarryReport> {
+    let a = &archive.carry;
+    let carry = evaluate_carry(a, cfg)?;
+    let long = candles(&archive.long_candles, a.start_ms, a.end_ms)?;
+    let short = candles(&archive.short_candles, a.start_ms, a.end_ms)?;
+    let bars: Vec<_> = long
+        .iter()
+        .filter_map(|(&ts, &l)| Some((ts, l, *short.get(&ts)?)))
+        .collect();
+    ensure!(
+        bars.len() >= 2,
+        "at least two aligned hourly closes are required"
+    );
+    let &(start, l0, s0) = bars.first().context("missing entry close")?;
+    let &(end, lf, sf) = bars.last().context("missing exit close")?;
+    let span = (end - start) as f64 / DAY_MS as f64;
+    let unit_qty = cfg.notional_usd / (l0 / 2. + s0 / 2.);
+    let cost = carry.round_trip_cost_usd;
+    let bps = |usd: f64| usd / cfg.notional_usd * 10_000.;
+    let mut events = BTreeMap::<i64, f64>::new();
+    let mut counts = [0; 2];
+    for ((stream, sign), count) in [(&a.long_funding, -1.), (&a.short_funding, 1.)]
+        .into_iter()
+        .zip(&mut counts)
+    {
+        let settled = points(stream, start, end + 1)?;
+        *count = settled.len();
+        for (ts, rate) in settled {
+            *events.entry(ts).or_default() += rate * cfg.notional_usd * sign;
+        }
+    }
+    let mut events = events.into_iter().peekable();
+    let mut funding = 0.;
+    let (mut funding_peak, mut peak) = (-cost, -cost);
+    let (mut funding_dd, mut dd) = (0_f64, 0_f64);
+    let mut curve = Vec::with_capacity(bars.len());
+    for (ts, l, s) in bars {
+        while let Some((_, payment)) = events.next_if(|(time, _)| *time <= ts) {
+            funding += payment;
+            funding_peak = funding_peak.max(funding - cost);
+            funding_dd = funding_dd.max(funding_peak - (funding - cost));
+        }
+        let basis = (s - l) / (l / 2. + s / 2.) * 10_000.;
+        let mtm = unit_qty * ((l - l0) - (s - s0));
+        let net = funding + mtm - cost;
+        peak = peak.max(net);
+        dd = dd.max(peak - net);
+        ensure!(
+            [basis, mtm, net, bps(net)].into_iter().all(f64::is_finite),
+            "non-finite hourly accounting"
+        );
+        curve.push(BasisCarryHourlyRow {
+            ts_ms: ts,
+            utc_time: DateTime::<Utc>::from_timestamp_millis(ts)
+                .context("invalid UTC close")?
+                .to_rfc3339(),
+            long_close: l,
+            short_close: s,
+            basis_bps: basis,
+            cum_funding_usd: funding,
+            unrealized_basis_usd: mtm,
+            combined_net_usd: net,
+            combined_net_pct: bps(net) / 100.,
+        });
+    }
+    let first = curve.first().context("empty curve")?;
+    let last = curve.last().context("empty curve")?;
+    let mean = curve.iter().map(|r| r.basis_bps).sum::<f64>() / curve.len() as f64;
+    let std = (curve
+        .iter()
+        .map(|r| (r.basis_bps - mean).powi(2))
+        .sum::<f64>()
+        / curve.len() as f64)
+        .sqrt();
+    let funding_net = funding - cost;
+    let annualize = |usd| bps(usd) / 100. * (365. / span);
+    let funding_apr = annualize(funding_net);
+    let combined_apr = annualize(last.combined_net_usd);
+    ensure!(
+        [
+            unit_qty,
+            std,
+            funding_apr,
+            combined_apr,
+            bps(dd),
+            bps(funding_dd)
+        ]
+        .into_iter()
+        .all(f64::is_finite)
+            && unit_qty > 0.,
+        "non-finite basis carry summary"
+    );
+    let expected = (a.end_ms - 1).div_euclid(HOUR_MS) - (a.start_ms - 1).div_euclid(HOUR_MS);
+    Ok(BasisCarryReport {
+        report_dir:None,archive_path:None,csv_path:None,orders_submitted:false,
+        canonical_asset:a.canonical_asset.clone(),long_venue:a.long_venue.clone(),short_venue:a.short_venue.clone(),
+        long_symbol:a.long_symbol.clone(),short_symbol:a.short_symbol.clone(),
+        start_ms:a.start_ms,end_ms:a.end_ms,held_start_ms:start,held_end_ms:end,actual_span_days:span,
+        notional_usd:cfg.notional_usd,unit_qty,extra_slip_bps:cfg.extra_slip_bps,long_taker_bps:a.long_taker_bps,short_taker_bps:a.short_taker_bps,
+        round_trip_cost_bps:carry.round_trip_cost_bps,round_trip_cost_usd:cost,
+        aligned_bars:curve.len(),long_candle_count:long.len(),short_candle_count:short.len(),coverage_pct:curve.len() as f64 / expected as f64 *100.,
+        entry_long_price:l0,entry_short_price:s0,exit_long_price:lf,exit_short_price:sf,
+        entry_basis_bps:first.basis_bps,exit_basis_bps:last.basis_bps,
+        min_basis_bps:curve.iter().map(|r|r.basis_bps).fold(f64::INFINITY,f64::min),
+        max_basis_bps:curve.iter().map(|r|r.basis_bps).fold(f64::NEG_INFINITY,f64::max),basis_std_bps:std,
+        long_settlements:counts[0],short_settlements:counts[1],funding_gross_usd:funding,funding_net_usd:funding_net,
+        funding_net_apr_pct:funding_apr,funding_max_dd_bps:bps(funding_dd),
+        basis_pnl_usd:last.unrealized_basis_usd,combined_net_usd:last.combined_net_usd,
+        combined_net_return_pct:last.combined_net_pct,combined_net_apr_pct:combined_apr,
+        combined_max_dd_usd:dd,combined_max_dd_bps:bps(dd),hourly_curve:curve,
+        return_scope:"Combined settled funding and hourly close price-basis mark-to-market, unit-matched and net of fees and slippage. Excludes intrabar liquidation, margin dynamics and borrow costs.",
+    })
+}
+
+fn array(value: &Value) -> Result<&Vec<Value>> {
+    value.as_array().context("expected candle array")
+}
+
+fn close_point(time: &Value, price: &Value, seconds: bool) -> Result<CandlePoint> {
+    let open = time
+        .as_i64()
+        .or_else(|| time.as_str()?.parse().ok())
+        .context("invalid candle timestamp")?;
+    let open = if seconds {
+        open.checked_mul(1000)
+            .context("candle timestamp overflow")?
+    } else {
+        open
+    };
+    let ts_ms = open
+        .checked_add(HOUR_MS)
+        .context("candle close timestamp overflow")?;
+    let close = price
+        .as_f64()
+        .or_else(|| price.as_str()?.parse().ok())
+        .filter(|v| v.is_finite() && *v > 0.)
+        .context("invalid candle close price")?;
+    Ok(CandlePoint { ts_ms, close })
+}
+
+fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
+    let rows = match venue {
+        "bitget_perp" => {
+            ensure!(
+                doc["code"] == "00000",
+                "Bitget candle request failed: {}",
+                doc["msg"]
+            );
+            &doc["data"]
+        }
+        "bybit_perp" => {
+            ensure!(
+                doc["retCode"] == 0,
+                "Bybit candle request failed: {}",
+                doc["retMsg"]
+            );
+            &doc["result"]["list"]
+        }
+        "okx_perp" => {
+            ensure!(
+                doc["code"] == "0",
+                "OKX candle request failed: {}",
+                doc["msg"]
+            );
+            &doc["data"]
+        }
+        "lighter" => {
+            ensure!(doc["code"] == 200, "Lighter candle request failed");
+            &doc["c"]
+        }
+        "deribit_perp" => {
+            let r = &doc["result"];
+            if r["status"] == "no_data" {
+                return Ok(Vec::new());
+            }
+            ensure!(r["status"] == "ok", "Deribit candle request failed");
+            let ticks = array(&r["ticks"])?;
+            let closes = array(&r["close"])?;
+            ensure!(
+                ticks.len() == closes.len(),
+                "Deribit candle columns have unequal lengths"
+            );
+            return ticks
+                .iter()
+                .zip(closes)
+                .map(|(t, c)| close_point(t, c, false))
+                .collect();
+        }
+        _ => doc,
+    };
+    array(rows)?
+        .iter()
+        .filter(|r| venue != "okx_perp" || r[8] == "1")
+        .map(|r| match venue {
+            "hl_hip3" | "hl_perp" | "lighter" | "gate_perp" => {
+                close_point(&r["t"], &r["c"], venue == "gate_perp")
+            }
+            _ => close_point(&r[0], &r[4], false),
+        })
+        .collect()
+}
+
+fn fetch_candle_pages(
+    venue: &str,
+    start: i64,
+    end: i64,
+    mut request: impl FnMut(i64, i64) -> Result<Value>,
+) -> Result<Vec<CandlePoint>> {
+    // Request by open time, then filter and join by close time.
+    let mut cursor = (start.div_euclid(HOUR_MS) - 1) * HOUR_MS;
+    let end_open = (end - 1).div_euclid(HOUR_MS) * HOUR_MS;
+    let mut result = Vec::new();
+    for _ in 0..32 {
+        if cursor >= end_open {
+            return Ok(result);
+        }
+        let next = (cursor + 96 * HOUR_MS).min(end_open);
+        ensure!(next > cursor, "candle cursor did not advance");
+        let candles = parse_candles(venue, &request(cursor, next)?)
+            .with_context(|| format!("parse {venue} candles at {cursor}"))?;
+        result.extend(candles.into_iter().filter(|p| {
+            (cursor..next).contains(&(p.ts_ms - HOUR_MS)) && (start..end).contains(&p.ts_ms)
+        }));
+        cursor = next;
+    }
+    anyhow::bail!("candle pagination exceeded 32 pages")
+}
+
+fn fetch_candles(
+    client: &PublicClient,
+    funding: &FundingClient<'_>,
+    venue: &str,
+    symbol: &str,
+    start: i64,
+    end: i64,
+) -> Result<Vec<CandlePoint>> {
+    const TIMEOUT: Duration = Duration::from_secs(15);
+    let id = if venue == "lighter" {
+        Some(funding.lighter_market_id(symbol)?)
+    } else {
+        None
+    };
+    fetch_candle_pages(venue, start, end, |from, to| {
+        let last = to - 1;
+        let url=match venue {
+            "hl_hip3"|"hl_perp"=>return client.post_json("https://api.hyperliquid.xyz/info",&json!({
+                "type":"candleSnapshot","req":{"coin":symbol,"interval":"1h","startTime":from,"endTime":last}
+            }),TIMEOUT),
+            "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
+            "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={last}&limit=100"),
+            "bybit_perp"=>format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval=60&start={from}&end={last}&limit=100"),
+            "okx_perp"=>format!("https://www.okx.com/api/v5/market/history-candles?instId={symbol}&bar=1H&after={to}&before={}&limit=100",from-1),
+            "gate_perp"=>format!("https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract={symbol}&interval=1h&from={}&to={}",from/1000,last/1000),
+            "lighter"=>format!("https://mainnet.zklighter.elliot.ai/api/v1/candles?market_id={}&resolution=1h&start_timestamp={}&end_timestamp={}&count_back={}",id.context("missing Lighter market ID")?,from/1000,last/1000,(to-from)/HOUR_MS),
+            "deribit_perp"=>format!("https://www.deribit.com/api/v2/public/get_tradingview_chart_data?instrument_name={symbol}&start_timestamp={from}&end_timestamp={last}&resolution=60"),
+            _=>anyhow::bail!("unsupported public hourly candle venue {venue}"),
+        };
+        client.get_json(&url, TIMEOUT)
+    })
+}
+
+pub enum BasisCarrySource<'a> {
+    Live(&'a CarryRequest),
+    Archive(&'a Path),
+}
+
+pub fn run_basis_carry(
+    config: &Config,
+    source: BasisCarrySource<'_>,
+    eval: &CarryEvalConfig,
+    reports_dir: Option<&Path>,
+    export_csv: bool,
+) -> Result<BasisCarryReport> {
+    eval.validate()?;
+    ensure!(
+        !export_csv || reports_dir.is_some(),
+        "export-csv requires reports-dir"
+    );
+    let destination = reports_dir
+        .map(|p| resolve_output_dir(&config.repo_root, p, false))
+        .transpose()?;
+    let archive = match source {
+        BasisCarrySource::Archive(path) => serde_json::from_slice(
+            &fs::read(path).with_context(|| format!("read {}", path.display()))?,
+        )?,
+        BasisCarrySource::Live(request) => {
+            let mut carry = request.prepare(config, Utc::now().timestamp_millis())?;
+            for venue in [&carry.long_venue, &carry.short_venue] {
+                ensure!(
+                    SUPPORTED_BASIS_CARRY_VENUES.contains(&venue.as_str()),
+                    "unsupported public hourly candle venue {venue}"
+                );
+            }
+            let client = PublicClient::new()?;
+            let funding = FundingClient::new(&client);
+            let mut legs = Vec::new();
+            for (venue, symbol, settlements) in [
+                (
+                    &carry.long_venue,
+                    &carry.long_symbol,
+                    &mut carry.long_funding,
+                ),
+                (
+                    &carry.short_venue,
+                    &carry.short_symbol,
+                    &mut carry.short_funding,
+                ),
+            ] {
+                legs.push(fetch_candles(
+                    &client,
+                    &funding,
+                    venue,
+                    symbol,
+                    carry.start_ms,
+                    carry.end_ms,
+                )?);
+                *settlements = funding.fetch(venue, symbol, carry.start_ms, carry.end_ms)?;
+                ensure!(
+                    !settlements.is_empty(),
+                    "no settled funding returned for {venue} {symbol}"
+                );
+            }
+            let short_candles = legs.pop().context("missing short candles")?;
+            let long_candles = legs.pop().context("missing long candles")?;
+            BasisCarryArchive {
+                carry,
+                long_candles,
+                short_candles,
+            }
+        }
+    };
+    archive.carry.validate_blacklist(config)?;
+    let mut report = evaluate_basis_carry(&archive, eval)?;
+    if let Some(destination) = destination {
+        let dir = report_directory(&destination)?;
+        let path = dir.join("global_basis_carry_archive.json");
+        fs::write(&path, serde_json::to_vec_pretty(&archive)?)?;
+        report.archive_path = Some(path);
+        report.report_dir = Some(dir.clone());
+        if export_csv {
+            let path = dir.join("global_basis_carry_hourly.csv");
+            fs::write(&path, report.csv())?;
+            report.csv_path = Some(path);
+        }
+        fs::write(
+            dir.join("global_basis_carry.json"),
+            serde_json::to_vec_pretty(&report)?,
+        )?;
+        fs::write(dir.join("global_basis_carry.md"), report.markdown()?)?;
+    }
+    Ok(report)
+}
+
+impl BasisCarryReport {
+    fn csv(&self) -> String {
+        let mut out=String::from("ts_ms,utc_time,long_close,short_close,basis_bps,cum_funding_usd,unrealized_basis_usd,combined_net_usd,combined_net_pct\r\n");
+        for r in &self.hourly_curve {
+            out.push_str(&csv_row([
+                r.ts_ms.to_string(),
+                r.utc_time.clone(),
+                r.long_close.to_string(),
+                r.short_close.to_string(),
+                r.basis_bps.to_string(),
+                r.cum_funding_usd.to_string(),
+                r.unrealized_basis_usd.to_string(),
+                r.combined_net_usd.to_string(),
+                r.combined_net_pct.to_string(),
+            ]));
+            out.push_str("\r\n");
+        }
+        out
+    }
+
+    fn markdown(&self) -> Result<String> {
+        let mut out=format!("# Global basis and funding carry\n\n{} · {} → {}\n\n{}\n\nHeld window (UTC milliseconds, inclusive) {} to {}. Aligned closes {} ({:.2}% coverage).\n\n| Metric | Value |\n|---|---:|\n",self.canonical_asset,self.long_venue,self.short_venue,self.return_scope,self.held_start_ms,self.held_end_ms,self.aligned_bars,self.coverage_pct);
+        for (label, value) in [
+            ("Matched base units", self.unit_qty),
+            ("Round-trip costs USD", self.round_trip_cost_usd),
+            ("Gross funding USD", self.funding_gross_usd),
+            ("Basis PnL USD", self.basis_pnl_usd),
+            ("Combined net USD", self.combined_net_usd),
+            ("Combined net APR %", self.combined_net_apr_pct),
+            ("Combined max drawdown USD", self.combined_max_dd_usd),
+            ("Combined max drawdown bps", self.combined_max_dd_bps),
+            ("Funding-only net APR %", self.funding_net_apr_pct),
+            ("Funding-only max drawdown bps", self.funding_max_dd_bps),
+        ] {
+            writeln!(out, "| {label} | {value:.6} |")?;
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::global::carry::FundingPoint;
+
+    fn archive(long: &[f64], short: &[f64]) -> BasisCarryArchive {
+        let candles = |closes: &[f64]| {
+            closes
+                .iter()
+                .enumerate()
+                .map(|(i, &close)| CandlePoint {
+                    ts_ms: (i as i64 + 1) * HOUR_MS,
+                    close,
+                })
+                .collect()
+        };
+        BasisCarryArchive {
+            carry: CarryArchive {
+                canonical_asset: "BTC".into(),
+                long_venue: "hl_perp".into(),
+                short_venue: "aster".into(),
+                long_symbol: "BTC".into(),
+                short_symbol: "BTCUSDT".into(),
+                start_ms: 0,
+                end_ms: DAY_MS,
+                days: 1,
+                long_taker_bps: 5.,
+                short_taker_bps: 5.,
+                long_funding: vec![],
+                short_funding: vec![],
+            },
+            long_candles: candles(long),
+            short_candles: candles(short),
+        }
+    }
+
+    #[test]
+    fn basis_and_funding_reconcile_at_completed_closes() -> Result<()> {
+        let opts = CarryEvalConfig {
+            notional_usd: 10_100.,
+            extra_slip_bps: 0.,
+        };
+        let mut a = archive(&[100., 150., 150.], &[102., 160., 150.]);
+        a.carry.short_funding = vec![
+            FundingPoint { ts_ms: 0, rate: 1. },
+            FundingPoint {
+                ts_ms: HOUR_MS,
+                rate: 0.001,
+            },
+            FundingPoint {
+                ts_ms: 2 * HOUR_MS,
+                rate: -0.001,
+            },
+            FundingPoint {
+                ts_ms: 3 * HOUR_MS,
+                rate: 0.002,
+            },
+            FundingPoint {
+                ts_ms: 3 * HOUR_MS + 1,
+                rate: 1.,
+            },
+        ];
+        let r = evaluate_basis_carry(&a, &opts)?;
+        assert_eq!(r.unit_qty, 100.);
+        assert_eq!(r.short_settlements, 3);
+        assert_eq!(r.basis_pnl_usd, 200.);
+        assert!((r.combined_max_dd_usd - 810.1).abs() < 1e-10);
+        assert!((r.funding_max_dd_bps - 10.).abs() < 1e-10);
+        assert_eq!(
+            r.combined_net_usd,
+            r.funding_gross_usd + r.basis_pnl_usd - r.round_trip_cost_usd
+        );
+        let equal = archive(&[100., 150.], &[100., 150.]);
+        assert_eq!(evaluate_basis_carry(&equal, &opts)?.basis_pnl_usd, 0.);
+        a.long_candles.push(a.long_candles[0]);
+        assert!(evaluate_basis_carry(&a, &opts).is_err());
+        a.long_candles.pop();
+        a.carry.canonical_asset = "SKHYNIX".into();
+        assert!(evaluate_basis_carry(&a, &opts).is_err());
+        Ok(())
+    }
+
+    fn page(venue: &str, t: i64) -> Value {
+        let positional = json!([t, "99", "102", "98", "101", 0, 0, 0, "1"]);
+        match venue {
+            "aster" => json!([positional]),
+            "okx_perp" => json!({"code":"0","data":[positional]}),
+            "bitget_perp" => json!({"code":"00000","data":[positional]}),
+            "bybit_perp" => json!({"retCode":0,"result":{"list":[positional]}}),
+            "lighter" => json!({"code":200,"c":[{"t":t,"c":101}]}),
+            "gate_perp" => json!([{"t":t/1000,"c":"101"}]),
+            "deribit_perp" => json!({"result":{"status":"ok","ticks":[t],"close":[101]}}),
+            _ => json!([{"t":t,"c":"101"}]),
+        }
+    }
+
+    #[test]
+    fn each_verified_payload_supports_bounded_close_time_pagination() -> Result<()> {
+        for &venue in SUPPORTED_BASIS_CARRY_VENUES {
+            let mut requests = Vec::new();
+            let points = fetch_candle_pages(venue, HOUR_MS, 200 * HOUR_MS, |from, to| {
+                requests.push((from, to));
+                Ok(page(venue, from))
+            })?;
+            assert_eq!(
+                requests,
+                [
+                    (0, 96 * HOUR_MS),
+                    (96 * HOUR_MS, 192 * HOUR_MS),
+                    (192 * HOUR_MS, 199 * HOUR_MS)
+                ]
+            );
+            assert_eq!(
+                points.iter().map(|p| p.ts_ms).collect::<Vec<_>>(),
+                [HOUR_MS, 97 * HOUR_MS, 193 * HOUR_MS]
+            );
+            assert!(points.iter().all(|p| p.close == 101.));
+        }
+        assert!(parse_candles(
+            "okx_perp",
+            &json!({"code":"0","data":[[0,1,1,1,1,0,0,0,"0"]]})
+        )?
+        .is_empty());
+        assert!(parse_candles(
+            "deribit_perp",
+            &json!({"result":{"status":"ok","ticks":[0],"close":[]}})
+        )
+        .is_err());
+        Ok(())
+    }
+}
