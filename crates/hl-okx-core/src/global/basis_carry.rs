@@ -358,7 +358,14 @@ fn fetch_candle_pages(
         }
         let next = (cursor + 96 * HOUR_MS).min(end_open);
         ensure!(next > cursor, "candle cursor did not advance");
-        let candles = parse_candles(venue, &request(cursor, next)?)
+        // Bitget rounds the end down and can return a trailing window that
+        // excludes the start. Pad the start and trim the overlapping end.
+        let request_start = if venue == "bitget_perp" {
+            cursor - HOUR_MS
+        } else {
+            cursor
+        };
+        let candles = parse_candles(venue, &request(request_start, next)?)
             .with_context(|| format!("parse {venue} candles at {cursor}"))?;
         result.extend(candles.into_iter().filter(|p| {
             (cursor..next).contains(&(p.ts_ms - HOUR_MS)) && (start..end).contains(&p.ts_ms)
@@ -389,7 +396,7 @@ fn fetch_candles(
                 "type":"candleSnapshot","req":{"coin":symbol,"interval":"1h","startTime":from,"endTime":last}
             }),TIMEOUT),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
-            "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={last}&limit=100"),
+            "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={to}&limit=100"),
             "bybit_perp"=>format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval=60&start={from}&end={last}&limit=100"),
             "okx_perp"=>format!("https://www.okx.com/api/v5/market/history-candles?instId={symbol}&bar=1H&after={to}&before={}&limit=100",from-1),
             "gate_perp"=>format!("https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract={symbol}&interval=1h&from={}&to={}",from/1000,last/1000),
@@ -630,12 +637,35 @@ mod tests {
     }
 
     #[test]
+    fn bitget_rounded_page_boundaries_keep_all_720_closes() -> Result<()> {
+        let bars = fetch_candle_pages("bitget_perp", 1, 720 * HOUR_MS + 1, |from, to| {
+            // Observed API behavior: hour-rounded exclusive start and inclusive end.
+            let data: Vec<_> = (from + HOUR_MS..=to)
+                .step_by(HOUR_MS as usize)
+                .map(|ts| json!([ts, 100, 102, 99, 101]))
+                .collect();
+            assert!(data.len() <= 100);
+            Ok(json!({"code":"00000","data":data}))
+        })?;
+        assert_eq!(
+            bars.iter().map(|p| p.ts_ms).collect::<Vec<_>>(),
+            (1..=720).map(|i| i * HOUR_MS).collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn each_verified_payload_supports_bounded_close_time_pagination() -> Result<()> {
         for &venue in SUPPORTED_BASIS_CARRY_VENUES {
             let mut requests = Vec::new();
             let points = fetch_candle_pages(venue, HOUR_MS, 200 * HOUR_MS, |from, to| {
-                requests.push((from, to));
-                Ok(page(venue, from))
+                let open = if venue == "bitget_perp" {
+                    from + HOUR_MS
+                } else {
+                    from
+                };
+                requests.push((open, to));
+                Ok(page(venue, open))
             })?;
             assert_eq!(
                 requests,
