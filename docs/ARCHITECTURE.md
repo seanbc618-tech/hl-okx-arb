@@ -133,7 +133,8 @@ normalizes exchange open timestamps to completed close timestamps. Its
 offline evaluator inner-joins the two close series, holds equal base units,
 and combines basis MTM with actual settled funding. It shares funding and
 Lighter market discovery with the carry module and never writes into the
-protected data or report trees.
+protected data or report trees. The optional entry-basis threshold scans
+completed closes in order and accrues funding only after the selected close.
 
 The CLI keeps global handlers and arguments in `commands/global.rs` and
 legacy venue handlers in `commands/venues.rs`. `global/catalog.rs` joins
@@ -174,7 +175,9 @@ joins its public market feeds and consumes depth directly in base units.
 `global/walk_forward.rs` schedules folds on common UTC close timestamps.
 It slices training data before invoking the basis allocator, then passes
 only the frozen selections and their unseen slices to the same portfolio
-MTM accumulator. Fold totals are additive on fixed capital.
+MTM accumulator. With entry-basis timing enabled, OOS retained and added
+notional use separate close curves. The accumulator applies turnover fees at
+their event timestamps. Fold totals are additive on fixed capital.
 
 KuCoin historical funding uses bounded millisecond windows. MEXC funding
 uses backward page traversal and its candle timestamps are in seconds. BingX

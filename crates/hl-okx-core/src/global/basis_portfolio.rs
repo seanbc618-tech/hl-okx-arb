@@ -65,7 +65,7 @@ impl Default for BasisPortfolioConfig {
     }
 }
 impl BasisPortfolioConfig {
-    fn eval(&self, notional_usd: f64) -> CarryEvalConfig {
+    pub(super) fn eval(&self, notional_usd: f64) -> CarryEvalConfig {
         CarryEvalConfig {
             notional_usd,
             extra_slip_bps: self.extra_slip_bps,
@@ -361,7 +361,7 @@ pub fn allocate_basis_portfolio(
         cfg,
         exposure,
         allocations,
-        curves,
+        &curves,
         excluded,
         PortfolioFeeTiming::default(),
     )
@@ -389,6 +389,7 @@ pub(crate) struct PortfolioFeeTiming {
     pub removed_usd: f64,
     pub terminal_usd: f64,
     pub boundary_ms: Option<i64>,
+    scheduled: Option<BTreeMap<i64, ScheduledBasisFees>>,
 }
 
 #[derive(Default)]
@@ -437,14 +438,61 @@ pub(crate) fn evaluate_fixed_basis_portfolio(
         allocations.push(row);
         curves.push(r);
     }
-    summarize(cfg, exposure, allocations, curves, Vec::new(), timing)
+    summarize(cfg, exposure, allocations, &curves, Vec::new(), timing)
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct ScheduledBasisFees {
+    pub before_mark_usd: f64,
+    pub after_mark_usd: f64,
+}
+
+/// Aggregate already evaluated slices with actual turnover charged on its event hour.
+pub(super) fn summarize_timed_basis(
+    cfg: &BasisPortfolioConfig,
+    curves: &[BasisCarryReport],
+    boundary_ms: i64,
+    scheduled: BTreeMap<i64, ScheduledBasisFees>,
+) -> Result<BasisPortfolioReport> {
+    let mut exposure = Exposure::default();
+    let allocations = curves
+        .iter()
+        .map(|r| {
+            let key = PairKey {
+                canonical_asset: r.canonical_asset.clone(),
+                long_venue: r.long_venue.clone(),
+                short_venue: r.short_venue.clone(),
+            };
+            exposure.add(&key, r.notional_usd);
+            let mut row = allocation(key, r);
+            row.round_trip_cost_usd = 0.;
+            row.combined_net_usd = row.funding_gross_usd + row.basis_pnl_usd;
+            row
+        })
+        .collect();
+    summarize(
+        cfg,
+        exposure,
+        allocations,
+        curves,
+        Vec::new(),
+        PortfolioFeeTiming {
+            removed_usd: scheduled
+                .values()
+                .map(|fee| fee.before_mark_usd + fee.after_mark_usd)
+                .sum(),
+            terminal_usd: 0.,
+            boundary_ms: Some(boundary_ms),
+            scheduled: Some(scheduled),
+        },
+    )
 }
 
 fn summarize(
     cfg: &BasisPortfolioConfig,
     exposure: Exposure,
     allocations: Vec<BasisPortfolioAllocation>,
-    curves: Vec<BasisCarryReport>,
+    curves: &[BasisCarryReport],
     excluded: Vec<BasisPortfolioExcluded>,
     timing: PortfolioFeeTiming,
 ) -> Result<BasisPortfolioReport> {
@@ -459,7 +507,10 @@ fn summarize(
         .iter()
         .flat_map(|r| r.hourly_curve.iter().map(|p| p.ts_ms))
         .collect();
-    if timestamps.is_empty() && cost > 0. {
+    if let Some(schedule) = &timing.scheduled {
+        timestamps.extend(schedule.keys().copied());
+        timestamps.extend(timing.boundary_ms);
+    } else if timestamps.is_empty() && cost > 0. {
         timestamps.extend(timing.boundary_ms);
     }
     let terminal_ts = timestamps.last().copied();
@@ -470,7 +521,12 @@ fn summarize(
     let mut marks = vec![(0., 0.); curves.len()];
     let mut hourly = Vec::with_capacity(timestamps.len());
     let mut daily_marks = BTreeMap::new();
-    let mut peak = -upfront;
+    let mut paid = 0.;
+    let mut peak = if timing.scheduled.is_some() {
+        0.
+    } else {
+        -upfront
+    };
     let mut dd: f64 = 0.;
     for ts in timestamps {
         for (cursor, mark) in cursors.iter_mut().zip(&mut marks) {
@@ -480,7 +536,19 @@ fn summarize(
         }
         let funding: f64 = marks.iter().map(|m| m.0).sum();
         let basis: f64 = marks.iter().map(|m| m.1).sum();
-        let fees = if Some(ts) == terminal_ts {
+        let fees = if let Some(schedule) = &timing.scheduled {
+            let fee = schedule.get(&ts).copied().unwrap_or_default();
+            paid += fee.before_mark_usd;
+            let marked = funding + basis - paid;
+            peak = peak.max(marked);
+            dd = dd.max(peak - marked);
+            paid += fee.after_mark_usd;
+            if Some(ts) == terminal_ts {
+                cost
+            } else {
+                paid
+            }
+        } else if Some(ts) == terminal_ts {
             cost
         } else {
             upfront

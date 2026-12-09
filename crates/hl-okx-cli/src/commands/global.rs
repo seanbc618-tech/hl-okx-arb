@@ -331,6 +331,8 @@ pub(crate) struct GlobalBasisCarryArgs {
     extra_slip_bps: f64,
     #[arg(long, default_value = "xyz")]
     hip3_dex: String,
+    #[arg(long, allow_negative_numbers = true)]
+    min_entry_basis_bps: Option<f64>,
     #[arg(long)]
     reports_dir: Option<PathBuf>,
     #[arg(long, requires = "reports_dir")]
@@ -339,7 +341,7 @@ pub(crate) struct GlobalBasisCarryArgs {
 
 pub(crate) fn global_basis_carry(args: GlobalBasisCarryArgs) -> Result<i32> {
     use hl_okx_core::global::{
-        basis_carry::{run_basis_carry, BasisCarrySource},
+        basis_carry::{run_basis_carry, BasisCarryConfig, BasisCarrySource},
         carry::{CarryEvalConfig, CarryRequest},
     };
     let live;
@@ -360,9 +362,12 @@ pub(crate) fn global_basis_carry(args: GlobalBasisCarryArgs) -> Result<i32> {
     let report = run_basis_carry(
         &load_config(None)?,
         source,
-        &CarryEvalConfig {
-            notional_usd: args.notional_usd,
-            extra_slip_bps: args.extra_slip_bps,
+        &BasisCarryConfig {
+            eval: CarryEvalConfig {
+                notional_usd: args.notional_usd,
+                extra_slip_bps: args.extra_slip_bps,
+            },
+            min_entry_basis_bps: args.min_entry_basis_bps,
         },
         args.reports_dir.as_deref(),
         args.export_csv,
@@ -593,6 +598,8 @@ pub(crate) struct GlobalWalkForwardArgs {
     step_days: u32,
     #[arg(long)]
     carry_over: bool,
+    #[arg(long, allow_negative_numbers = true)]
+    min_entry_basis_bps: Option<f64>,
     #[command(flatten)]
     portfolio: GlobalBasisPortfolioArgs,
 }
@@ -604,6 +611,7 @@ pub(crate) fn global_walk_forward(args: GlobalWalkForwardArgs) -> Result<i32> {
         test_days: args.test_days,
         step_days: args.step_days,
         carry_over: args.carry_over,
+        min_entry_basis_bps: args.min_entry_basis_bps,
         portfolio: args.portfolio.options(),
     };
     let report = run_walk_forward(

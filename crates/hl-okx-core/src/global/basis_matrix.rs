@@ -84,7 +84,7 @@ impl From<BasisCarryReport> for BasisMatrixRow {
             aligned_bars: r.aligned_bars,
             coverage_pct: r.coverage_pct,
             basis_std_bps: r.basis_std_bps,
-            entry_basis_bps: r.entry_basis_bps,
+            entry_basis_bps: r.entry_basis_bps.unwrap_or_default(),
             exit_basis_bps: r.exit_basis_bps,
             funding_gross_usd: r.funding_gross_usd,
             basis_pnl_usd: r.basis_pnl_usd,

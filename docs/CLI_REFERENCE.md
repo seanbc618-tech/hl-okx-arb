@@ -185,6 +185,13 @@ HTTP 401 and are unsupported in live mode. Offline archives can supply observed
 Ondo closes. Prices must be expressed in comparable USD or USD-stablecoin quote
 units. The calculation applies no historical FX conversion.
 
+Optional `--min-entry-basis-bps <BPS>` waits for the first completed aligned
+close where the short price premium meets the threshold. A final close cannot
+open a position. Funding accrues strictly after entry through the exit close.
+Pre-entry marks stay flat, and an untriggered pair incurs zero PnL and fees.
+The report includes entry status, entry timestamp and wait in hours. For an
+untriggered pair, the wait field reports the number of observed aligned bars.
+
 ```sh
 ./paper/run.sh global-basis-carry --asset BTC --long-venue hl_perp --short-venue aster --days 30 --reports-dir /tmp/basis --export-csv
 ./paper/run.sh global-basis-carry --archive-file /tmp/basis/run_EXAMPLE/global_basis_carry_archive.json
@@ -279,7 +286,14 @@ Replay overlapping basis-matrix archives offline with repeatable
 default to seven each. The portfolio caps, selection gates and `--rank-by`
 match `global-basis-portfolio`. Training and test windows are half-open.
 Only training observations determine pairs and sizes. Every test fold
-starts a fresh position and charges full round-trip costs.
+starts a fresh position and charges full round-trip costs by default.
+
+Optional `--min-entry-basis-bps <BPS>` applies only to OOS entries. With
+`--carry-over`, the retained size stays open and only additions wait for a
+qualifying close. Untriggered additions stay flat and consume zero turnover.
+The gated report counts skipped pair-fold additions and reports each pair’s
+executed notional and any new entry timestamp. Fold OOS APR uses the scheduled
+test duration, and reported utilization uses executed size.
 
 ```sh
 ./paper/run.sh global-walk-forward --archive-file /tmp/matrix/global_basis_matrix_archives.json --rank-by calmar --reports-dir /tmp/walk-forward --export-csv

@@ -1875,6 +1875,15 @@ fn basis_carry_offline_replay_is_deterministic_and_validates_first() {
         }
         prior = Some(current);
     }
+    let gated = run(cli()
+        .args(["global-basis-carry", "--archive-file"])
+        .arg(&source)
+        .args(["--min-entry-basis-bps", "300"]));
+    success(&gated);
+    let doc: Value = serde_json::from_slice(&gated.stdout).unwrap();
+    assert_eq!(doc["entered"], false);
+    assert_eq!(doc["entry_basis_bps"], Value::Null);
+    assert_eq!(doc["combined_net_usd"], 0.);
     let rejected = temp.0.join("rejected");
     refusal(
         &run(cli()
@@ -2225,6 +2234,25 @@ fn global_walk_forward_replays_folds_offline_and_prevalidates() {
         }
         prior = Some(current);
     }
+    let gated = || {
+        run(cli()
+            .args(["global-walk-forward", "--archive-file"])
+            .arg(&archive)
+            .args([
+                "--train-days",
+                "1",
+                "--test-days",
+                "1",
+                "--min-entry-basis-bps",
+                "1",
+            ]))
+    };
+    let first = gated();
+    success(&first);
+    assert_eq!(first.stdout, gated().stdout);
+    let doc: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(doc["entry_basis_skipped_pairs"], 1);
+    assert_eq!(doc["total_turnover_notional_usd"], 0.);
     let dest = temp.0.join("rejected");
     refusal(
         &run(cli()
@@ -2241,6 +2269,14 @@ fn global_walk_forward_replays_folds_offline_and_prevalidates() {
             .args(["--carry-over", "--step-days", "1", "--reports-dir"])
             .arg(&dest)),
         "step-days == test-days",
+    );
+    refusal(
+        &run(cli()
+            .args(["global-walk-forward", "--archive-file"])
+            .arg(temp.0.join("missing.json"))
+            .args(["--min-entry-basis-bps", "NaN", "--reports-dir"])
+            .arg(&dest)),
+        "min-entry-basis-bps",
     );
     assert!(!dest.exists());
 }

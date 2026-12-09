@@ -75,6 +75,31 @@ pub struct BasisCarryHourlyRow {
     pub combined_net_pct: f64,
 }
 
+#[derive(Default)]
+pub struct BasisCarryConfig {
+    pub eval: CarryEvalConfig,
+    pub min_entry_basis_bps: Option<f64>,
+}
+
+pub(super) fn validate_entry_basis(minimum: Option<f64>) -> Result<()> {
+    ensure!(
+        minimum.is_none_or(f64::is_finite),
+        "min-entry-basis-bps must be finite"
+    );
+    Ok(())
+}
+
+fn basis_bps(long: f64, short: f64) -> f64 {
+    (short - long) / (long / 2. + short / 2.) * 10_000.
+}
+
+#[derive(Serialize)]
+pub struct EntryTiming {
+    pub entered: bool,
+    pub entry_ts_ms: Option<i64>,
+    pub entry_wait_hours: usize,
+}
+
 #[derive(Serialize)]
 pub struct BasisCarryReport {
     pub report_dir: Option<PathBuf>,
@@ -106,7 +131,9 @@ pub struct BasisCarryReport {
     pub entry_short_price: f64,
     pub exit_long_price: f64,
     pub exit_short_price: f64,
-    pub entry_basis_bps: f64,
+    pub entry_basis_bps: Option<f64>,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub entry_timing: Option<EntryTiming>,
     pub exit_basis_bps: f64,
     pub min_basis_bps: f64,
     pub max_basis_bps: f64,
@@ -154,6 +181,16 @@ pub fn evaluate_basis_carry(
     archive: &BasisCarryArchive,
     cfg: &CarryEvalConfig,
 ) -> Result<BasisCarryReport> {
+    evaluate_basis_carry_with_entry(archive, cfg, None)
+}
+
+/// Evaluate an optional entry threshold against completed closes in chronological order.
+pub fn evaluate_basis_carry_with_entry(
+    archive: &BasisCarryArchive,
+    cfg: &CarryEvalConfig,
+    minimum: Option<f64>,
+) -> Result<BasisCarryReport> {
+    validate_entry_basis(minimum)?;
     let a = &archive.carry;
     let carry = evaluate_carry(a, cfg)?;
     let long = candles(&archive.long_candles, a.start_ms, a.end_ms)?;
@@ -166,11 +203,28 @@ pub fn evaluate_basis_carry(
         bars.len() >= 2,
         "at least two aligned hourly closes are required"
     );
-    let &(start, l0, s0) = bars.first().context("missing entry close")?;
+    let entry = match minimum {
+        None => Some(0),
+        Some(threshold) => bars[..bars.len() - 1]
+            .iter()
+            .position(|&(_, l, s)| basis_bps(l, s) >= threshold),
+    };
+    let first_ts = bars[0].0;
+    let (start, l0, s0) = entry.map_or((first_ts, 0., 0.), |i| bars[i]);
     let &(end, lf, sf) = bars.last().context("missing exit close")?;
-    let span = (end - start) as f64 / DAY_MS as f64;
-    let unit_qty = cfg.notional_usd / (l0 / 2. + s0 / 2.);
-    let cost = carry.round_trip_cost_usd;
+    let span = if entry.is_some() {
+        (end - start) as f64 / DAY_MS as f64
+    } else {
+        0.
+    };
+    let (unit_qty, cost) = if entry.is_some() {
+        (
+            cfg.notional_usd / (l0 / 2. + s0 / 2.),
+            carry.round_trip_cost_usd,
+        )
+    } else {
+        (0., 0.)
+    };
     let bps = |usd: f64| usd / cfg.notional_usd * 10_000.;
     let mut events = BTreeMap::<i64, f64>::new();
     let mut counts = [0; 2];
@@ -178,7 +232,10 @@ pub fn evaluate_basis_carry(
         .into_iter()
         .zip(&mut counts)
     {
-        let settled = points(stream, start, end + 1)?;
+        if entry.is_none() {
+            break;
+        }
+        let settled = points(stream, start + i64::from(minimum.is_some()), end + 1)?;
         *count = settled.len();
         for (ts, rate) in settled {
             *events.entry(ts).or_default() += rate * cfg.notional_usd * sign;
@@ -195,11 +252,17 @@ pub fn evaluate_basis_carry(
             funding_peak = funding_peak.max(funding - cost);
             funding_dd = funding_dd.max(funding_peak - (funding - cost));
         }
-        let basis = (s - l) / (l / 2. + s / 2.) * 10_000.;
-        let mtm = unit_qty * ((l - l0) - (s - s0));
-        let net = funding + mtm - cost;
-        peak = peak.max(net);
-        dd = dd.max(peak - net);
+        let basis = basis_bps(l, s);
+        let (mtm, net) = if entry.is_some() && ts >= start {
+            let mtm = unit_qty * ((l - l0) - (s - s0));
+            (mtm, funding + mtm - cost)
+        } else {
+            (0., 0.)
+        };
+        if entry.is_some() && ts >= start {
+            peak = peak.max(net);
+            dd = dd.max(peak - net);
+        }
         ensure!(
             [basis, mtm, net, bps(net)].into_iter().all(f64::is_finite),
             "non-finite hourly accounting"
@@ -218,17 +281,23 @@ pub fn evaluate_basis_carry(
             combined_net_pct: bps(net) / 100.,
         });
     }
-    let first = curve.first().context("empty curve")?;
+    let held = &curve[entry.unwrap_or_default()..];
     let last = curve.last().context("empty curve")?;
-    let mean = curve.iter().map(|r| r.basis_bps).sum::<f64>() / curve.len() as f64;
-    let std = (curve
+    let mean = held.iter().map(|r| r.basis_bps).sum::<f64>() / held.len() as f64;
+    let std = (held
         .iter()
         .map(|r| (r.basis_bps - mean).powi(2))
         .sum::<f64>()
         / curve.len() as f64)
         .sqrt();
     let funding_net = funding - cost;
-    let annualize = |usd| bps(usd) / 100. * (365. / span);
+    let annualize = |usd| {
+        if span > 0. {
+            bps(usd) / 100. * (365. / span)
+        } else {
+            0.
+        }
+    };
     let funding_apr = annualize(funding_net);
     let combined_apr = annualize(last.combined_net_usd);
     ensure!(
@@ -242,7 +311,7 @@ pub fn evaluate_basis_carry(
         ]
         .into_iter()
         .all(f64::is_finite)
-            && unit_qty > 0.,
+            && (entry.is_none() || unit_qty > 0.),
         "non-finite basis carry summary"
     );
     let expected = (a.end_ms - 1).div_euclid(HOUR_MS) - (a.start_ms - 1).div_euclid(HOUR_MS);
@@ -255,9 +324,13 @@ pub fn evaluate_basis_carry(
         round_trip_cost_bps:carry.round_trip_cost_bps,round_trip_cost_usd:cost,
         aligned_bars:curve.len(),long_candle_count:long.len(),short_candle_count:short.len(),coverage_pct:curve.len() as f64 / expected as f64 *100.,
         entry_long_price:l0,entry_short_price:s0,exit_long_price:lf,exit_short_price:sf,
-        entry_basis_bps:first.basis_bps,exit_basis_bps:last.basis_bps,
-        min_basis_bps:curve.iter().map(|r|r.basis_bps).fold(f64::INFINITY,f64::min),
-        max_basis_bps:curve.iter().map(|r|r.basis_bps).fold(f64::NEG_INFINITY,f64::max),basis_std_bps:std,
+        entry_basis_bps:entry.map(|i| curve[i].basis_bps),exit_basis_bps:last.basis_bps,
+        entry_timing:minimum.map(|_| EntryTiming {
+            entered:entry.is_some(), entry_ts_ms:entry.map(|_| start),
+            entry_wait_hours:entry.map_or(curve.len(), |_| ((start - first_ts) / HOUR_MS) as usize),
+        }),
+        min_basis_bps:held.iter().map(|r|r.basis_bps).fold(f64::INFINITY,f64::min),
+        max_basis_bps:held.iter().map(|r|r.basis_bps).fold(f64::NEG_INFINITY,f64::max),basis_std_bps:std,
         long_settlements:counts[0],short_settlements:counts[1],funding_gross_usd:funding,funding_net_usd:funding_net,
         funding_net_apr_pct:funding_apr,funding_max_dd_bps:bps(funding_dd),
         basis_pnl_usd:last.unrealized_basis_usd,combined_net_usd:last.combined_net_usd,
@@ -552,11 +625,12 @@ pub enum BasisCarrySource<'a> {
 pub fn run_basis_carry(
     config: &Config,
     source: BasisCarrySource<'_>,
-    eval: &CarryEvalConfig,
+    cfg: &BasisCarryConfig,
     reports_dir: Option<&Path>,
     export_csv: bool,
 ) -> Result<BasisCarryReport> {
-    eval.validate()?;
+    cfg.eval.validate()?;
+    validate_entry_basis(cfg.min_entry_basis_bps)?;
     ensure!(
         !export_csv || reports_dir.is_some(),
         "export-csv requires reports-dir"
@@ -612,7 +686,7 @@ pub fn run_basis_carry(
         }
     };
     archive.carry.validate_blacklist(config)?;
-    let mut report = evaluate_basis_carry(&archive, eval)?;
+    let mut report = evaluate_basis_carry_with_entry(&archive, &cfg.eval, cfg.min_entry_basis_bps)?;
     if let Some(destination) = destination {
         let dir = report_directory(&destination)?;
         let path = dir.join("global_basis_carry_archive.json");
@@ -655,6 +729,10 @@ impl BasisCarryReport {
 
     fn markdown(&self) -> Result<String> {
         let mut out=format!("# Global basis and funding carry\n\n{} · {} → {}\n\n{}\n\nHeld window (UTC milliseconds, inclusive) {} to {}. Aligned closes {} ({:.2}% coverage).\n\n| Metric | Value |\n|---|---:|\n",self.canonical_asset,self.long_venue,self.short_venue,self.return_scope,self.held_start_ms,self.held_end_ms,self.aligned_bars,self.coverage_pct);
+        if let Some(timing) = &self.entry_timing {
+            writeln!(out, "| Entry triggered | {} |", timing.entered)?;
+            writeln!(out, "| Entry wait hours | {} |", timing.entry_wait_hours)?;
+        }
         for (label, value) in [
             ("Matched base units", self.unit_qty),
             ("Round-trip costs USD", self.round_trip_cost_usd),
@@ -752,6 +830,59 @@ mod tests {
         a.long_candles.pop();
         a.carry.canonical_asset = "SKHYNIX".into();
         assert!(evaluate_basis_carry(&a, &opts).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn entry_gate_waits_and_excludes_the_entry_settlement() -> Result<()> {
+        let mut a = archive(&[100., 100., 100.], &[98., 101., 100.]);
+        a.carry.short_funding = (1..=3)
+            .map(|h| FundingPoint {
+                ts_ms: h * HOUR_MS,
+                rate: 0.001,
+            })
+            .collect();
+        let cfg = CarryEvalConfig {
+            notional_usd: 10_050.,
+            extra_slip_bps: 0.,
+        };
+        assert_eq!(
+            serde_json::to_vec(&evaluate_basis_carry(&a, &cfg)?)?,
+            serde_json::to_vec(&evaluate_basis_carry_with_entry(&a, &cfg, None)?)?
+        );
+        let r = evaluate_basis_carry_with_entry(&a, &cfg, Some(0.))?;
+        let timing = r.entry_timing.context("entry metadata")?;
+        assert!(timing.entered);
+        assert_eq!(timing.entry_ts_ms, Some(2 * HOUR_MS));
+        assert_eq!(timing.entry_wait_hours, 1);
+        assert_eq!(r.hourly_curve[0].combined_net_usd, 0.);
+        assert_eq!(r.hourly_curve[1].cum_funding_usd, 0.);
+        assert_eq!(r.short_settlements, 1);
+        assert_eq!(r.basis_pnl_usd, 100.);
+        assert_eq!(
+            r.combined_net_usd,
+            r.funding_gross_usd + r.basis_pnl_usd - r.round_trip_cost_usd
+        );
+
+        for last in [100., 104.] {
+            a.short_candles[2].close = last;
+            let flat = evaluate_basis_carry_with_entry(&a, &cfg, Some(200.))?;
+            let timing = flat.entry_timing.context("entry metadata")?;
+            assert!(!timing.entered);
+            assert_eq!(timing.entry_ts_ms, None);
+            assert_eq!(timing.entry_wait_hours, 3);
+            assert_eq!(flat.entry_basis_bps, None);
+            assert_eq!(
+                [
+                    flat.funding_gross_usd,
+                    flat.basis_pnl_usd,
+                    flat.round_trip_cost_usd,
+                    flat.combined_net_usd,
+                    flat.combined_max_dd_bps
+                ],
+                [0.; 5]
+            );
+        }
         Ok(())
     }
 

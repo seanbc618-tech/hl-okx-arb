@@ -782,7 +782,10 @@ fn portfolio_allocation_conservation_and_cap_invariants() -> Result<()> {
 fn basis_carry_conservation_and_delta_neutrality_invariants() -> Result<()> {
     use hl_okx_core::{
         global::{
-            basis_carry::{evaluate_basis_carry, BasisCarryArchive, CandlePoint},
+            basis_carry::{
+                evaluate_basis_carry, evaluate_basis_carry_with_entry, BasisCarryArchive,
+                CandlePoint,
+            },
             carry::{CarryArchive, CarryEvalConfig, FundingPoint},
         },
         timeutil::{DAY_MS, HOUR_MS},
@@ -843,6 +846,36 @@ fn basis_carry_conservation_and_delta_neutrality_invariants() -> Result<()> {
             "path {path}"
         );
         assert!(r.combined_max_dd_usd >= 0. && r.funding_max_dd_bps >= 0.);
+        let threshold = rng.range(-250., 250.);
+        let gated = evaluate_basis_carry_with_entry(&a, &cfg, Some(threshold))?;
+        assert_eq!(
+            gated.combined_net_usd,
+            gated.funding_gross_usd + gated.basis_pnl_usd - gated.round_trip_cost_usd
+        );
+        let timing = gated.entry_timing.expect("entry metadata");
+        if let Some(entry) = timing.entry_ts_ms {
+            for candle in &mut a.short_candles {
+                if candle.ts_ms > entry {
+                    candle.close *= rng.range(0.5, 2.);
+                }
+            }
+            let changed = evaluate_basis_carry_with_entry(&a, &cfg, Some(threshold))?;
+            assert_eq!(
+                changed.entry_timing.expect("entry metadata").entry_ts_ms,
+                Some(entry)
+            );
+        } else {
+            assert_eq!(
+                [
+                    gated.combined_net_usd,
+                    gated.funding_gross_usd,
+                    gated.basis_pnl_usd,
+                    gated.round_trip_cost_usd,
+                    gated.combined_max_dd_bps
+                ],
+                [0.; 5]
+            );
+        }
         a.short_candles.clone_from(&a.long_candles);
         assert_eq!(evaluate_basis_carry(&a, &cfg)?.basis_pnl_usd, 0.);
         a.carry.canonical_asset = "SKHYNIX".into();
