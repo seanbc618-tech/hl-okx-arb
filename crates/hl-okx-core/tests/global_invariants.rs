@@ -1234,3 +1234,98 @@ fn scorecard_bounds_tier_gates_and_determinism_invariants() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn rebalance_conservation_turnover_and_risk_reduction_invariants() -> Result<()> {
+    use hl_okx_core::global::rebalance::{
+        plan_rebalance, LiveGate, PositionSpec, RebalanceAction, RebalanceConfig,
+    };
+    use std::collections::BTreeMap;
+    for scenario in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(2048 + scenario));
+        let mut current = Vec::new();
+        let mut target = Vec::new();
+        let mut gates = BTreeMap::new();
+        for asset in ["BTC", "ETH", "SOL", "NVDA", "MU", "GOOGL"] {
+            let mut position = || PositionSpec {
+                canonical_asset: asset.into(),
+                long_venue: "okx_perp".into(),
+                short_venue: "lighter".into(),
+                notional_usd: if rng.choice(4) == 0 {
+                    0.
+                } else {
+                    rng.range(1., 20_000.)
+                },
+            };
+            current.push(position());
+            target.push(position());
+            gates.insert(
+                (asset.into(), "okx_perp".into(), "lighter".into()),
+                LiveGate {
+                    l2_verified: false,
+                    min_depth_usd: None,
+                    has_hard_hazard: true,
+                    market_hours_warning: true,
+                    round_trip_fee_bps: None,
+                },
+            );
+        }
+        let cfg = RebalanceConfig {
+            max_turnover_usd: (scenario % 2 == 0).then(|| rng.range(1., 40_000.)),
+            min_trade_usd: rng.range(0., 1000.),
+            ..Default::default()
+        };
+        let live = (scenario % 3 != 0).then_some(&gates);
+        let report = plan_rebalance(&current, &target, live, &cfg)?;
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6);
+        for row in &report.instructions {
+            near(
+                row.post_notional_usd,
+                row.current_usd + row.planned_delta_usd,
+            );
+            assert!(row.post_notional_usd >= 0.);
+            if row.raw_delta_usd < 0. {
+                assert_ne!(row.action, RebalanceAction::Blocked);
+            }
+        }
+        near(
+            report.total_turnover_usd,
+            report
+                .instructions
+                .iter()
+                .map(|r| r.planned_delta_usd.abs())
+                .sum(),
+        );
+        near(
+            report.planned_post_notional_usd,
+            report
+                .instructions
+                .iter()
+                .map(|r| r.post_notional_usd)
+                .sum(),
+        );
+        near(
+            report.total_estimated_cost_usd,
+            report
+                .instructions
+                .iter()
+                .map(|r| r.estimated_cost_usd)
+                .sum(),
+        );
+        assert!(cfg
+            .max_turnover_usd
+            .is_none_or(|cap| report.total_turnover_usd <= cap + 1e-6));
+        for rows in [&mut current, &mut target] {
+            for i in (1..rows.len()).rev() {
+                rows.swap(i, rng.choice((i + 1) as u64) as usize);
+            }
+        }
+        assert_eq!(
+            serde_json::to_vec(&report)?,
+            serde_json::to_vec(&plan_rebalance(&current, &target, live, &cfg)?)?
+        );
+        target[0].canonical_asset = "SKHYNIX".into();
+        assert!(plan_rebalance(&current, &target, live, &cfg).is_err());
+    }
+    Ok(())
+}

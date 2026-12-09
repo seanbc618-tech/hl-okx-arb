@@ -188,3 +188,7 @@ mark. Training may rank by funding APR while retaining combined risk gates.
 evaluator to score each pair independently offline. It ranks historical funding
 persistence, basis risk, cost efficiency, and return quality, and reports the
 blocking gates for each tier assignment.
+
+`global/rebalance.rs` diffs saved current and target positions offline.
+It applies the optional saved scan gates to increases, allocates turnover
+to reductions first, and derives one-way costs from the venue registry.

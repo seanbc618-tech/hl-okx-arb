@@ -8,6 +8,7 @@ pub mod carry_matrix;
 pub mod catalog;
 pub mod model;
 pub mod portfolio;
+pub mod rebalance;
 pub mod report;
 pub mod risk;
 pub mod scan;

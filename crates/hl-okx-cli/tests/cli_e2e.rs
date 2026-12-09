@@ -2290,3 +2290,72 @@ fn global_scorecard_replays_offline_and_prevalidates() {
     assert_eq!(csv.lines().count(), 2);
     assert!(csv.contains("BTC,hl_perp,lighter,tier_a"));
 }
+
+#[test]
+fn global_rebalance_reads_portfolio_and_scan_offline() {
+    let temp = Temp::new();
+    let current = temp.write("current.json",r#"[{"canonical_asset":"BTC","long_venue":"okx_perp","short_venue":"lighter","notional_usd":100}]"#);
+    let target = temp.write("target.json",r#"{"allocations":[{"canonical_asset":"ETH","long_venue":"okx_perp","short_venue":"lighter","notional_usd":1000}]}"#);
+    let scan = temp.write("scan.json",r#"{"l2_verified_opportunities":[{"canonical_asset":"ETH","long_venue":"okx_perp","short_venue":"lighter",
+        "l2_verified":true,"l2_long_depth_usd":10000,"l2_short_depth_usd":12000,"market_hours_warning":true,
+        "comparability_warnings":["quote_currency_mismatch","rwa_market_hours"],"round_trip_fee_bps":10}]}"#);
+    let reports = temp.0.join("rebalance");
+    let command = || {
+        let mut cmd = cli();
+        cmd.args(["global-rebalance", "--target-file"])
+            .arg(&target)
+            .arg("--current-file")
+            .arg(&current)
+            .arg("--scan-file")
+            .arg(&scan);
+        cmd
+    };
+    for args in [vec!["--export-csv"], vec!["--reports-dir", "paper/reports"]] {
+        assert!(!run(command().args(args)).status.success());
+    }
+    assert!(!run(command()
+        .args(["--max-turnover-usd", "0", "--reports-dir"])
+        .arg(&reports))
+    .status
+    .success());
+    assert!(!reports.exists());
+    let blocked = run(&mut command());
+    success(&blocked);
+    let blocked: Value = serde_json::from_slice(&blocked.stdout).unwrap();
+    assert_eq!(
+        blocked["instructions"][1]["reasons"],
+        serde_json::json!(["market_hours_warning"])
+    );
+    let mut previous = None;
+    for _ in 0..2 {
+        let out = run(command()
+            .args([
+                "--allow-market-hours-warning",
+                "--export-csv",
+                "--reports-dir",
+            ])
+            .arg(&reports));
+        success(&out);
+        let mut doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["orders_submitted"], false);
+        assert_eq!(doc["instructions"][0]["action"], "close");
+        assert_eq!(doc["instructions"][1]["action"], "open");
+        assert_eq!(doc["total_turnover_usd"], 1100.);
+        let dir = Path::new(doc["report_dir"].as_str().unwrap());
+        assert!(dir.join("global_rebalance_plan.md").is_file());
+        let csv = fs::read_to_string(dir.join("global_rebalance_plan.csv")).unwrap();
+        assert_eq!(csv.matches("\r\n").count(), 3);
+        let exported: Value =
+            serde_json::from_slice(&fs::read(dir.join("global_rebalance_plan.json")).unwrap())
+                .unwrap();
+        assert_eq!(doc, exported);
+        let object = doc.as_object_mut().unwrap();
+        object.remove("report_dir");
+        object.remove("csv_path");
+        let outputs = (serde_json::to_vec(&doc).unwrap(), csv);
+        if let Some(previous) = &previous {
+            assert_eq!(previous, &outputs);
+        }
+        previous = Some(outputs);
+    }
+}

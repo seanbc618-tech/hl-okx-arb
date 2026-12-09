@@ -309,3 +309,17 @@ Adjust funding persistence with `--window-days` (7), round-trip slippage with
 non-overlapping windows, using the full held interval when it is shorter than one window.
 The four pillar scores and failed Tier A gates are included in the JSON.
 Optional `--reports-dir` saves JSON and Markdown. Add `--export-csv` to also save CSV.
+
+### `global-rebalance`
+
+Use `--target-file` with a position array or portfolio report containing
+`allocations`. Optional `--current-file` defaults to a flat start.
+`--scan-file` reads saved comparability and L2 checks for opening or increasing
+positions. `--no-require-live-l2` relaxes L2 checks, and
+`--allow-market-hours-warning` allows the market-hours warning independently.
+
+Reductions consume the optional `--max-turnover-usd` budget first.
+`--min-trade-usd` defaults to $500, with full closes exempt from the deadband.
+Cost estimates use both venue taker fees and half the round-trip
+`--extra-slip-bps` (default 4). Use `--reports-dir` for JSON and Markdown and
+`--export-csv` for CSV. The command plans offline and submits zero orders.

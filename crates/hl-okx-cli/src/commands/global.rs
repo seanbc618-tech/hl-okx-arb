@@ -655,3 +655,49 @@ pub(crate) fn global_scorecard(args: GlobalScorecardArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalRebalanceArgs {
+    #[arg(long)]
+    target_file: PathBuf,
+    #[arg(long)]
+    current_file: Option<PathBuf>,
+    #[arg(long)]
+    scan_file: Option<PathBuf>,
+    #[arg(long, default_value_t = 500.)]
+    min_trade_usd: f64,
+    #[arg(long)]
+    max_turnover_usd: Option<f64>,
+    #[arg(long, default_value_t = 4.)]
+    extra_slip_bps: f64,
+    #[arg(long)]
+    allow_market_hours_warning: bool,
+    #[arg(long)]
+    no_require_live_l2: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+    #[arg(long)]
+    export_csv: bool,
+}
+
+pub(crate) fn global_rebalance(args: GlobalRebalanceArgs) -> Result<i32> {
+    use hl_okx_core::global::rebalance::{run_rebalance, RebalanceConfig};
+    let cfg = RebalanceConfig {
+        min_trade_usd: args.min_trade_usd,
+        max_turnover_usd: args.max_turnover_usd,
+        extra_slip_bps: args.extra_slip_bps,
+        allow_market_hours_warning: args.allow_market_hours_warning,
+        require_live_l2: !args.no_require_live_l2,
+        export_csv: args.export_csv,
+    };
+    let report = run_rebalance(
+        &load_config(None)?,
+        &args.target_file,
+        args.current_file.as_deref(),
+        args.scan_file.as_deref(),
+        &cfg,
+        args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}
