@@ -72,6 +72,8 @@ macro_rules! venue_registry {
     ($expand:ident) => {
         $expand! {
             binance_spot => [BinanceSpot("binance_spot", _dex, 10.0) => binance_spot::BinanceSpotAdapter],
+            bybit_spot => [BybitSpot("bybit_spot", _dex, 10.0) => bybit_spot::BybitSpotAdapter],
+            gate_spot => [GateSpot("gate_spot", _dex, 10.0) => gate_spot::GateSpotAdapter],
             okx_spot => [OkxSpot("okx_spot", _dex, 10.0) => okx_spot::OkxSpotAdapter],
             ondo => [OndoPerp("ondo_perp", _dex, 5.0) => ondo::OndoPerpAdapter, OndoSpot("ondo_spot", _dex, 6.0) => ondo::OndoSpotAdapter],
             hip3 => [HlHip3("hl_hip3", dex, 4.5) => hip3::HlHip3Adapter::new(dex)],

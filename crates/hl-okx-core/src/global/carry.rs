@@ -117,6 +117,8 @@ pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "ondo_spot",
     "binance_spot",
     "okx_spot",
+    "bybit_spot",
+    "gate_spot",
     "ondo_perp",
     "hl_hip3",
     "hl_perp",
@@ -192,7 +194,7 @@ impl CarryArchive {
             (&self.long_venue, &self.long_symbol),
             (&self.short_venue, &self.short_symbol),
         ] {
-            if matches!(venue.as_str(), "binance_spot" | "okx_spot") {
+            if is_spot_venue(venue) {
                 ensure!(
                     super::canonical_asset(symbol, venue).is_some(),
                     "invalid or blacklisted spot symbol {symbol}"
@@ -361,7 +363,8 @@ impl CarryRequest {
         let symbol = |venue: &str, override_symbol: &Option<String>| {
             override_symbol.clone().unwrap_or_else(|| match venue {
                 "ondo_spot" => format!("{asset}-USDC"),
-                "binance_spot" => format!("{asset}USDT"),
+                "binance_spot" | "bybit_spot" => format!("{asset}USDT"),
+                "gate_spot" => format!("{asset}_USDT"),
                 "okx_spot" => format!("{asset}-USDT"),
                 "ondo_perp" => format!("{asset}-USD.P"),
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),

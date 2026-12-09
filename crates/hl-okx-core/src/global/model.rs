@@ -56,7 +56,11 @@ super::venues::venue_registry!(domain_venue_ids);
 impl GlobalVenueId {
     pub const fn instrument_kind(self) -> InstrumentKind {
         match self {
-            Self::OndoSpot | Self::BinanceSpot | Self::OkxSpot => InstrumentKind::Spot,
+            Self::OndoSpot
+            | Self::BinanceSpot
+            | Self::OkxSpot
+            | Self::BybitSpot
+            | Self::GateSpot => InstrumentKind::Spot,
             Self::Ostium => InstrumentKind::Oracle,
             _ => InstrumentKind::Perpetual,
         }
@@ -158,7 +162,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             .strip_suffix("USDTM")
             .or_else(|| base.strip_suffix("USDCM"))
             .unwrap_or(base);
-    } else if matches!(venue.as_str(), "gate_perp" | "mexc_perp") {
+    } else if matches!(venue.as_str(), "gate_perp" | "gate_spot" | "mexc_perp") {
         base = base.strip_suffix("_USDT").unwrap_or(base);
     } else if venue == "deribit_perp" {
         base = base.strip_suffix("_USDC-PERPETUAL").unwrap_or(base);
@@ -184,6 +188,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "bitget_perp"
             | "binance_perp"
             | "binance_spot"
+            | "bybit_spot"
             | "weex_perp"
     ) && !(venue == "ostium" && classify_asset(base) == AssetClass::Fx)
     {
@@ -210,13 +215,17 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             .strip_suffix("2L")
             .or_else(|| ticker.strip_suffix("2S"))
     });
-    let wrapped_underlying = match venue.as_str() {
-        "mexc_perp" => base.strip_suffix("STOCK"),
-        "bingx_perp" => base.strip_prefix("NCSK").and_then(|ticker| {
+    let ncsk_underlying = || {
+        base.strip_prefix("NCSK").and_then(|ticker| {
             ticker
                 .strip_suffix("2USD")
                 .or_else(|| ticker.strip_suffix("2JPY"))
-        }),
+        })
+    };
+    let wrapped_underlying = match venue.as_str() {
+        "mexc_perp" => base.strip_suffix("STOCK"),
+        "bingx_perp" => ncsk_underlying(),
+        "bybit_spot" | "gate_spot" => base.strip_suffix("STOCK").or_else(ncsk_underlying),
         _ => None,
     };
     if leveraged_underlying.is_some_and(&banned) || wrapped_underlying.is_some_and(&banned) {
@@ -232,18 +241,24 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
-        ("okx_spot" | "mexc_perp" | "weex_perp", "CAT") => "CAT.CRYPTO",
+        ("okx_spot" | "bybit_spot" | "gate_spot" | "mexc_perp" | "weex_perp", "CAT") => {
+            "CAT.CRYPTO"
+        }
         ("kraken_perp", "SPX") => "SPX.CRYPTO",
         ("kraken_perp", "CVX") => "CVX.CRYPTO",
+        ("bybit_spot", "AI") => "BYBIT.AI.SPOT",
+        ("gate_spot", "AI") => "GATE.AI.SPOT",
+        ("bybit_spot", "ON") => "BYBIT.ON.SPOT",
+        ("gate_spot", "ON") => "GATE.ON.SPOT",
         ("binance_spot", "AI") => "BINANCE.AI",
         ("okx_spot", "AI") => "OKX.AI.SPOT",
         ("gate_perp", "HK50") => "GATE.HK50",
         ("mexc_perp", "JPY") => "JPYUSD",
         ("hl_hip3_xyz", "JPY") => "USDJPY",
 
-        ("binance_spot" | "okx_spot", "BB") => "BB.CRYPTO",
-        ("binance_spot" | "okx_spot", "SPX") => "SPX.CRYPTO",
-        ("binance_spot" | "okx_spot", "CVX") => "CVX.CRYPTO",
+        ("binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot", "BB") => "BB.CRYPTO",
+        ("binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot", "SPX") => "SPX.CRYPTO",
+        ("binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot", "CVX") => "CVX.CRYPTO",
 
         ("whitebit_perp" | "weex_perp", "BB") => "BB.CRYPTO",
         ("whitebit_perp" | "weex_perp", "CVX") => "CVX.CRYPTO",
@@ -457,6 +472,13 @@ mod live_identity_tests {
             ("AIUSDT", "binance_spot", "BINANCE.AI"),
             ("AI-USDT", "okx_spot", "OKX.AI.SPOT"),
             ("HK50_USDT", "gate_perp", "GATE.HK50"),
+            ("CATUSDT", "bybit_spot", "CAT.CRYPTO"),
+            ("CAT_USDT", "gate_spot", "CAT.CRYPTO"),
+            ("SPX_USDT", "gate_spot", "SPX.CRYPTO"),
+            ("BBUSDT", "bybit_spot", "BB.CRYPTO"),
+            ("CVX_USDT", "gate_spot", "CVX.CRYPTO"),
+            ("AIUSDT", "bybit_spot", "BYBIT.AI.SPOT"),
+            ("ON_USDT", "gate_spot", "GATE.ON.SPOT"),
             ("CAT-USDT", "okx_spot", "CAT.CRYPTO"),
             ("CAT_USDT", "mexc_perp", "CAT.CRYPTO"),
             ("CATUSDT", "weex_perp", "CAT.CRYPTO"),

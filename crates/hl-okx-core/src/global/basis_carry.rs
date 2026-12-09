@@ -31,6 +31,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "binance_perp",
     "binance_spot",
     "okx_spot",
+    "bybit_spot",
+    "gate_spot",
     "kucoin_perp",
     "mexc_perp",
     "bingx_perp",
@@ -321,7 +323,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             );
             &doc["data"]
         }
-        "bybit_perp" => {
+        "bybit_perp" | "bybit_spot" => {
             ensure!(
                 doc["retCode"] == 0,
                 "Bybit candle request failed: {}",
@@ -384,7 +386,11 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
     };
     array(rows)?
         .iter()
-        .filter(|r| !matches!(venue, "okx_perp" | "okx_spot") || r[8] == "1")
+        .filter(|r| match venue {
+            "okx_perp" | "okx_spot" => r[8] == "1",
+            "gate_spot" => r[7] == "true",
+            _ => true,
+        })
         .map(|r| match venue {
             "hl_hip3" | "hl_perp" | "lighter" | "gate_perp" => {
                 close_point(&r["t"], &r["c"], venue == "gate_perp")
@@ -406,6 +412,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
                 );
                 Ok(point)
             }
+            "gate_spot" => close_point(&r[0], &r[2], true),
             "extended_perp" => close_point(&r["T"], &r["c"], false),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
@@ -481,6 +488,8 @@ fn fetch_candles(
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={to}&limit=100"),
+            "bybit_spot"=>format!("https://api.bybit.com/v5/market/kline?category=spot&symbol={symbol}&interval=60&start={from}&end={last}&limit=200"),
+            "gate_spot"=>format!("https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair={symbol}&interval=1h&from={}&to={}",from/1000,last/1000),
             "bybit_perp"=>format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval=60&start={from}&end={last}&limit=100"),
             "okx_perp"|"okx_spot"=>format!("https://www.okx.com/api/v5/market/history-candles?instId={symbol}&bar=1H&after={to}&before={}&limit=100",from-1),
             "gate_perp"=>format!("https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract={symbol}&interval=1h&from={}&to={}",from/1000,last/1000),
@@ -785,7 +794,20 @@ mod tests {
             "aster" | "binance_perp" | "binance_spot" => json!(positional),
             "okx_perp" | "okx_spot" => json!({"code":"0","data":positional}),
             "bitget_perp" => json!({"code":"00000","data":positional}),
-            "bybit_perp" => json!({"retCode":0,"result":{"list":positional}}),
+            "bybit_perp" | "bybit_spot" => json!({"retCode":0,"result":{"list":positional}}),
+            "gate_spot" => json!(times
+                .iter()
+                .map(|t| json!([
+                    (t / 1000).to_string(),
+                    "1000",
+                    "101",
+                    "102",
+                    "98",
+                    "100",
+                    "9",
+                    "true"
+                ]))
+                .collect::<Vec<_>>()),
             "lighter" => {
                 json!({"code":200,"c":times.iter().map(|t| json!({"t":t,"c":101})).collect::<Vec<_>>()})
             }
@@ -828,6 +850,21 @@ mod tests {
             bars.iter().map(|p| p.ts_ms).collect::<Vec<_>>(),
             (1..=720).map(|i| i * HOUR_MS).collect::<Vec<_>>()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn gate_spot_uses_close_column_and_ignores_unclosed_rows() -> Result<()> {
+        let points = parse_candles(
+            "gate_spot",
+            &json!([
+                ["3600", "12345", "101", "105", "99", "100", "12", "true"],
+                ["7200", "23456", "102", "105", "99", "101", "20", "false"]
+            ]),
+        )?;
+        assert_eq!(points.len(), 1);
+        assert_eq!(points[0].ts_ms, 2 * HOUR_MS);
+        assert_eq!(points[0].close, 101.);
         Ok(())
     }
 
