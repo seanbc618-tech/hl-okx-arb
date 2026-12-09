@@ -2,17 +2,17 @@
 
 [English](README.md) | **简体中文**
 
-**Meridian** 是一套纯 Rust 实现的只读 **全球多资产套利操作系统**——集跨市场机会发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检于一体，覆盖全球 **34 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
+**Meridian** 是一套纯 Rust 实现的只读 **全球多资产套利操作系统**——集跨市场机会发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检于一体，覆盖全球 **36 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
 
-> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `304/304` 项离线测试全通过。
+> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `310/310` 项离线测试全通过。
 
 ---
 
 ## 核心亮点
 
-- **34 家全球交易所（~18,600+ 实时报价）**：统一接入法币 USD 现货、主流 CEX 现货与永续、链上永续 DEX 与 RWA 代币化股票/大宗商品场所，全部收敛于单一 `GlobalVenueAdapter` trait 与声明式 `venue_registry!`。
-- **真实小时级基差 + 已结算资金费 MTM 回测**：支持 **29 家历史资金费场所** 与 **26 家小时级基差 MTM 场所**（60–90 天全覆盖分页），全面覆盖 **10 所加密现货期现套利（含 5 bps 超低费率 `mexc_spot` 与法币 USD `coinbase_spot` / `bitfinex_spot`，全所现货严格禁裸空）** 与跨所永续/RWA 套利。
-- **零前视 Walk-Forward OOS 与入场择时门禁**：支持滚动样本外组合评估（`--carry-over` 增量换手费 + 严格因果 `--min-entry-basis-bps` 基差入场过滤）与四维 Tier A / B / C 评级（净收益、卡玛/回撤、周度资金费持续性、费用效率）。
+- **36 家全球交易所（~19,700+ 实时报价）**：统一接入法币 USD 现货、主流 CEX 现货与永续、链上永续 DEX 与 RWA 代币化股票/大宗商品场所，全部收敛于单一 `GlobalVenueAdapter` trait 与声明式 `venue_registry!`。
+- **真实小时级基差 + 已结算资金费 MTM 回测**：支持 **31 家历史资金费场所** 与 **28 家小时级基差 MTM 场所**（60–90 天全覆盖分页），全面覆盖 **11 所加密现货期现套利（含 5 bps 超低费率 `mexc_spot` 与法币 USD `coinbase_spot` / `bitfinex_spot`，全所现货严格禁裸空）** 与跨所永续/RWA 套利。
+- **零前视 Walk-Forward、相关性（`N_eff`）与入场择时门禁**：支持滚动样本外组合评估（`--carry-over` 增量换手费 + 严格因果 `--min-entry-basis-bps` 基差入场过滤）、同步小时 MTM 相关性与有效独立押注分析（`global-correlation`）及四维 Tier A / B / C 评级。
 - **一键闭环机构交易台总控（`global-cycle`）**：单条命令串联评分卡 → 样本外 OOS → 组合配置 → 情景压力测试（`global-stress`）→ 实时 L2 预检 → 双门禁调仓计划 → 五维一体机构简报（`global-desk-brief`），并支持 `--offline-preflight` 逐字节离线重放。
 - **严格隔离锁定基线**：完整保留经 24 小时真实墙钟验证的 Hyperliquid × OKX 纸面交易、L2 回放与压力测试套件，互不耦合。
 
@@ -24,9 +24,9 @@
 
 ```mermaid
 flowchart LR
-    subgraph Adapters["34 家全球交易所适配器 (crates/hl-okx-core/src/global/venues/)"]
-        SPOT["加密现货 (10 — 仅多头期现套利)\n法币 USD: Coinbase · Kraken · Bitfinex\nUSDT: MEXC (5 bps) · Binance · OKX · Bybit · Gate · Bitget · KuCoin"]
-        CEX["CEX 永续 (13)\nBinance · OKX · Bybit · Bitget · Gate\nKraken · KuCoin · MEXC · BingX\nDeribit · Bitfinex · WhiteBIT · WEEX"]
+    subgraph Adapters["36 家全球交易所适配器 (crates/hl-okx-core/src/global/venues/)"]
+        SPOT["加密现货 (11 — 仅多头期现套利)\n法币 USD: Coinbase · Kraken · Bitfinex\nUSDT: MEXC (5 bps) · Binance · OKX · Bybit · Gate · Bitget · KuCoin · HTX"]
+        CEX["CEX 永续 (14)\nBinance · OKX · Bybit · Bitget · Gate · HTX\nKraken · KuCoin · MEXC · BingX\nDeribit · Bitfinex · WhiteBIT · WEEX"]
         DEX["链上永续 DEX (7)\nHyperliquid · Lighter · Extended · dYdX\nParadex · Aster · Backpack"]
         RWA["RWA 与代币化美股 (4)\nOndo Perp · Ondo Spot\nHL HIP-3 (xyz) · Ostium"]
     end
@@ -60,15 +60,15 @@ flowchart LR
 需要 **Rust 1.88+**（已于 `rustc 1.100.1` 验证）。以下所有命令均在仓库根目录执行。
 
 ```bash
-# 1. 离线全量校验（304 项测试，不碰外网、不覆盖冻结归档）
+# 1. 离线全量校验（310 项测试，不碰外网、不覆盖冻结归档）
 cargo test --workspace --locked
 cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
 
-# 2. 查看 34 家已注册交易所能力矩阵（加 --probe-rtt 可并发探测实时延迟）
+# 2. 查看 36 家已注册交易所能力矩阵（加 --probe-rtt 可并发探测实时延迟）
 cargo run -p hl-okx-arb --locked -- global-venues
 
-# 3. 实时 34 所跨市场价差扫描 + 顶部候选 L2 深度验证
+# 3. 实时 36 所跨市场价差扫描 + 顶部候选 L2 深度验证
 cargo run -p hl-okx-arb --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
 
 # 4. 60 天小时级基差 MTM + 已结算资金费矩阵回测（支持加密或 RWA 标的）
@@ -94,11 +94,11 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 
 ## 交易所覆盖矩阵
 
-| 类别 | 交易所列表 | 实时报价与 L2 | 历史资金费 (29) | 历史基差 MTM (26) |
+| 类别 | 交易所列表 | 实时报价与 L2 | 历史资金费 (31) | 历史基差 MTM (28) |
 | --- | --- | :---: | :---: | :---: |
 | **法币 USD 加密现货** | `coinbase_spot`, `bitfinex_spot`, `kraken_spot` | 支持 | 支持 (3，零资金费) | 支持 (2：`coinbase`、`bitfinex`；Kraken OHLC 限 ~30 天) |
-| **离岸 USDT 加密现货** | `mexc_spot` (5 bps), `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, `kucoin_spot` | 支持 | 支持 (7，零资金费) | 支持 (7) |
-| **CEX 永续** | `binance_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `kraken_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `deribit_perp` | 支持 | 支持 (10) | 支持 (9，Deribit 仅资金费) |
+| **离岸 USDT 加密现货** | `mexc_spot` (5 bps), `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, `kucoin_spot`, `htx_spot` | 支持 | 支持 (8，零资金费) | 支持 (8，HTX Spot 限 ≤83 天) |
+| **CEX 永续** | `binance_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `htx_perp`, `kraken_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `deribit_perp` | 支持 | 支持 (11) | 支持 (10，Deribit 仅资金费) |
 | **CEX 永续（实时发现）** | `bitfinex_perp`, `whitebit_perp`, `weex_perp` | 支持 | — | — |
 | **链上永续 DEX** | `hl_perp`, `lighter`, `extended_perp`, `dydx_perp`, `backpack_perp`, `aster` | 支持 | 支持 (6) | 支持 (6) |
 | **链上永续 DEX（实时发现）** | `paradex` | 支持 | — | — |
@@ -124,6 +124,7 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 | `global-preflight` | 实时 | 按目标仓位精确金额执行实时 L2 盘口交易前预检 |
 | `global-rebalance` | 离线 | 「先减仓后开仓」只读调仓规划器，内置实时 APR、回本与 L2 入场基差门禁 |
 | `global-stress` | 离线 | 机构级组合压力测试（资金费腰斩/反转、50–200 bps 基差爆仓、2–3× 成本、单所违约与 1h/24h/168h 尾部） |
+| `global-correlation` | 离线 | 同步小时 MTM 收益相关性矩阵、`N_eff` 有效独立押注数与高相关冗余告警 |
 | `global-desk-brief` | 离线 | 离线汇总评分卡、OOS、实时预检、调仓计划与压力测试为五维交易台简报 |
 | `global-cycle` | 实时 / 离线 | 一键执行全套 7 阶段机构交易台闭环，支持 `--offline-preflight` 逐字节重放 |
 

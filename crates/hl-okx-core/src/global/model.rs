@@ -355,9 +355,9 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("bybit_spot", "ON") => "BYBIT.ON.SPOT",
         ("gate_spot", "ON") => "GATE.ON.SPOT",
         // The same tickers also identify unrelated equity or crypto perpetuals.
-        ("bitget_spot" | "kucoin_spot" | "mexc_spot", "ACN") => "ACN.AITECH",
+        ("bitget_spot" | "kucoin_spot" | "mexc_spot" | "htx_spot", "ACN") => "ACN.AITECH",
         ("kucoin_spot" | "mexc_spot", "ADI") => "ADI.NETWORK",
-        ("kucoin_spot" | "mexc_spot", "ETN") => "ETN.ELECTRONEUM",
+        ("kucoin_spot" | "mexc_spot" | "htx_spot", "ETN") => "ETN.ELECTRONEUM",
         ("kucoin_spot" | "mexc_spot", "EWT") => "EWT.ENERGYWEB",
         ("kucoin_spot" | "mexc_spot", "RIO") => "RIO.REALIO",
         ("kucoin_spot" | "mexc_spot", "NXT") => "NXT.NEXST",
@@ -424,6 +424,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("gate_perp", "KR200") => "GATE.KR200",
         ("bitget_perp", "BP") => "BITGET.BP",
         ("bybit_perp", "ANTA") => "BYBIT.ANTA",
+        ("htx_perp", "OPENAI") => "HTX.OPENAI",
         ("okx_perp", "OPENAI") => "OKX.OPENAI",
         ("okx_perp", "QNT") => "OKX.QNT",
         ("okx_perp", "AI") => "OKX.AI",
@@ -450,8 +451,8 @@ fn currency(symbol: &str) -> bool {
 pub fn classify_asset(asset: &str) -> AssetClass {
     let upper = asset.to_ascii_uppercase();
     match upper.as_str() {
-        "OPENAI" | "OKX.OPENAI" | "OURA" | "SPACEX" | "ANTHROPIC" | "STRIPE" | "DATABRICKS"
-        | "ANDURIL" | "XAI" | "MINIMAX" | "CXMT" => AssetClass::PreIpo,
+        "OPENAI" | "HTX.OPENAI" | "OKX.OPENAI" | "OURA" | "SPACEX" | "ANTHROPIC" | "STRIPE"
+        | "DATABRICKS" | "ANDURIL" | "XAI" | "MINIMAX" | "CXMT" => AssetClass::PreIpo,
         "CAT" | "BB" | "SNDK" | "BMNR" | "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG"
         | "GOOGL" | "META" | "AMD" | "COIN" | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO"
         | "BRK.B" => AssetClass::Equity,
@@ -632,6 +633,10 @@ mod live_identity_tests {
             ("rONUSDT", "bitget_spot", "ON.REALITY"),
             ("rTUSDT", "bitget_spot", "T.REALITY"),
             ("ACNUSDT", "mexc_spot", "ACN.AITECH"),
+            ("acnusdt", "htx_spot", "ACN.AITECH"),
+            ("etnusdt", "htx_spot", "ETN.ELECTRONEUM"),
+            ("OPENAI-USDT", "htx_perp", "HTX.OPENAI"),
+            ("OPENAI_USDT", "gate_spot", "OPENAI"),
             ("ADIUSDT", "mexc_spot", "ADI.NETWORK"),
             ("EWTUSDT", "mexc_spot", "EWT.ENERGYWEB"),
             ("ETNUSDT", "mexc_spot", "ETN.ELECTRONEUM"),
