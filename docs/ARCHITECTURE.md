@@ -172,3 +172,9 @@ joins its public market feeds and consumes depth directly in base units.
 It slices training data before invoking the basis allocator, then passes
 only the frozen selections and their unseen slices to the same portfolio
 MTM accumulator. Fold totals are additive on fixed capital.
+
+KuCoin historical funding uses bounded millisecond windows. MEXC funding
+uses backward page traversal and its candle timestamps are in seconds.
+The walk-forward fee scheduler passes selected pair turnover costs to the
+shared portfolio accumulator, which books final liquidation on the last
+mark. Training may rank by funding APR while retaining combined risk gates.

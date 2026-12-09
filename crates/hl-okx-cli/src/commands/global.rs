@@ -539,7 +539,7 @@ pub(crate) struct GlobalBasisPortfolioArgs {
     min_combined_apr_pct: f64,
     #[arg(long, default_value_t = 100.0, allow_negative_numbers = true)]
     max_combined_dd_bps: f64,
-    #[arg(long,default_value="apr",value_parser=["apr","calmar"])]
+    #[arg(long,default_value="apr",value_parser=["apr","calmar","funding-apr"])]
     rank_by: String,
     #[arg(long)]
     reports_dir: Option<PathBuf>,
@@ -560,10 +560,10 @@ impl GlobalBasisPortfolioArgs {
             max_pairs: self.max_pairs,
             min_combined_apr_pct: self.min_combined_apr_pct,
             max_combined_dd_bps: self.max_combined_dd_bps,
-            rank_by: if self.rank_by == "calmar" {
-                RankBy::Calmar
-            } else {
-                RankBy::Apr
+            rank_by: match self.rank_by.as_str() {
+                "calmar" => RankBy::Calmar,
+                "funding-apr" => RankBy::FundingApr,
+                _ => RankBy::Apr,
             },
             export_csv: self.export_csv,
         }
@@ -591,6 +591,8 @@ pub(crate) struct GlobalWalkForwardArgs {
     test_days: u32,
     #[arg(long, default_value_t = 7)]
     step_days: u32,
+    #[arg(long)]
+    carry_over: bool,
     #[command(flatten)]
     portfolio: GlobalBasisPortfolioArgs,
 }
@@ -601,6 +603,7 @@ pub(crate) fn global_walk_forward(args: GlobalWalkForwardArgs) -> Result<i32> {
         train_days: args.train_days,
         test_days: args.test_days,
         step_days: args.step_days,
+        carry_over: args.carry_over,
         portfolio: args.portfolio.options(),
     };
     let report = run_walk_forward(

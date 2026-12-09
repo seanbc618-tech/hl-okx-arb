@@ -116,7 +116,7 @@ fallback divergence are available as `reference_price_source` and
 Evaluate settled historical funding on constant USD notional. Live mode supports
 `ondo_spot` (long only), `ondo_perp`, `hl_hip3`, `hl_perp`, `aster`,
 `bitget_perp`, `gate_perp`, `lighter`, `bybit_perp`, `okx_perp`,
-`deribit_perp`, and `binance_perp`. The window is 1–90 days (default 14).
+`deribit_perp`, `binance_perp`, `kucoin_perp`, and `mexc_perp`. The window is 1–90 days (default 14).
 Use `--hip3-dex` (default `xyz`) or `--long-symbol` and `--short-symbol`
 to select non-default exchange tickers.
 
@@ -180,7 +180,7 @@ for visibility. Exclusions use `long_venue_cap_reached` and
 Combine hourly close-to-close price basis and settled funding for equal base
 units. Live public hourly candles were verified for `hl_hip3`, `hl_perp`,
 `aster`, `bitget_perp`, `bybit_perp`, `okx_perp`, `gate_perp`,
-`lighter`, `deribit_perp`, and `binance_perp`. Ondo Spot and Perps candle routes returned
+`lighter`, `deribit_perp`, `binance_perp`, `kucoin_perp`, and `mexc_perp`. Ondo Spot and Perps candle routes returned
 HTTP 401 and are unsupported in live mode. Offline archives can supply observed
 Ondo closes. Prices must be expressed in comparable USD or USD-stablecoin quote
 units. The calculation applies no historical FX conversion.
@@ -242,7 +242,7 @@ notional, 4 bps extra slippage and HIP-3 builder `xyz`. The matrix fetches
 each venue symbol once and reports unavailable pairs as skips. Rows rank by
 combined net APR, then lower drawdown and pair identity. Calmar uses the
 combined hourly close drawdown. The verified Binance history endpoints
-bring support to 12 carry venues and 10 basis venues.
+plus KuCoin and MEXC bring support to 14 carry venues and 12 basis venues.
 
 ```sh
 ./paper/run.sh global-basis-matrix --asset BTC --asset ETH --long-venue binance_perp --short-venue hl_perp --reports-dir /tmp/basis-matrix --export-csv
@@ -267,7 +267,7 @@ known pair mark. It charges round-trip costs upfront.
 Defaults are $100,000 capital, 4 bps extra slippage, eight pairs, 25% per
 asset, 40% combined per venue, 2% minimum combined APR and 100 bps maximum
 pair drawdown. Optional long and short caps work as in `global-portfolio`.
-`--rank-by` accepts `apr` (default) or `calmar`. Reports include JSON and
+`--rank-by` accepts `apr` (default), `calmar`, or `funding-apr`. Reports include JSON and
 Markdown with optional daily CSV. Daily MTM returns include the initial cost
 in the first UTC day and use sample standard deviation for annualized Sharpe.
 Portfolio APR and drawdown use full capital.
@@ -290,3 +290,12 @@ fold table. The summary uses additive fixed-capital OOS return and annualizes
 by the sum of scheduled test-fold days. Overlapping folds are independent
 trials and their calendar overlap is counted in each trial. APR decay is
 mean training APR minus mean fold OOS APR in percentage points.
+
+`--rank-by funding-apr` orders training candidates by realized funding-only
+net APR. The combined APR and drawdown filters continue to apply.
+`--carry-over` requires `--step-days` equal to `--test-days`. It charges
+half the round-trip rate on each notional increase or decrease, including the
+initial entry and final liquidation. Turnover sums one-way changes in pair
+notional. Basis marks and funding attribution still use each fold's own
+hourly slice. This option changes costs and does not stitch a continuous
+position price series across fold boundaries.

@@ -29,6 +29,8 @@ pub enum RankBy {
     #[default]
     Apr,
     Calmar,
+    #[serde(rename = "funding-apr")]
+    FundingApr,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -126,6 +128,7 @@ pub struct BasisPortfolioAllocation {
     pub short_venue: String,
     pub notional_usd: f64,
     pub combined_net_apr_pct: f64,
+    pub funding_net_apr_pct: f64,
     pub combined_max_dd_bps: f64,
     pub combined_calmar_ratio: Option<f64>,
     pub funding_gross_usd: f64,
@@ -316,6 +319,7 @@ pub fn allocate_basis_portfolio(
                 r.combined_net_apr_pct,
                 r.combined_max_dd_bps,
                 calmar(r.combined_net_apr_pct, r.combined_max_dd_bps),
+                r.funding_net_apr_pct,
             ));
         } else {
             excluded.push(BasisPortfolioExcluded { key, reasons });
@@ -326,20 +330,22 @@ pub fn allocate_basis_portfolio(
         "basis portfolio archives must have at least two common hourly closes"
     );
     eligible.sort_by(|a, b| {
-        let rank = if cfg.rank_by == RankBy::Calmar {
-            b.4.unwrap_or(f64::NEG_INFINITY)
-                .total_cmp(&a.4.unwrap_or(f64::NEG_INFINITY))
-        } else {
-            std::cmp::Ordering::Equal
+        let rank = match cfg.rank_by {
+            RankBy::Calmar => {
+                b.4.unwrap_or(f64::NEG_INFINITY)
+                    .total_cmp(&a.4.unwrap_or(f64::NEG_INFINITY))
+                    .then_with(|| b.2.total_cmp(&a.2))
+            }
+            RankBy::Apr => b.2.total_cmp(&a.2),
+            RankBy::FundingApr => b.5.total_cmp(&a.5),
         };
-        rank.then_with(|| b.2.total_cmp(&a.2))
-            .then_with(|| a.3.total_cmp(&b.3))
+        rank.then_with(|| a.3.total_cmp(&b.3))
             .then_with(|| a.0.cmp(&b.0))
     });
     let mut exposure = Exposure::default();
     let mut curves = Vec::new();
     let mut allocations = Vec::new();
-    for (key, a, _, _, _) in eligible {
+    for (key, a, _, _, _, _) in eligible {
         let (amount, reasons) = exposure.remaining(&key, cfg, allocations.len());
         if !reasons.is_empty() {
             excluded.push(BasisPortfolioExcluded { key, reasons });
@@ -351,7 +357,14 @@ pub fn allocate_basis_portfolio(
         curves.push(r);
     }
     excluded.sort_by(|a, b| a.key.cmp(&b.key));
-    summarize(cfg, exposure, allocations, curves, excluded)
+    summarize(
+        cfg,
+        exposure,
+        allocations,
+        curves,
+        excluded,
+        PortfolioFeeTiming::default(),
+    )
 }
 
 fn allocation(key: PairKey, r: &BasisCarryReport) -> BasisPortfolioAllocation {
@@ -361,6 +374,7 @@ fn allocation(key: PairKey, r: &BasisCarryReport) -> BasisPortfolioAllocation {
         short_venue: key.short_venue,
         notional_usd: r.notional_usd,
         combined_net_apr_pct: r.combined_net_apr_pct,
+        funding_net_apr_pct: r.funding_net_apr_pct,
         combined_max_dd_bps: r.combined_max_dd_bps,
         combined_calmar_ratio: calmar(r.combined_net_apr_pct, r.combined_max_dd_bps),
         funding_gross_usd: r.funding_gross_usd,
@@ -370,14 +384,28 @@ fn allocation(key: PairKey, r: &BasisCarryReport) -> BasisPortfolioAllocation {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct PortfolioFeeTiming {
+    pub removed_usd: f64,
+    pub terminal_usd: f64,
+    pub boundary_ms: Option<i64>,
+}
+
+#[derive(Default)]
+pub(crate) struct PairTurnoverFees {
+    pub upfront_usd: f64,
+    pub terminal_usd: f64,
+}
+
 pub(crate) fn evaluate_fixed_basis_portfolio(
-    pairs: &[(BasisCarryArchive, f64)],
+    pairs: &[(BasisCarryArchive, f64, Option<PairTurnoverFees>)],
     cfg: &BasisPortfolioConfig,
+    mut timing: PortfolioFeeTiming,
 ) -> Result<BasisPortfolioReport> {
     let mut exposure = Exposure::default();
     let mut allocations = Vec::new();
     let mut curves = Vec::new();
-    for (archive, amount) in pairs {
+    for (archive, amount, fees) in pairs {
         let key = PairKey::new(archive);
         let r = evaluate_basis_carry(archive, &cfg.eval(*amount)).with_context(|| {
             format!(
@@ -386,10 +414,30 @@ pub(crate) fn evaluate_fixed_basis_portfolio(
             )
         })?;
         exposure.add(&key, *amount);
-        allocations.push(allocation(key, &r));
+        let mut row = allocation(key, &r);
+        if let Some(fees) = fees {
+            timing.terminal_usd += fees.terminal_usd;
+            row.round_trip_cost_usd = fees.upfront_usd + fees.terminal_usd;
+            row.combined_net_usd =
+                row.funding_gross_usd + row.basis_pnl_usd - row.round_trip_cost_usd;
+            row.combined_net_apr_pct =
+                row.combined_net_usd / amount * 100. * (365. / r.actual_span_days);
+            row.funding_net_apr_pct = (row.funding_gross_usd - row.round_trip_cost_usd) / amount
+                * 100.
+                * (365. / r.actual_span_days);
+            let peak = r
+                .hourly_curve
+                .iter()
+                .map(|p| p.combined_net_usd)
+                .fold(-r.round_trip_cost_usd, f64::max);
+            let terminal_dd = (peak - r.combined_net_usd + fees.terminal_usd) / amount * 10_000.;
+            row.combined_max_dd_bps = row.combined_max_dd_bps.max(terminal_dd);
+            row.combined_calmar_ratio = calmar(row.combined_net_apr_pct, row.combined_max_dd_bps);
+        }
+        allocations.push(row);
         curves.push(r);
     }
-    summarize(cfg, exposure, allocations, curves, Vec::new())
+    summarize(cfg, exposure, allocations, curves, Vec::new(), timing)
 }
 
 fn summarize(
@@ -398,13 +446,23 @@ fn summarize(
     allocations: Vec<BasisPortfolioAllocation>,
     curves: Vec<BasisCarryReport>,
     excluded: Vec<BasisPortfolioExcluded>,
+    timing: PortfolioFeeTiming,
 ) -> Result<BasisPortfolioReport> {
     let capital = cfg.capital_usd;
-    let cost: f64 = allocations.iter().map(|a| a.round_trip_cost_usd).sum();
-    let timestamps: BTreeSet<_> = curves
+    let cost = allocations
+        .iter()
+        .map(|a| a.round_trip_cost_usd)
+        .sum::<f64>()
+        + timing.removed_usd;
+    let upfront = cost - timing.terminal_usd;
+    let mut timestamps: BTreeSet<_> = curves
         .iter()
         .flat_map(|r| r.hourly_curve.iter().map(|p| p.ts_ms))
         .collect();
+    if timestamps.is_empty() && cost > 0. {
+        timestamps.extend(timing.boundary_ms);
+    }
+    let terminal_ts = timestamps.last().copied();
     let mut cursors: Vec<_> = curves
         .iter()
         .map(|r| r.hourly_curve.iter().peekable())
@@ -412,7 +470,7 @@ fn summarize(
     let mut marks = vec![(0., 0.); curves.len()];
     let mut hourly = Vec::with_capacity(timestamps.len());
     let mut daily_marks = BTreeMap::new();
-    let mut peak = -cost;
+    let mut peak = -upfront;
     let mut dd: f64 = 0.;
     for ts in timestamps {
         for (cursor, mark) in cursors.iter_mut().zip(&mut marks) {
@@ -422,11 +480,19 @@ fn summarize(
         }
         let funding: f64 = marks.iter().map(|m| m.0).sum();
         let basis: f64 = marks.iter().map(|m| m.1).sum();
-        let net = funding + basis - cost;
+        let fees = if Some(ts) == terminal_ts {
+            cost
+        } else {
+            upfront
+        };
+        let net = funding + basis - fees;
         ensure!(
             [funding, basis, net].into_iter().all(f64::is_finite),
             "portfolio MTM overflow"
         );
+        if Some(ts) == terminal_ts && timing.terminal_usd > 0. {
+            peak = peak.max(funding + basis - upfront);
+        }
         peak = peak.max(net);
         dd = dd.max(peak - net);
         let row = BasisPortfolioHourlyRow {
@@ -486,7 +552,8 @@ fn summarize(
         .map(|a| a.notional_usd / capital * a.combined_max_dd_bps)
         .sum::<f64>();
     let idle = capital - exposure.allocated;
-    let pair_total = allocations.iter().map(|a| a.combined_net_usd).sum::<f64>();
+    let pair_total =
+        allocations.iter().map(|a| a.combined_net_usd).sum::<f64>() - timing.removed_usd;
     let tolerance = 1e-6_f64.max(1e-12 * (funding.abs() + basis.abs() + cost.abs()));
     ensure!(
         (net - pair_total).abs() <= tolerance
@@ -728,6 +795,34 @@ mod tests {
             long_candles: points([100.; 4]),
             short_candles: points(short),
         }
+    }
+
+    #[test]
+    fn funding_rank_prefers_settled_returns_over_basis_convergence() -> Result<()> {
+        use crate::global::carry::FundingPoint;
+        let mut archives = [
+            pair("BTC", "aster", [100., 104., 100., 97.]),
+            pair("ETH", "binance_perp", [100., 100., 100., 100.]),
+        ];
+        archives[1].carry.short_funding.push(FundingPoint {
+            ts_ms: 2 * HOUR_MS,
+            rate: 0.01,
+        });
+        let mut cfg = BasisPortfolioConfig {
+            max_pairs: 1,
+            max_combined_dd_bps: 1000.,
+            ..BasisPortfolioConfig::default()
+        };
+        assert_eq!(
+            allocate_basis_portfolio(&archives, &cfg)?.allocations[0].canonical_asset,
+            "BTC"
+        );
+        cfg.rank_by = RankBy::FundingApr;
+        assert_eq!(
+            allocate_basis_portfolio(&archives, &cfg)?.allocations[0].canonical_asset,
+            "ETH"
+        );
+        Ok(())
     }
 
     #[test]

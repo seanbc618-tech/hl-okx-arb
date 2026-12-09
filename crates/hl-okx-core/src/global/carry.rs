@@ -119,6 +119,8 @@ pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "hl_perp",
     "aster",
     "binance_perp",
+    "kucoin_perp",
+    "mexc_perp",
     "bitget_perp",
     "gate_perp",
     "lighter",
@@ -147,6 +149,10 @@ fn date(ts: i64) -> Result<DateTime<Utc>> {
 }
 
 impl CarryArchive {
+    pub(crate) fn round_trip_cost_bps(&self, extra_slip_bps: f64) -> f64 {
+        2.0 * (self.long_taker_bps + self.short_taker_bps) + extra_slip_bps
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         venue_fee(&self.long_venue)?;
         venue_fee(&self.short_venue)?;
@@ -224,7 +230,7 @@ pub fn evaluate_carry(input: &CarryArchive, cfg: &CarryEvalConfig) -> Result<Car
     let short = points(&input.short_funding, start, end)?;
     let times: BTreeSet<_> = long.keys().chain(short.keys()).copied().collect();
     let notional = cfg.notional_usd;
-    let cost_bps = 2.0 * (input.long_taker_bps + input.short_taker_bps) + cfg.extra_slip_bps;
+    let cost_bps = input.round_trip_cost_bps(cfg.extra_slip_bps);
     let cost = notional * cost_bps / 10_000.0;
     let to_bps = |usd: f64| usd / notional * 10_000.0;
     let mut long_usd = 0.0;
@@ -338,6 +344,8 @@ impl CarryRequest {
                 "ondo_perp" => format!("{asset}-USD.P"),
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
                 "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),
+                "kucoin_perp" => format!("{}USDTM", if asset == "BTC" { "XBT" } else { &asset }),
+                "mexc_perp" => format!("{asset}_USDT"),
                 "okx_perp" => format!("{asset}-USDT-SWAP"),
                 "deribit_perp" => format!("{asset}_USDC-PERPETUAL"),
                 "gate_perp" => format!("{asset}_USDT"),
@@ -394,6 +402,17 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
             );
             &doc["data"]
         }
+        "kucoin_perp" => {
+            ensure!(doc["code"] == "200000", "KuCoin funding request failed");
+            &doc["data"]
+        }
+        "mexc_perp" => {
+            ensure!(
+                doc["success"] == true && doc["code"] == 0,
+                "MEXC funding request failed"
+            );
+            &doc["data"]["resultList"]
+        }
         "deribit_perp" => &doc["result"],
         _ => doc,
     };
@@ -412,6 +431,8 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
                 "aster" | "bitget_perp" | "okx_perp" | "binance_perp" => {
                     integer(&row["fundingTime"])?
                 }
+                "kucoin_perp" => integer(&row["timepoint"])?,
+                "mexc_perp" => integer(&row["settleTime"])?,
                 "bybit_perp" => integer(&row["fundingRateTimestamp"])?,
                 "deribit_perp" => integer(&row["timestamp"])?,
                 "lighter" => integer(&row["timestamp"])?
@@ -619,7 +640,7 @@ impl<'a> FundingClient<'a> {
         let get = |url: &str| self.client.get_json(url, Duration::from_secs(15));
         let market_id = match venue {
             "lighter" => Some(self.lighter_market_id(symbol)?),
-            "bybit_perp" | "okx_perp" | "deribit_perp" => None,
+            "bybit_perp" | "okx_perp" | "deribit_perp" | "kucoin_perp" | "mexc_perp" => None,
             _ => return fetch_legacy_leg(self.client, venue, symbol, start, end),
         };
         fetch_additional(venue, symbol, market_id, start..end, get)
@@ -643,6 +664,8 @@ fn fetch_additional(
         let chunk_end = (cursor
             + if venue == "lighter" {
                 499 * HOUR
+            } else if venue == "kucoin_perp" {
+                3 * DAY_MS
             } else {
                 7 * DAY_MS
             })
@@ -655,6 +678,8 @@ fn fetch_additional(
                 let count = (end_s - start_s) / 3600 + 1;
                 format!("{LIGHTER_ROOT}/fundings?market_id={id}&resolution=1h&start_timestamp={start_s}&end_timestamp={end_s}&count_back={count}")
             }
+                "kucoin_perp" => format!("https://api-futures.kucoin.com/api/v1/contract/funding-rates?symbol={symbol}&from={cursor}&to={}", chunk_end - 1),
+            "mexc_perp" => format!("https://contract.mexc.com/api/v1/contract/funding_rate/history?symbol={symbol}&page_num={page}&page_size=100"),
             "deribit_perp" => format!("https://www.deribit.com/api/v2/public/get_funding_rate_history?instrument_name={symbol}&start_timestamp={cursor}&end_timestamp={}", chunk_end - 1),
             "bybit_perp" => format!("https://api.bybit.com/v5/market/funding/history?category=linear&symbol={symbol}&startTime={}&endTime={}&limit=200",window.start,before - 1),
             "okx_perp" => {
@@ -666,7 +691,7 @@ fn fetch_additional(
         let events = parse_page(venue, &get(&url)?)
             .with_context(|| format!("{venue} funding page {page}"))?;
         let oldest = events.iter().map(|point| point.ts_ms).min();
-        let chunked = matches!(venue, "lighter" | "deribit_perp");
+        let chunked = matches!(venue, "lighter" | "deribit_perp" | "kucoin_perp");
         result.extend(events.into_iter().filter(|point| {
             if chunked {
                 (cursor..chunk_end).contains(&point.ts_ms)
@@ -813,6 +838,42 @@ mod tests {
             short_symbol: None,
             days: 2,
         }
+    }
+
+    #[test]
+    fn kucoin_and_mexc_funding_page_with_native_signed_millisecond_events() -> Result<()> {
+        let mut kucoin_calls = 0;
+        let kucoin = fetch_additional("kucoin_perp", "XBTUSDTM", None, 0..30 * DAY_MS, |url| {
+            let ts = kucoin_calls * 3 * DAY_MS;
+            assert!(url.contains(&format!("from={ts}&to={}", ts + 3 * DAY_MS - 1)));
+            kucoin_calls += 1;
+            Ok(json!({"code":"200000","data":[{"timepoint":ts,"fundingRate":-0.00001}]}))
+        })?;
+        assert_eq!(
+            (kucoin_calls, kucoin.len(), kucoin[0].rate),
+            (10, 10, -0.00001)
+        );
+        let mut calls = 0;
+        let mut response = |url: &str| {
+            calls += 1;
+            assert!(url.contains(&format!("page_num={calls}&")));
+            Ok(json!({"success":true,"code":0,"data":{"resultList":[
+                {"settleTime":if calls==1 {DAY_MS} else {0},"fundingRate":"0.0002"}]}}))
+        };
+        let mexc = fetch_additional("mexc_perp", "BTC_USDT", None, 0..30 * DAY_MS, &mut response)?;
+        assert_eq!(calls, 2);
+        assert_eq!(
+            mexc.iter().map(|p| (p.ts_ms, p.rate)).collect::<Vec<_>>(),
+            [(DAY_MS, 0.0002), (0, 0.0002)]
+        );
+        let repeated = json!({"success":true,"code":0,"data":{"resultList":[{"settleTime":DAY_MS,"fundingRate":0.1}]}});
+        assert!(
+            fetch_additional("mexc_perp", "BTC_USDT", None, 0..30 * DAY_MS, |_| Ok(
+                repeated.clone()
+            ))
+            .is_err()
+        );
+        Ok(())
     }
 
     #[test]

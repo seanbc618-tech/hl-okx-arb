@@ -3,7 +3,7 @@ use super::{
     basis_carry::{candles, BasisCarryArchive},
     basis_portfolio::{
         allocate_basis_portfolio, ensure_not_banned, evaluate_fixed_basis_portfolio,
-        load_basis_archives, BasisPortfolioConfig,
+        load_basis_archives, BasisPortfolioConfig, PairTurnoverFees, PortfolioFeeTiming,
     },
 };
 use crate::{
@@ -28,6 +28,7 @@ pub struct WalkForwardConfig {
     pub test_days: u32,
     pub step_days: u32,
     pub portfolio: BasisPortfolioConfig,
+    pub carry_over: bool,
 }
 
 impl Default for WalkForwardConfig {
@@ -37,6 +38,7 @@ impl Default for WalkForwardConfig {
             test_days: 7,
             step_days: 7,
             portfolio: BasisPortfolioConfig::default(),
+            carry_over: false,
         }
     }
 }
@@ -46,6 +48,10 @@ impl WalkForwardConfig {
         ensure!(
             self.train_days > 0 && self.test_days > 0 && self.step_days > 0,
             "train-days, test-days and step-days must be at least 1"
+        );
+        ensure!(
+            !self.carry_over || self.step_days == self.test_days,
+            "carry-over requires step-days == test-days"
         );
         self.portfolio.validate()
     }
@@ -76,6 +82,7 @@ pub struct WalkForwardFold {
     pub train_net_apr_pct: f64,
     pub train_max_dd_bps: f64,
     pub oos_funding_gross_usd: f64,
+    pub turnover_notional_usd: f64,
     pub oos_basis_pnl_usd: f64,
     pub oos_round_trip_cost_usd: f64,
     pub oos_combined_net_usd: f64,
@@ -106,6 +113,8 @@ pub struct WalkForwardReport {
     pub oos_annualized_apr_pct: f64,
     pub worst_fold_oos_dd_bps: f64,
     pub avg_fold_utilization_pct: f64,
+    pub total_turnover_notional_usd: f64,
+    pub avg_fold_turnover_pct: f64,
     pub pair_oos_hit_rate_pct: Option<f64>,
     pub train_vs_oos_apr_decay_pct: f64,
     pub folds: Vec<WalkForwardFold>,
@@ -145,6 +154,47 @@ fn slice(a: &BasisCarryArchive, start: i64, end: i64, days: u32) -> BasisCarryAr
     }
 }
 
+type PairKey = (String, String, String);
+
+#[derive(Default)]
+struct Turnover {
+    previous: BTreeMap<PairKey, (f64, f64)>,
+    final_fold: bool,
+}
+
+impl Turnover {
+    fn rebalance(
+        &mut self,
+        target: BTreeMap<PairKey, (f64, f64)>,
+    ) -> (BTreeMap<PairKey, PairTurnoverFees>, f64, f64) {
+        let mut fees = BTreeMap::new();
+        let mut removed = 0.;
+        let mut volume = 0.;
+        for (key, &(amount, rate)) in &target {
+            let (old, old_rate) = self.previous.get(key).copied().unwrap_or_default();
+            let added = (amount - old).max(0.);
+            let reduced = (old - amount).max(0.);
+            let terminal = if self.final_fold { amount } else { 0. };
+            volume += added + reduced + terminal;
+            fees.insert(
+                key.clone(),
+                PairTurnoverFees {
+                    upfront_usd: added * rate + reduced * old_rate,
+                    terminal_usd: terminal * rate,
+                },
+            );
+        }
+        for (key, &(amount, rate)) in &self.previous {
+            if !target.contains_key(key) {
+                removed += amount * rate;
+                volume += amount;
+            }
+        }
+        self.previous = target;
+        (fees, removed, volume)
+    }
+}
+
 fn fold(
     archives: &BTreeMap<(String, &str, &str), &BasisCarryArchive>,
     start: i64,
@@ -152,6 +202,7 @@ fn fold(
     test_end: i64,
     index: usize,
     cfg: &WalkForwardConfig,
+    turnover: &mut Turnover,
 ) -> Result<WalkForwardFold> {
     let train_slices: Vec<_> = archives
         .values()
@@ -160,6 +211,7 @@ fn fold(
     let selected =
         allocate_basis_portfolio(&train_slices, &cfg.portfolio).context("training selection")?;
     let mut unseen = Vec::with_capacity(selected.allocations.len());
+    let mut target = BTreeMap::new();
     for a in &selected.allocations {
         let pair = (
             a.canonical_asset.clone(),
@@ -169,12 +221,46 @@ fn fold(
         let original = archives
             .get(&pair)
             .context("missing selected source archive")?;
+        if cfg.carry_over {
+            target.insert(
+                (pair.0, pair.1.into(), pair.2.into()),
+                (
+                    a.notional_usd,
+                    original
+                        .carry
+                        .round_trip_cost_bps(cfg.portfolio.extra_slip_bps)
+                        / 2.
+                        / 10_000.,
+                ),
+            );
+        }
         unseen.push((
             slice(original, train_end, test_end, cfg.test_days),
             a.notional_usd,
+            None,
         ));
     }
-    let oos = evaluate_fixed_basis_portfolio(&unseen, &cfg.portfolio)?;
+    let mut timing = PortfolioFeeTiming::default();
+    let mut volume = 2. * selected.allocated_capital_usd;
+    if cfg.carry_over {
+        let (mut fees, removed, actual_volume) = turnover.rebalance(target);
+        volume = actual_volume;
+        timing.removed_usd = removed;
+        timing.boundary_ms = Some(train_end);
+        for (archive, _, cost) in &mut unseen {
+            let (a, l, s) = key(archive);
+            *cost = Some(
+                fees.remove(&(a, l.into(), s.into()))
+                    .context("missing selected turnover costs")?,
+            );
+        }
+    }
+    let oos = evaluate_fixed_basis_portfolio(&unseen, &cfg.portfolio, timing)?;
+    let oos_apr = if oos.actual_span_days > 0. {
+        oos.portfolio_combined_net_apr_pct
+    } else {
+        oos.portfolio_combined_net_return_pct * (365. / f64::from(cfg.test_days))
+    };
     let pair_results = selected
         .allocations
         .iter()
@@ -206,7 +292,8 @@ fn fold(
         oos_round_trip_cost_usd: oos.total_round_trip_cost_usd,
         oos_combined_net_usd: oos.total_combined_net_usd,
         oos_net_return_pct: oos.portfolio_combined_net_return_pct,
-        oos_net_apr_pct: oos.portfolio_combined_net_apr_pct,
+        oos_net_apr_pct: oos_apr,
+        turnover_notional_usd: volume,
         oos_max_dd_bps: oos.portfolio_combined_max_dd_bps,
         oos_diversification_ratio: oos.diversification_ratio,
         pair_results,
@@ -256,8 +343,10 @@ pub fn run_walk_forward_eval(
     );
     let mut folds = Vec::new();
     let mut cursor = start;
+    let mut turnover = Turnover::default();
     while cursor + train + test <= end {
         let index = folds.len() + 1;
+        turnover.final_fold = cursor + train + test + step > end;
         folds.push(
             fold(
                 &indexed,
@@ -266,6 +355,7 @@ pub fn run_walk_forward_eval(
                 cursor + train + test,
                 index,
                 cfg,
+                &mut turnover,
             )
             .with_context(|| format!("walk-forward fold {index}"))?,
         );
@@ -280,6 +370,8 @@ pub fn run_walk_forward_eval(
         .filter(|p| p.positive)
         .count();
     let sum = |metric: fn(&WalkForwardFold) -> f64| folds.iter().map(metric).sum::<f64>();
+    let volume = sum(|f| f.turnover_notional_usd);
+    let avg_turnover = volume / n as f64 / cfg.portfolio.capital_usd * 100.;
     let gross = sum(|f| f.oos_funding_gross_usd);
     let basis = sum(|f| f.oos_basis_pnl_usd);
     let cost = sum(|f| f.oos_round_trip_cost_usd);
@@ -300,18 +392,52 @@ pub fn run_walk_forward_eval(
         "walk-forward OOS accounting did not reconcile"
     );
     ensure!(
-        [gross, basis, cost, net, annual, decay, utilization]
-            .into_iter()
-            .all(f64::is_finite),
+        [
+            gross,
+            basis,
+            cost,
+            net,
+            annual,
+            decay,
+            utilization,
+            volume,
+            avg_turnover
+        ]
+        .into_iter()
+        .all(f64::is_finite),
         "walk-forward accounting overflow"
     );
-    Ok(WalkForwardReport{report_dir:None,csv_path:None,orders_submitted:false,config:cfg.clone(),common_start_ms:start,common_end_ms:end,
-        folds_evaluated:n,positive_oos_folds:positive,fold_hit_rate_pct:positive as f64/n as f64*100.,
-        total_oos_funding_gross_usd:gross,total_oos_basis_pnl_usd:basis,total_oos_round_trip_cost_usd:cost,total_oos_combined_net_usd:net,
-        oos_total_return_pct:total_ret,oos_span_days:span,oos_annualized_apr_pct:annual,worst_fold_oos_dd_bps:folds.iter().map(|f|f.oos_max_dd_bps).fold(0.,f64::max),
-        avg_fold_utilization_pct:utilization,pair_oos_hit_rate_pct:(pair_count>0).then(||pair_hits as f64/pair_count as f64*100.),
-        train_vs_oos_apr_decay_pct:decay,folds,
-        return_scope:"Strict zero-lookahead rolling out-of-sample walk-forward evaluation on unseen hourly closes and settled funding. Each test fold deducts full round-trip fees and extra slippage (conservative turnover assumption). Excludes intrabar liquidation and borrow costs."})
+    Ok(WalkForwardReport {
+        report_dir: None,
+        csv_path: None,
+        orders_submitted: false,
+        config: cfg.clone(),
+        common_start_ms: start,
+        common_end_ms: end,
+        folds_evaluated: n,
+        positive_oos_folds: positive,
+        fold_hit_rate_pct: positive as f64 / n as f64 * 100.,
+        total_oos_funding_gross_usd: gross,
+        total_oos_basis_pnl_usd: basis,
+        total_oos_round_trip_cost_usd: cost,
+        total_oos_combined_net_usd: net,
+        oos_total_return_pct: total_ret,
+        oos_span_days: span,
+        oos_annualized_apr_pct: annual,
+        worst_fold_oos_dd_bps: folds.iter().map(|f| f.oos_max_dd_bps).fold(0., f64::max),
+        avg_fold_utilization_pct: utilization,
+        pair_oos_hit_rate_pct: (pair_count > 0)
+            .then(|| pair_hits as f64 / pair_count as f64 * 100.),
+        train_vs_oos_apr_decay_pct: decay,
+        folds,
+        total_turnover_notional_usd: volume,
+        avg_fold_turnover_pct: avg_turnover,
+        return_scope: if cfg.carry_over {
+            "Strict zero-lookahead OOS replay. Fees and slippage apply to one-way notional changes, including opening and final liquidation. Basis marks and funding remain fold-local. Excludes intrabar liquidation and borrow costs."
+        } else {
+            "Strict zero-lookahead rolling out-of-sample walk-forward evaluation on unseen hourly closes and settled funding. Each test fold deducts full round-trip fees and extra slippage (conservative turnover assumption). Excludes intrabar liquidation and borrow costs."
+        },
+    })
 }
 
 pub fn run_walk_forward(
@@ -353,7 +479,7 @@ pub fn run_walk_forward(
 
 impl WalkForwardReport {
     fn csv(&self) -> String {
-        let mut out=String::from("fold_index,train_start_ms,train_end_ms,test_start_ms,test_end_ms,selected_pairs,allocated_capital_usd,train_net_apr_pct,train_max_dd_bps,oos_funding_gross_usd,oos_basis_pnl_usd,oos_round_trip_cost_usd,oos_combined_net_usd,oos_net_return_pct,oos_net_apr_pct,oos_max_dd_bps,oos_diversification_ratio\r\n");
+        let mut out=String::from("fold_index,train_start_ms,train_end_ms,test_start_ms,test_end_ms,selected_pairs,allocated_capital_usd,train_net_apr_pct,train_max_dd_bps,oos_funding_gross_usd,oos_basis_pnl_usd,oos_round_trip_cost_usd,oos_combined_net_usd,oos_net_return_pct,oos_net_apr_pct,oos_max_dd_bps,oos_diversification_ratio,turnover_notional_usd\r\n");
         for f in &self.folds {
             out.push_str(&csv_row([
                 f.fold_index.to_string(),
@@ -374,6 +500,7 @@ impl WalkForwardReport {
                 f.oos_max_dd_bps.to_string(),
                 f.oos_diversification_ratio
                     .map_or_else(String::new, |v| v.to_string()),
+                f.turnover_notional_usd.to_string(),
             ]));
             out.push_str("\r\n");
         }
@@ -381,8 +508,8 @@ impl WalkForwardReport {
     }
 
     fn markdown(&self) -> Result<String> {
-        let mut out=format!("# Global basis walk-forward\n\n{}\n\n{} folds, {} positive, {:.2}% fold hit rate. Net OOS USD {:.6}, fixed-capital annualized APR {:.6}%.\n\n| Fold | Train start ms | Test start ms | Test end ms | Pairs | Allocated USD | Train APR % | OOS net USD | OOS APR % | OOS DD bps |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",self.return_scope,
-            self.folds_evaluated,self.positive_oos_folds,self.fold_hit_rate_pct,self.total_oos_combined_net_usd,self.oos_annualized_apr_pct);
+        let mut out=format!("# Global basis walk-forward\n\n{}\n\n{} folds, {} positive, {:.2}% fold hit rate. Net OOS USD {:.6}, fixed-capital annualized APR {:.6}%. One-way turnover USD {:.2}, average {:.2}% of capital per fold.\n\n| Fold | Train start ms | Test start ms | Test end ms | Pairs | Allocated USD | Train APR % | OOS net USD | OOS APR % | OOS DD bps |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n",self.return_scope,
+            self.folds_evaluated,self.positive_oos_folds,self.fold_hit_rate_pct,self.total_oos_combined_net_usd,self.oos_annualized_apr_pct,self.total_turnover_notional_usd,self.avg_fold_turnover_pct);
         for f in &self.folds {
             writeln!(
                 out,
@@ -455,6 +582,7 @@ mod tests {
             train_days: 1,
             test_days: 1,
             step_days: 1,
+            carry_over: false,
             portfolio: BasisPortfolioConfig {
                 max_pairs: 1,
                 extra_slip_bps: 0.,
@@ -517,6 +645,92 @@ mod tests {
         assert_eq!(y.oos_funding_gross_usd, 250.);
         assert_ne!(x.oos_combined_net_usd, y.oos_combined_net_usd);
         assert_eq!(y.train_end_ms, y.test_start_ms);
+        Ok(())
+    }
+
+    fn stable_pair(asset: &str, active_days: &[i64]) -> BasisCarryArchive {
+        let mut pair = archive(asset, 100., 100., 100.);
+        for hour in 72..96 {
+            let point = CandlePoint {
+                ts_ms: hour * HOUR_MS,
+                close: 100.,
+            };
+            pair.long_candles.push(point);
+            pair.short_candles.push(point);
+        }
+        pair.carry.end_ms = 4 * DAY_MS;
+        pair.carry.days = 4;
+        pair.carry.long_taker_bps = 5.;
+        pair.carry.short_taker_bps = 5.;
+        pair.carry.short_funding = active_days
+            .iter()
+            .map(|day| FundingPoint {
+                ts_ms: *day * DAY_MS + HOUR_MS,
+                rate: 0.01,
+            })
+            .collect();
+        pair
+    }
+
+    #[test]
+    fn carry_over_charges_kept_pairs_once_and_switches_at_full_cost() -> Result<()> {
+        let mut cfg = options();
+        cfg.portfolio.rank_by = RankBy::FundingApr;
+        cfg.portfolio.extra_slip_bps = 4.;
+        let mut archives = [stable_pair("BTC", &[0, 1, 2, 3])];
+        let full = run_walk_forward_eval(&archives, &cfg)?;
+        cfg.carry_over = true;
+        let retained = run_walk_forward_eval(&archives, &cfg)?;
+        assert_eq!(retained.folds_evaluated, 3);
+        assert!((retained.total_oos_round_trip_cost_usd - 60.).abs() < 1e-9);
+        assert!(
+            (full.total_oos_round_trip_cost_usd - 3. * retained.total_oos_round_trip_cost_usd)
+                .abs()
+                < 1e-9
+        );
+        assert_eq!(retained.total_turnover_notional_usd, 50_000.);
+        assert_eq!(retained.folds[1].oos_round_trip_cost_usd, 0.);
+        assert!((retained.folds[2].oos_max_dd_bps - 3.).abs() < 1e-9);
+        archives[0].carry.short_funding[1].rate = -0.02;
+        archives[0].short_candles[31].close = 110.;
+        let mutated = run_walk_forward_eval(&archives, &cfg)?;
+        let (a, b) = (&retained.folds[0], &mutated.folds[0]);
+        assert_eq!(a.allocated_capital_usd, b.allocated_capital_usd);
+        assert_eq!(
+            (
+                &a.pair_results[0].canonical_asset,
+                a.pair_results[0].train_net_apr_pct
+            ),
+            (
+                &b.pair_results[0].canonical_asset,
+                b.pair_results[0].train_net_apr_pct
+            )
+        );
+        assert_ne!(a.oos_combined_net_usd, b.oos_combined_net_usd);
+
+        let swapped = [stable_pair("BTC", &[0, 2]), stable_pair("ETH", &[1])];
+        let rolling = run_walk_forward_eval(&swapped, &cfg)?;
+        assert_eq!(
+            rolling
+                .folds
+                .iter()
+                .map(|f| f.pair_results[0].canonical_asset.as_str())
+                .collect::<Vec<_>>(),
+            ["BTC", "ETH", "BTC"]
+        );
+        cfg.carry_over = false;
+        let churn = run_walk_forward_eval(&swapped, &cfg)?;
+        assert_eq!(
+            rolling.total_turnover_notional_usd,
+            churn.total_turnover_notional_usd
+        );
+        assert!(
+            (rolling.total_oos_round_trip_cost_usd - churn.total_oos_round_trip_cost_usd).abs()
+                < 1e-9
+        );
+        cfg.carry_over = true;
+        cfg.step_days = 2;
+        assert!(run_walk_forward_eval(&swapped, &cfg).is_err());
         Ok(())
     }
 

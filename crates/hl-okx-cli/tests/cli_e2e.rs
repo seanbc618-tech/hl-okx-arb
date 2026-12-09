@@ -2180,6 +2180,9 @@ fn global_walk_forward_replays_folds_offline_and_prevalidates() {
                 "1",
                 "--step-days",
                 "1",
+                "--rank-by",
+                "funding-apr",
+                "--carry-over",
                 "--export-csv",
                 "--reports-dir",
             ])
@@ -2187,6 +2190,9 @@ fn global_walk_forward_replays_folds_offline_and_prevalidates() {
         success(&out);
         let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(doc["folds_evaluated"], 1);
+        assert_eq!(doc["config"]["portfolio"]["rank_by"], "funding-apr");
+        assert_eq!(doc["config"]["carry_over"], true);
+        assert_eq!(doc["total_turnover_notional_usd"], 50_000.);
         assert_eq!(doc["orders_submitted"], false);
         assert_eq!(doc["total_oos_combined_net_usd"], 90.);
         let dir = Path::new(doc["report_dir"].as_str().unwrap());
@@ -2214,6 +2220,14 @@ fn global_walk_forward_replays_folds_offline_and_prevalidates() {
             .args(["--train-days", "0", "--reports-dir"])
             .arg(&dest)),
         "train-days",
+    );
+    refusal(
+        &run(cli()
+            .args(["global-walk-forward", "--archive-file"])
+            .arg(temp.0.join("missing.json"))
+            .args(["--carry-over", "--step-days", "1", "--reports-dir"])
+            .arg(&dest)),
+        "step-days == test-days",
     );
     assert!(!dest.exists());
 }

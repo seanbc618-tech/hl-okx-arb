@@ -29,6 +29,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "hl_perp",
     "aster",
     "binance_perp",
+    "kucoin_perp",
+    "mexc_perp",
     "bitget_perp",
     "bybit_perp",
     "okx_perp",
@@ -312,6 +314,27 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             ensure!(doc["code"] == 200, "Lighter candle request failed");
             &doc["c"]
         }
+        "kucoin_perp" => {
+            ensure!(doc["code"] == "200000", "KuCoin candle request failed");
+            &doc["data"]
+        }
+        "mexc_perp" => {
+            ensure!(
+                doc["success"] == true && doc["code"] == 0,
+                "MEXC candle request failed"
+            );
+            let times = array(&doc["data"]["time"])?;
+            let closes = array(&doc["data"]["close"])?;
+            ensure!(
+                times.len() == closes.len(),
+                "MEXC candle columns have unequal lengths"
+            );
+            return times
+                .iter()
+                .zip(closes)
+                .map(|(t, c)| close_point(t, c, true))
+                .collect();
+        }
         "deribit_perp" => {
             let r = &doc["result"];
             if r["status"] == "no_data" {
@@ -397,6 +420,8 @@ fn fetch_candles(
             "hl_hip3"|"hl_perp"=>return client.post_json("https://api.hyperliquid.xyz/info",&json!({
                 "type":"candleSnapshot","req":{"coin":symbol,"interval":"1h","startTime":from,"endTime":last}
             }),TIMEOUT),
+            "kucoin_perp"=>format!("https://api-futures.kucoin.com/api/v1/kline/query?symbol={symbol}&granularity=60&from={from}&to={last}"),
+            "mexc_perp"=>format!("https://contract.mexc.com/api/v1/contract/kline/{symbol}?interval=Min60&start={}&end={}",from/1000,last/1000),
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={to}&limit=100"),
@@ -646,6 +671,8 @@ mod tests {
     fn page(venue: &str, t: i64) -> Value {
         let positional = json!([t, "99", "102", "98", "101", 0, 0, 0, "1"]);
         match venue {
+            "kucoin_perp" => json!({"code":"200000","data":[positional]}),
+            "mexc_perp" => json!({"success":true,"code":0,"data":{"time":[t/1000],"close":[101]}}),
             "aster" | "binance_perp" => json!([positional]),
             "okx_perp" => json!({"code":"0","data":[positional]}),
             "bitget_perp" => json!({"code":"00000","data":[positional]}),
