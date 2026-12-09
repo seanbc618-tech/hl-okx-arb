@@ -1667,3 +1667,83 @@ fn alerts_escalation_and_counts_invariants() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn funding_regime_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::{
+            basis_carry::BasisCarryArchive,
+            carry::{CarryArchive, FundingPoint},
+            regime::{evaluate_regime, RegimeConfig},
+        },
+        timeutil::DAY_MS,
+    };
+    for trial in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(trial + 2026));
+        let mut archives = Vec::new();
+        for asset in ["BTC", "ETH", "SOL"] {
+            let mut x = rng.range(-2., 2.) * 0.001;
+            let funding = (0..30)
+                .map(|i| {
+                    x = x * rng.range(0.35, 0.90) + rng.range(-0.0002, 0.0002);
+                    FundingPoint {
+                        ts_ms: i * DAY_MS,
+                        rate: x,
+                    }
+                })
+                .collect();
+            archives.push(BasisCarryArchive {
+                carry: CarryArchive {
+                    canonical_asset: asset.into(),
+                    long_venue: "hl_perp".into(),
+                    short_venue: "lighter".into(),
+                    long_symbol: asset.into(),
+                    short_symbol: asset.into(),
+                    start_ms: 0,
+                    end_ms: 30 * DAY_MS,
+                    days: 30,
+                    long_taker_bps: 5.,
+                    short_taker_bps: 0.,
+                    long_funding: vec![],
+                    short_funding: funding,
+                },
+                long_candles: vec![],
+                short_candles: vec![],
+            });
+        }
+        let r = evaluate_regime(&archives, RegimeConfig::default())?;
+        assert_eq!(
+            r.total_pairs,
+            r.structural_count
+                + r.persistent_count
+                + r.mean_reverting_count
+                + r.spiky_count
+                + r.negative_count
+        );
+        for row in &r.rows {
+            let m = &row.metrics;
+            assert!((0. ..=100.).contains(&m.positive_day_pct.unwrap()));
+            assert!((0. ..=100.).contains(&m.sign_flip_rate_pct.unwrap()));
+            assert!([
+                m.mean_daily_funding_apr_pct,
+                m.std_daily_funding_apr_pct,
+                m.ar1_phi,
+                m.half_life_days,
+                m.breakeven_days,
+                m.safety_ratio
+            ]
+            .into_iter()
+            .flatten()
+            .all(f64::is_finite));
+            if m.ar1_phi.is_some_and(|p| p > 0. && p < 1.) {
+                assert!(m.half_life_days.is_some_and(|h| h > 0.));
+            }
+        }
+        archives.reverse();
+        assert_eq!(
+            serde_json::to_vec(&r)?,
+            serde_json::to_vec(&evaluate_regime(&archives, RegimeConfig::default())?)?
+        );
+    }
+    Ok(())
+}

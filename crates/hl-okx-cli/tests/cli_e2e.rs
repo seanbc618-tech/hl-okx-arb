@@ -2846,3 +2846,43 @@ fn global_alerts_critical_exit_and_prevalidation() {
         "historical artifacts",
     );
 }
+
+#[test]
+fn global_regime_offline_outputs_and_validation() {
+    let tmp = Temp::new();
+    let archive=tmp.write("regime.json",r#"{"carry":{"canonical_asset":"BTC","long_venue":"hl_perp","short_venue":"lighter","long_symbol":"BTC","short_symbol":"BTC","start_ms":0,"end_ms":604800000,"days":7,"long_taker_bps":0,"short_taker_bps":0,"long_funding":[],"short_funding":[{"ts_ms":0,"rate":0.001}]},"long_candles":[],"short_candles":[]}"#);
+    let args = || {
+        let mut c = cli();
+        c.args(["global-regime", "--archive-file"]).arg(&archive);
+        c
+    };
+    let dest = tmp.0.join("regime_reports");
+    let out = run(args()
+        .args(["--json", "--top", "1", "--reports-dir"])
+        .arg(&dest));
+    success(&out);
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["total_pairs"], 1);
+    assert_eq!(r["rows"][0]["complete_days"], 7);
+    let dir = fs::read_dir(&dest).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(dir.join("global_regime.json")).unwrap())
+            .unwrap(),
+        r
+    );
+    assert!(fs::read_to_string(dir.join("global_regime.md"))
+        .unwrap()
+        .contains("Half-life days"));
+    let bad = tmp.0.join("invalid");
+    refusal(
+        &run(args()
+            .args(["--extra-slip-bps", "-1", "--reports-dir"])
+            .arg(&bad)),
+        "extra-slip-bps",
+    );
+    assert!(!bad.exists());
+    refusal(
+        &run(args().args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+}

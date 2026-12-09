@@ -484,3 +484,15 @@ using sample hourly MTM volatility with a 0.01 bps floor. A series with fewer
 than two hourly increments uses the same sizing floor. Its raw volatility is
 reported as zero. Walk-forward reports each selected route's training
 volatility and uses the training notional for its subsequent OOS fold.
+
+`global-regime` diagnoses cached pair and basis-matrix archives. Repeat
+`--archive-file` to combine archives. `--extra-slip-bps` defaults to 4,
+`--min-days` defaults to 7 for AR(1), and `--top` caps the Markdown table
+(default 25). `--json` always includes every row. `--reports-dir` writes
+`global_regime.json` and `global_regime.md` to a run directory.
+
+Complete half-open 24-hour buckets start at the archive start. Days with no
+settlement have zero net carry. Adjacent days touching zero contribute to the
+sign-flip denominator without adding a flip. Missing observations or
+inapplicable diagnostics render as null in JSON. A route with no complete
+day is classified as spiky with unavailable daily statistics.

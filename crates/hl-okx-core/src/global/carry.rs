@@ -254,6 +254,31 @@ pub(crate) fn points(input: &[FundingPoint], start: i64, end: i64) -> Result<BTr
     Ok(result)
 }
 
+/// Complete 24-hour buckets anchored at the archive start, with half-open boundaries.
+pub(super) fn daily_net_funding(a: &CarryArchive) -> Result<Vec<f64>> {
+    let span = i128::from(a.end_ms) - i128::from(a.start_ms);
+    ensure!(
+        (1..=i128::from(90 * DAY_MS)).contains(&span),
+        "invalid daily funding window"
+    );
+    let days = (span / i128::from(DAY_MS)) as usize;
+    let mut buckets = vec![0.; days];
+    if days == 0 {
+        return Ok(buckets);
+    }
+    let end = a.start_ms + days as i64 * DAY_MS;
+    for (events, sign) in [(&a.long_funding, -1.), (&a.short_funding, 1.)] {
+        for (ts, rate) in points(events, a.start_ms, end)? {
+            buckets[((ts - a.start_ms) / DAY_MS) as usize] += sign * rate;
+        }
+    }
+    ensure!(
+        buckets.iter().all(|v| v.is_finite()),
+        "daily funding overflow"
+    );
+    Ok(buckets)
+}
+
 /// Evaluate settled funding only, with fees and slippage charged upfront.
 pub fn evaluate_carry(input: &CarryArchive, cfg: &CarryEvalConfig) -> Result<CarryReport> {
     input.validate()?;

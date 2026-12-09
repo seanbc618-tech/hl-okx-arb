@@ -293,3 +293,8 @@ sample hourly MTM return volatility. Binding pair, asset, venue, or capital
 limits freeze the affected positions and redistribute remaining headroom.
 Walk-forward measures volatility on the training slice. Missing hours are
 excluded from the return series.
+
+Funding regime diagnostics share the portfolio persistence bucket convention.
+They use only archived settled funding, report sample volatility and OLS
+lag-one persistence, and compare stationary half-life with modeled
+round-trip cost recovery.

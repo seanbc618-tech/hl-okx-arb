@@ -320,21 +320,9 @@ pub(crate) fn ensure_not_banned(a: &BasisCarryArchive, config: Option<&Config>) 
 }
 
 fn daily_funding_persistence(a: &BasisCarryArchive) -> Result<Option<f64>> {
-    use crate::timeutil::DAY_MS;
-    let start = a.carry.start_ms;
-    let days = (a.carry.end_ms - start) / DAY_MS;
-    if days == 0 {
-        return Ok(None);
-    }
-    let end = start + days * DAY_MS;
-    let mut net = BTreeMap::<i64, f64>::new();
-    for (events, sign) in [(&a.carry.long_funding, -1.), (&a.carry.short_funding, 1.)] {
-        for (ts, rate) in super::carry::points(events, start, end)? {
-            *net.entry((ts - start) / DAY_MS).or_default() += sign * rate;
-        }
-    }
-    let positive = net.values().filter(|v| **v > 0.).count();
-    Ok(Some(100. * positive as f64 / days as f64))
+    let buckets = super::carry::daily_net_funding(&a.carry)?;
+    Ok((!buckets.is_empty())
+        .then(|| 100. * buckets.iter().filter(|v| **v > 0.).count() as f64 / buckets.len() as f64))
 }
 
 fn hourly_volatility(report: &BasisCarryReport) -> Result<f64> {

@@ -51,6 +51,7 @@ enum Cmd {
     GlobalDeskBrief(global::GlobalDeskBriefArgs),
     GlobalStress(global::GlobalStressArgs),
     GlobalAlerts(global::GlobalAlertsArgs),
+    GlobalRegime(global::GlobalRegimeArgs),
     GlobalCorrelation(global::GlobalCorrelationArgs),
     GlobalCycle(global::GlobalCycleArgs),
     /// Monitor the persistence of public global L2 opportunities.
@@ -215,6 +216,7 @@ fn main() -> Result<()> {
         Cmd::GlobalDeskBrief(args) => global::global_desk_brief(args),
         Cmd::GlobalStress(args) => global::global_stress(args),
         Cmd::GlobalAlerts(args) => global::global_alerts(args),
+        Cmd::GlobalRegime(args) => global::global_regime(args),
         Cmd::GlobalCorrelation(args) => global::global_correlation(args),
         Cmd::GlobalCycle(args) => global::global_cycle(args),
         Cmd::GlobalWatch(args) => global::global_watch(args),

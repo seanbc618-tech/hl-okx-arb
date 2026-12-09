@@ -1140,3 +1140,42 @@ pub(crate) fn global_alerts(a: GlobalAlertsArgs) -> Result<i32> {
         a.fail_on_critical && r.overall_status == Severity::Critical,
     ))
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalRegimeArgs {
+    #[arg(long, required = true)]
+    archive_file: Vec<PathBuf>,
+    #[arg(long, default_value_t = 4., allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long, default_value_t = 7)]
+    min_days: usize,
+    #[arg(long, default_value_t = 25)]
+    top: usize,
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_regime(args: GlobalRegimeArgs) -> Result<i32> {
+    use hl_okx_core::global::regime::{run_regime, RegimeConfig};
+    let r = run_regime(
+        &load_config(None)?,
+        &args.archive_file,
+        RegimeConfig {
+            min_days: args.min_days,
+            extra_slip_bps: args.extra_slip_bps,
+        },
+        args.top,
+        args.reports_dir.as_deref(),
+    )?;
+    println!(
+        "{}",
+        if args.json {
+            serde_json::to_string_pretty(&r)?
+        } else {
+            r.markdown(args.top)?
+        }
+    );
+    Ok(0)
+}

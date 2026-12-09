@@ -15,6 +15,7 @@ pub mod model;
 pub mod portfolio;
 pub mod preflight;
 pub mod rebalance;
+pub mod regime;
 pub mod report;
 pub mod risk;
 pub mod scan;
