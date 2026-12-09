@@ -4,7 +4,7 @@
 
 **Meridian** is a pure-Rust, read-only **global multi-asset arbitrage operating system** — spanning discovery, mark-to-market basis backtesting, zero-lookahead walk-forward OOS research, institutional scoring, and L2 pre-trade verification across **40 crypto & RWA (tokenized US equities, ETFs, commodities, FX) venues worldwide**.
 
-> **Zero-Risk Guarantee**: Public market data APIs only · Zero API keys · Zero live order submission (`orders_submitted: false`) · Zero production `.unwrap()` / `.expect()` · `322/322` offline workspace tests passing.
+> **Zero-Risk Guarantee**: Public market data APIs only · Zero API keys · Zero live order submission (`orders_submitted: false`) · Zero production `.unwrap()` / `.expect()` · `328/328` offline workspace tests passing.
 
 ---
 
@@ -12,7 +12,7 @@
 
 - **40 Global Venues (~21,400+ Live Quotes)**: Unified across fiat-USD spot, offshore CEX spot & perpetuals, on-chain perp DEXs, and RWA tokenized equity/commodity venues behind a single pluggable `GlobalVenueAdapter` trait and declarative `venue_registry!`.
 - **True Hourly Basis + Settled Funding MTM**: Full-coverage 60–90 day historical engines across **35 funding-carry venues** and **32 hourly candle basis-MTM venues** — supporting 13-venue **Crypto Spot-Perp Cash & Carry** (including 5 bps taker `mexc_spot`, `bingx_spot`, & fiat-USD `coinbase_spot` / `bitfinex_spot` / `cryptocom_spot`, strictly Spot-long-only) and cross-venue Perp-Perp / RWA spreads.
-- **Zero-Lookahead Walk-Forward, Persistence/Correlation Gating & Entry-Basis Timing**: Rolling out-of-sample portfolio simulation (`--carry-over` delta-turnover fees, causal `--min-entry-basis-bps`, daily funding `--min-persistence-pct`, and `--max-pair-corr` diversity gating), synchronized hourly MTM correlation & effective independent bets (`global-correlation`), and a 4-pillar Tier A / B / C scorer.
+- **Zero-Lookahead Walk-Forward, Risk-Parity (`inv-vol`), Regime & Persistence Gating**: Rolling out-of-sample portfolio simulation (`--carry-over` delta-turnover fees, exact water-filling `--weight-mode inv-vol`, causal `--min-entry-basis-bps`, `--min-persistence-pct`, `--max-pair-corr`), AR(1) funding half-life & regime classification (`global-regime`), synchronized hourly MTM correlation (`global-correlation`), and a 4-pillar Tier A / B / C scorer.
 - **One-Command Institutional Desk Cycle (`global-cycle`) & Automated Alerts (`global-alerts`)**: Chains Scorecard → Walk-Forward OOS → Basis Portfolio → Scenario + Stablecoin Depeg Stress (`global-stress`) → Hourly MTM Correlation (`global-correlation`) → Live L2 Preflight → Dual-Gated Rebalance → 6-Pillar Desk Brief (`global-desk-brief`) → Threshold Alerts (`global-alerts --fail-on-critical`) into one atomic, **19-file byte-identical** replayable `run_*` directory.
 - **Locked Legacy Parity**: Fully preserves the original 24h-validated Hyperliquid × OKX deterministic paper-trading, L2 replay, and stress-testing suite in strict isolation.
 
@@ -60,7 +60,7 @@ Deep engineering notes live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and 
 Requires **Rust 1.88+** (verified on `rustc 1.100.1`). Run all commands from the repository root.
 
 ```bash
-# 1. Offline verification (322 tests, zero network, frozen archives untouched)
+# 1. Offline verification (328 tests, zero network, frozen archives untouched)
 cargo test --workspace --locked
 cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
@@ -126,6 +126,7 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 | `global-rebalance` | Offline | Risk-reducing-first read-only rebalance planner with live APR, breakeven & L2 entry-basis gates |
 | `global-stress` | Offline | Institutional shock suite (funding haircut/inversion, 50–200 bps basis blowout, 50–200 bps cross-quote stablecoin depeg, 2–3× cost, custody default, 1h/24h/168h tails) |
 | `global-correlation` | Offline | Synchronized hourly MTM return correlation matrix, `N_eff` effective independent bets & redundancy alerts |
+| `global-regime` | Offline | Settled funding AR(1) mean-reversion half-life, sign-flip rate, breakeven safety ratio & Structural/Persistent/Spiky classification |
 | `global-desk-brief` | Offline | Synthesize Scorecard, Walk-Forward, Stress, Correlation, Preflight & Rebalance into a 6-pillar executive tearsheet |
 | `global-alerts` | Offline | Machine-readable threshold monitoring (`ok`/`warn`/`critical`, optional `--fail-on-critical` CI exit code) over cycle or pillar JSON reports |
 | `global-cycle` | Live / Offline | One-command 9-stage institutional desk cycle (19 files) with byte-identical `--offline-preflight` replay |

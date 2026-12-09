@@ -4,7 +4,7 @@
 
 **Meridian** 是一套纯 Rust 实现的只读 **全球多资产套利操作系统**——集跨市场机会发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检于一体，覆盖全球 **40 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
 
-> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `322/322` 项离线测试全通过。
+> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `328/328` 项离线测试全通过。
 
 ---
 
@@ -12,7 +12,7 @@
 
 - **40 家全球交易所（~21,400+ 实时报价）**：统一接入法币 USD 现货、主流 CEX 现货与永续、链上永续 DEX 与 RWA 代币化股票/大宗商品场所，全部收敛于单一 `GlobalVenueAdapter` trait 与声明式 `venue_registry!`。
 - **真实小时级基差 + 已结算资金费 MTM 回测**：支持 **35 家历史资金费场所** 与 **32 家小时级基差 MTM 场所**（60–90 天全覆盖分页），全面覆盖 **13 所加密现货期现套利（含 5 bps 超低费率 `mexc_spot`、`bingx_spot` 与法币 USD `coinbase_spot` / `bitfinex_spot` / `cryptocom_spot`，全所现货严格禁裸空）** 与跨所永续/RWA 套利。
-- **零前视 Walk-Forward、持久度/相关性门禁与入场择时**：支持滚动样本外组合评估（`--carry-over` 增量换手费 + 严格因果 `--min-entry-basis-bps`、`--min-persistence-pct` 日度资金费持久度与 `--max-pair-corr` 相关性去冗余门禁）、同步小时 MTM 相关性与有效独立押注分析（`global-correlation`）及四维 Tier A / B / C 评级。
+- **零前视 Walk-Forward、逆波动率风险平价（`inv-vol`）与半衰期状态诊断**：支持滚动样本外组合评估（`--carry-over` 增量换手费 + 精确注水 `--weight-mode inv-vol` + 严格因果 `--min-entry-basis-bps`、`--min-persistence-pct` 与 `--max-pair-corr` 门禁）、AR(1) 资金费均值回归半衰期与状态分类（`global-regime`）、小时 MTM 相关性（`global-correlation`）及四维 Tier A / B / C 评级。
 - **一键闭环交易台总控（`global-cycle`）与自动化监控告警（`global-alerts`）**：单条命令串联评分卡 → 样本外 OOS → 组合配置 → 情景与稳定币脱锚压测（`global-stress`）→ 相关性与 `N_eff`（`global-correlation`）→ 实时 L2 预检 → 双门禁调仓计划 → 六维简报 → 阈值告警（`global-alerts --fail-on-critical`），产出 **19 份原子文件**并支持 `--offline-preflight` 逐字节离线重放。
 - **严格隔离锁定基线**：完整保留经 24 小时真实墙钟验证的 Hyperliquid × OKX 纸面交易、L2 回放与压力测试套件，互不耦合。
 
@@ -60,7 +60,7 @@ flowchart LR
 需要 **Rust 1.88+**（已于 `rustc 1.100.1` 验证）。以下所有命令均在仓库根目录执行。
 
 ```bash
-# 1. 离线全量校验（322 项测试，不碰外网、不覆盖冻结归档）
+# 1. 离线全量校验（328 项测试，不碰外网、不覆盖冻结归档）
 cargo test --workspace --locked
 cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
@@ -126,6 +126,7 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 | `global-rebalance` | 离线 | 「先减仓后开仓」只读调仓规划器，内置实时 APR、回本与 L2 入场基差门禁 |
 | `global-stress` | 离线 | 机构级组合压力测试（资金费腰斩/反转、50–200 bps 基差爆仓、50–200 bps 跨计价稳定币脱锚、2–3× 成本、单所违约与 1h/24h/168h 尾部） |
 | `global-correlation` | 离线 | 同步小时 MTM 收益相关性矩阵、`N_eff` 有效独立押注数与高相关冗余告警 |
+| `global-regime` | 离线 | 已结算资金费 AR(1) 半衰期、符号翻转率、回本安全比与 Structural/Persistent/Spiky 状态诊断 |
 | `global-desk-brief` | 离线 | 离线汇总评分卡、OOS、压力测试、相关性、实时预检与调仓计划为六维交易台简报 |
 | `global-alerts` | 离线 | 面向自动化监控与 CI 的阈值告警评估器（`ok`/`warn`/`critical`，支持 `--fail-on-critical` 非零退出码） |
 | `global-cycle` | 实时 / 离线 | 一键执行全套 9 阶段机构交易台闭环（19 份文件），支持 `--offline-preflight` 逐字节重放 |
