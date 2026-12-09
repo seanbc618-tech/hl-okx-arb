@@ -30,6 +30,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "aster",
     "binance_perp",
     "coinbase_spot",
+    "mexc_spot",
+    "bitfinex_spot",
     "binance_spot",
     "okx_spot",
     "bybit_spot",
@@ -488,6 +490,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
                 );
                 Ok(point)
             }
+            "bitfinex_spot" => close_point(&r[0], &r[2], false),
             "coinbase_spot" => close_point(&r[0], &r[4], true),
             "gate_spot" | "kucoin_spot" => close_point(&r[0], &r[2], true),
             "extended_perp" => close_point(&r["T"], &r["c"], false),
@@ -567,6 +570,8 @@ fn fetch_candles(
                     .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)).context("invalid Coinbase candle timestamp");
                 format!("https://api.exchange.coinbase.com/products/{symbol}/candles?granularity=3600&start={}&end={}",iso(from)?,iso(to)?)
             }
+            "mexc_spot"=>format!("https://api.mexc.com/api/v3/klines?symbol={symbol}&interval=60m&startTime={from}&endTime={last}&limit=1000"),
+            "bitfinex_spot"=>format!("https://api-pub.bitfinex.com/v2/candles/trade:1h:{symbol}/hist?start={from}&end={last}&limit=1000&sort=1"),
             "binance_spot"=>format!("https://api.binance.com/api/v3/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=1000"),
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
@@ -942,7 +947,11 @@ mod tests {
                 .rev()
                 .map(|t| json!([t / 1000, 98, 103, 100, 101, 2]))
                 .collect::<Vec<_>>()),
-            "aster" | "binance_perp" | "binance_spot" => json!(positional),
+            "bitfinex_spot" => json!(times
+                .iter()
+                .map(|t| json!([t, 99, 101, 104, 98, 1]))
+                .collect::<Vec<_>>()),
+            "aster" | "binance_perp" | "binance_spot" | "mexc_spot" => json!(positional),
             "okx_perp" | "okx_spot" => json!({"code":"0","data":positional}),
             "bitget_spot" | "bitget_perp" => json!({"code":"00000","data":positional}),
             "bybit_perp" | "bybit_spot" => json!({"retCode":0,"result":{"list":positional}}),

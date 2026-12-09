@@ -41,7 +41,7 @@ fn parse(cfg: &Config, statuses: &Value, tickers: &Value) -> Result<VenueSnapsho
     })))
 }
 
-fn book(doc: &Value) -> Result<Book> {
+pub(super) fn book(doc: &Value) -> Result<Book> {
     let mut bids = Vec::new();
     let mut asks = Vec::new();
     for row in doc.as_array().context("missing Bitfinex book levels")? {

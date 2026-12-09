@@ -147,7 +147,7 @@ order. It sizes entries against observed L2 depth and remaining risk budgets,
 marks spread PnL and indicative funding, and latches the drawdown gate.
 Replay constructs no HTTP client and cannot submit orders.
 
-The adapter registry now includes 32 venues. WhiteBIT and WEEX use public bulk quotes,
+The adapter registry now includes 34 venues. WhiteBIT and WEEX use public bulk quotes,
 market-specific funding intervals in minutes, and decimal base-unit books. Extended joins public crypto perpetual
 market stats with hourly funding and base-unit depth. Bitfinex joins public
 derivatives status and tickers, with 8-hour funding and signed base-unit depth. Binance USDⓈ-M depth uses
@@ -183,7 +183,7 @@ KuCoin historical funding uses bounded millisecond windows. MEXC funding
 uses backward page traversal and its candle timestamps are in seconds. BingX
 uses bounded funding windows with signed decimal rates and converts hourly
 candle open timestamps to close timestamps. The historical registries cover
-27 carry venues and 24 basis venues. dYdX uses a descending ISO timestamp
+29 carry venues and 26 basis venues. dYdX uses a descending ISO timestamp
 cursor for settled funding. Backpack uses increasing offsets and interprets
 its timezone-less funding and candle timestamps as UTC. Extended funding uses bounded time windows
 and retains the exact millisecond settlement times. Kraken funding uses the
@@ -222,7 +222,7 @@ legs use public hourly closes with no funding requests or settlements.
 Gate Spot extracts the close from index 2 and requires the closed flag.
 Bitget Spot returns trailing hourly bars with millisecond opens, trimmed to
 each requested page. KuCoin Spot uses second timestamps and close column 2.
-The registry has nine spot venues, including eight crypto spot venues.
+The registry has eleven spot venues, including ten crypto spot venues.
 
 `global/desk_brief.rs` projects exported JSON reports into a deterministic
 offline executive brief. It calls the in-process global doctor and has no
@@ -242,3 +242,8 @@ Its public hourly OHLC retention is around 30 days, so it is excluded from basis
 loads archives once, validates inputs before creating the run directory,
 and reuses the stage evaluators and Markdown renderers. Offline mode
 replays an existing preflight report without creating a market-data client.
+
+MEXC Spot joins the public USDT product list and bulk best-bid/ask feed,
+using a modeled taker fee of 5 bps. Bitfinex Spot uses native fiat USD
+quotes and a modeled 20 bps taker fee. Both support paginated hourly
+spot candles and have zero funding settlements.

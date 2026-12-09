@@ -62,6 +62,8 @@ impl GlobalVenueId {
             | Self::BybitSpot
             | Self::BitgetSpot
             | Self::KucoinSpot
+            | Self::MexcSpot
+            | Self::BitfinexSpot
             | Self::CoinbaseSpot
             | Self::KrakenSpot
             | Self::GateSpot => InstrumentKind::Spot,
@@ -69,6 +71,22 @@ impl GlobalVenueId {
             _ => InstrumentKind::Perpetual,
         }
     }
+}
+
+pub(super) fn bitfinex_spot_base(symbol: &str) -> Option<&str> {
+    let pair = symbol.strip_prefix(['t', 'T'])?;
+    let base = if let Some((base, quote)) = pair.split_once(':') {
+        (quote == "USD").then_some(base)?
+    } else {
+        pair.strip_suffix("USD")?
+    };
+    (!base.is_empty()
+        && !base.starts_with("TEST")
+        && !base.ends_with("F0")
+        && base
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+    .then_some(base)
 }
 
 pub fn is_spot_venue(venue: &str) -> bool {
@@ -144,9 +162,13 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     if venue == "kraken_spot" && upper.ends_with(".D") {
         return None;
     }
-    let mut base = upper
-        .rsplit_once(':')
-        .map_or(upper.as_str(), |(_, rhs)| rhs);
+    let mut base = if venue == "bitfinex_spot" {
+        bitfinex_spot_base(&upper)?
+    } else {
+        upper
+            .rsplit_once(':')
+            .map_or(upper.as_str(), |(_, rhs)| rhs)
+    };
     if let Some((left, right)) = base.split_once('/') {
         if venue != "kraken_spot" && currency(left) && currency(right) {
             base = base.trim();
@@ -205,6 +227,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "bitget_perp"
             | "binance_perp"
             | "binance_spot"
+            | "mexc_spot"
             | "bybit_spot"
             | "bitget_spot"
             | "weex_perp"
@@ -226,11 +249,19 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             }
         }
     }
-    if matches!(venue.as_str(), "kraken_spot" | "coinbase_spot")
-        && ["2L", "2S", "3L", "3S", "5L", "5S"].iter().any(|suffix| {
-            base.strip_suffix(suffix)
-                .is_some_and(|root| !root.is_empty())
-        })
+    if matches!(
+        venue.as_str(),
+        "kraken_spot" | "coinbase_spot" | "bitfinex_spot" | "mexc_spot"
+    ) && ["2L", "2S", "3L", "3S", "5L", "5S"].iter().any(|suffix| {
+        base.strip_suffix(suffix)
+            .is_some_and(|root| !root.is_empty())
+    }) {
+        return None;
+    }
+    if venue == "bitfinex_spot"
+        && ["2X", "3X", "5X"]
+            .iter()
+            .any(|suffix| base.ends_with(suffix))
     {
         return None;
     }
@@ -252,7 +283,9 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         "mexc_perp" => base.strip_suffix("STOCK"),
         "bingx_perp" => ncsk_underlying(),
         "bybit_spot" | "gate_spot" | "bitget_spot" | "kucoin_spot" | "coinbase_spot"
-        | "kraken_spot" => base.strip_suffix("STOCK").or_else(ncsk_underlying),
+        | "kraken_spot" | "bitfinex_spot" | "mexc_spot" => {
+            base.strip_suffix("STOCK").or_else(ncsk_underlying)
+        }
         _ => None,
     };
     if leveraged_underlying.is_some_and(&banned) || wrapped_underlying.is_some_and(&banned) {
@@ -268,6 +301,15 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
+        ("bitfinex_spot", "IOT") => "IOTA",
+        ("bitfinex_spot", "DSH") => "DASH",
+        ("bitfinex_spot", "ALG") => "ALGO",
+        ("bitfinex_spot" | "mexc_spot", "CAT") => "CAT.CRYPTO",
+        ("bitfinex_spot" | "mexc_spot", "CVX") => "CVX.CRYPTO",
+        ("bitfinex_spot" | "mexc_spot", "SPX") => "SPX.CRYPTO",
+        ("bitfinex_spot" | "mexc_spot", "BB") => "BB.CRYPTO",
+        ("mexc_spot", "AI") => "MEXC.AI.SPOT",
+        ("mexc_spot", "ON") => "MEXC.ON.SPOT",
         ("kraken_spot", "LIT") => "LIT.LITENTRY",
         ("kraken_spot", "LUNA") => "LUNC",
         ("kraken_spot", "EWT") => "EWT.ENERGYWEB",

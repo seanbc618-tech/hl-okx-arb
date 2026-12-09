@@ -505,6 +505,8 @@ mod tests {
             "bitget_spot",
             "kucoin_spot",
             "coinbase_spot",
+            "mexc_spot",
+            "bitfinex_spot",
             "kraken_spot",
         ] {
             let request = CarryMatrixConfig {
