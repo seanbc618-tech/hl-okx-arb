@@ -167,3 +167,10 @@ Defaults are `--capital-usd 100000`, `--extra-slip-bps 4`,
 JSON and Markdown, and `--export-csv` adds the daily curve CSV.
 The carry-only consistency ratio uses daily gross returns and sample standard
 deviation. Annualized carry and the ratio exclude price mark-to-market.
+
+Set optional `--max-long-venue-pct` or `--max-short-venue-pct` (each greater
+than 0 and at most 100) to apply independent limits by side. The unspecified
+side uses `--max-per-venue-pct`. With neither flag, that limit applies to the
+sum of both sides at each venue. In split mode, combined exposure is reported
+for visibility. Exclusions use `long_venue_cap_reached` and
+`short_venue_cap_reached` in split mode, or `venue_cap_reached` in combined mode.

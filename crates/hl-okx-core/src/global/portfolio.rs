@@ -24,6 +24,8 @@ pub struct PortfolioConfig {
     pub extra_slip_bps: f64,
     pub max_per_asset_pct: f64,
     pub max_per_venue_pct: f64,
+    pub max_long_venue_pct: Option<f64>,
+    pub max_short_venue_pct: Option<f64>,
     pub max_pairs: usize,
     pub min_net_apr_pct: f64,
     pub max_carry_dd_bps: f64,
@@ -37,6 +39,8 @@ impl Default for PortfolioConfig {
             extra_slip_bps: 4.,
             max_per_asset_pct: 25.,
             max_per_venue_pct: 40.,
+            max_long_venue_pct: None,
+            max_short_venue_pct: None,
             max_pairs: 8,
             min_net_apr_pct: 3.,
             max_carry_dd_bps: 25.,
@@ -53,6 +57,14 @@ impl PortfolioConfig {
         for (name, value) in [
             ("max-per-asset-pct", self.max_per_asset_pct),
             ("max-per-venue-pct", self.max_per_venue_pct),
+            (
+                "max-long-venue-pct",
+                self.max_long_venue_pct.unwrap_or(self.max_per_venue_pct),
+            ),
+            (
+                "max-short-venue-pct",
+                self.max_short_venue_pct.unwrap_or(self.max_per_venue_pct),
+            ),
         ] {
             ensure!(value > 0. && value <= 100., "{name} must be in (0, 100]");
         }
@@ -141,6 +153,8 @@ pub struct PortfolioReport {
     pub daily_carry_sharpe_ann: Option<f64>,
     pub asset_exposure: BTreeMap<String, ExposureRow>,
     pub venue_exposure: BTreeMap<String, ExposureRow>,
+    pub long_venue_exposure: BTreeMap<String, ExposureRow>,
+    pub short_venue_exposure: BTreeMap<String, ExposureRow>,
     pub allocations: Vec<PortfolioAllocation>,
     pub daily_curve: Vec<PortfolioDailyRow>,
     pub excluded: Vec<ExcludedCandidate>,
@@ -216,6 +230,11 @@ pub fn allocate_portfolio(
     let capital = cfg.capital_usd;
     let asset_cap = capital * (cfg.max_per_asset_pct / 100.);
     let venue_cap = capital * (cfg.max_per_venue_pct / 100.);
+    let split = cfg.max_long_venue_pct.is_some() || cfg.max_short_venue_pct.is_some();
+    let long_cap = capital * (cfg.max_long_venue_pct.unwrap_or(cfg.max_per_venue_pct) / 100.);
+    let short_cap = capital * (cfg.max_short_venue_pct.unwrap_or(cfg.max_per_venue_pct) / 100.);
+    let mut long_venues = BTreeMap::<String, f64>::new();
+    let mut short_venues = BTreeMap::<String, f64>::new();
     let mut assets = BTreeMap::<String, f64>::new();
     let mut venues = BTreeMap::<String, f64>::new();
     let mut allocations = Vec::new();
@@ -228,13 +247,29 @@ pub fn allocate_portfolio(
                 .get(&candidate.canonical_asset)
                 .copied()
                 .unwrap_or_default();
-        let venue_remaining = |v| venue_cap - venues.get(v).copied().unwrap_or_default();
-        let venue = venue_remaining(&a.long_venue).min(venue_remaining(&a.short_venue));
+        let remaining_at = |used: &BTreeMap<String, f64>, venue: &str, cap| {
+            cap - used.get(venue).copied().unwrap_or_default()
+        };
+        // The carry evaluator has already rejected identical venues within a pair.
+        let (long, short) = if split {
+            (
+                remaining_at(&long_venues, &a.long_venue, long_cap),
+                remaining_at(&short_venues, &a.short_venue, short_cap),
+            )
+        } else {
+            (
+                remaining_at(&venues, &a.long_venue, venue_cap),
+                remaining_at(&venues, &a.short_venue, venue_cap),
+            )
+        };
+        let venue = long.min(short);
         for (reached, reason) in [
             (allocations.len() >= cfg.max_pairs, "max_pairs_reached"),
             (remaining <= 1e-6, "capital_exhausted"),
             (asset <= 1e-6, "asset_cap_reached"),
-            (venue <= 1e-6, "venue_cap_reached"),
+            (!split && venue <= 1e-6, "venue_cap_reached"),
+            (split && long <= 1e-6, "long_venue_cap_reached"),
+            (split && short <= 1e-6, "short_venue_cap_reached"),
         ] {
             if reached {
                 candidate.reasons.push(reason);
@@ -248,6 +283,8 @@ pub fn allocate_portfolio(
         let r = evaluate_carry(a, &cfg.eval(notional))?;
         allocated += notional;
         *assets.entry(candidate.canonical_asset.clone()).or_default() += notional;
+        *long_venues.entry(a.long_venue.clone()).or_default() += notional;
+        *short_venues.entry(a.short_venue.clone()).or_default() += notional;
         for v in [&a.long_venue, &a.short_venue] {
             *venues.entry(v.clone()).or_default() += notional;
         }
@@ -344,7 +381,7 @@ pub fn allocate_portfolio(
         total_round_trip_cost_usd:cost,total_gross_funding_usd:gross,total_net_carry_usd:net,
         portfolio_net_return_pct:pct(net),deployed_net_return_pct:deployed,portfolio_net_apr_pct:portfolio_apr,
         deployed_net_apr_pct:deployed_apr,portfolio_max_carry_dd_bps:dd,daily_carry_sharpe_ann:carry_sharpe(&curve,capital),
-        asset_exposure:exposure(assets),venue_exposure:exposure(venues),allocations,daily_curve:curve,excluded,
+        asset_exposure:exposure(assets),venue_exposure:exposure(venues),long_venue_exposure:exposure(long_venues),short_venue_exposure:exposure(short_venues),allocations,daily_curve:curve,excluded,
         return_scope:"Settled funding carry only. Returns and consistency ratio exclude price-basis mark-to-market.",
     })
 }
@@ -462,7 +499,9 @@ impl PortfolioReport {
         out.push_str("\n## Asset & Venue Exposure\n\n| Scope | Name | USD | Capital % |\n|---|---|---:|---:|\n");
         for (scope, rows) in [
             ("Asset", &self.asset_exposure),
-            ("Venue", &self.venue_exposure),
+            ("Venue combined", &self.venue_exposure),
+            ("Venue long", &self.long_venue_exposure),
+            ("Venue short", &self.short_venue_exposure),
         ] {
             for (name, r) in rows {
                 writeln!(
@@ -573,6 +612,52 @@ mod tests {
         assert!(r.daily_carry_sharpe_ann.is_some());
         assert_eq!(r.csv().lines().count(), 3);
         assert!(r.csv_path.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn split_caps_release_spot_custody_budget_and_limit_each_short() -> Result<()> {
+        let archives = [
+            pair("BTC", "ondo_spot", "aster", 0.015),
+            pair("ETH", "ondo_spot", "aster", 0.014),
+            pair("SOL", "ondo_spot", "aster", 0.013),
+            pair("NVDA", "ondo_spot", "lighter", 0.012),
+            pair("MU", "ondo_spot", "lighter", 0.011),
+            pair("GOOGL", "ondo_spot", "ondo_perp", 0.010),
+            pair("AAPL", "ondo_spot", "bitget_perp", 0.009),
+            pair("SPY", "ondo_spot", "gate_perp", 0.008),
+        ];
+        let cfg = PortfolioConfig {
+            max_long_venue_pct: Some(100.),
+            max_short_venue_pct: Some(35.),
+            ..PortfolioConfig::default()
+        };
+        let r = allocate_portfolio(&archives, &cfg)?;
+        assert_eq!(r.long_venue_exposure["ondo_spot"].pct_of_capital, 100.);
+        assert_eq!(r.short_venue_exposure["aster"].pct_of_capital, 35.);
+        assert_eq!(r.short_venue_exposure["lighter"].pct_of_capital, 35.);
+        assert!(r
+            .excluded
+            .iter()
+            .any(|e| e.reasons.contains(&"short_venue_cap_reached")));
+        assert!(r
+            .excluded
+            .iter()
+            .any(|e| e.reasons.contains(&"long_venue_cap_reached")));
+        for invalid in [0., -1., 101., f64::NAN, f64::INFINITY] {
+            for options in [
+                PortfolioConfig {
+                    max_long_venue_pct: Some(invalid),
+                    ..cfg.clone()
+                },
+                PortfolioConfig {
+                    max_short_venue_pct: Some(invalid),
+                    ..cfg.clone()
+                },
+            ] {
+                assert!(allocate_portfolio(&archives, &options).is_err());
+            }
+        }
         Ok(())
     }
 

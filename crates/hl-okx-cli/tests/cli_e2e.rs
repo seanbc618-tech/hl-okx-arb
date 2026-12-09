@@ -1775,7 +1775,13 @@ fn global_portfolio_replays_offline_and_validates_before_output() {
             .arg("--reports-dir")
             .arg(&dest);
         if export {
-            cmd.arg("--export-csv");
+            cmd.args([
+                "--export-csv",
+                "--max-long-venue-pct",
+                "100",
+                "--max-short-venue-pct",
+                "35",
+            ]);
         }
         let out = run(&mut cmd);
         success(&out);
@@ -1783,6 +1789,15 @@ fn global_portfolio_replays_offline_and_validates_before_output() {
         assert_eq!(doc["allocated_capital_usd"], 25_000.);
         assert!((doc["total_net_carry_usd"].as_f64().unwrap() - 50.).abs() < 1e-9);
         assert_eq!(doc["orders_submitted"], false);
+        assert_eq!(
+            doc["long_venue_exposure"]["ondo_spot"]["pct_of_capital"],
+            25.0
+        );
+        assert_eq!(doc["short_venue_exposure"]["aster"]["pct_of_capital"], 25.0);
+        if export {
+            assert_eq!(doc["config"]["max_long_venue_pct"], 100.0);
+            assert_eq!(doc["config"]["max_short_venue_pct"], 35.0);
+        }
         let dir = Path::new(doc["report_dir"].as_str().unwrap());
         assert!(dir.join("global_portfolio.json").is_file());
         assert!(fs::read_to_string(dir.join("global_portfolio.md"))
@@ -1793,6 +1808,8 @@ fn global_portfolio_replays_offline_and_validates_before_output() {
     let rejected = temp.0.join("rejected");
     for (flag, value, error) in [
         ("--capital-usd", "0", "capital-usd"),
+        ("--max-long-venue-pct", "0", "max-long-venue-pct"),
+        ("--max-short-venue-pct", "101", "max-short-venue-pct"),
         ("--max-per-asset-pct", "120", "max-per-asset-pct"),
     ] {
         refusal(

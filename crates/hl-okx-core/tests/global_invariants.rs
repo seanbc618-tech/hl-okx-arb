@@ -602,3 +602,146 @@ fn index_divergence_symmetry_and_threshold() -> Result<()> {
     assert!(flagged > 0 && clear > 0);
     Ok(())
 }
+
+#[test]
+fn portfolio_allocation_conservation_and_cap_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::{
+            carry::{CarryArchive, FundingPoint},
+            portfolio::{allocate_portfolio, PortfolioConfig},
+        },
+        timeutil::{DAY_MS, HOUR_MS},
+    };
+    let assets = ["BTC", "ETH", "SOL", "NVDA", "MU"];
+    let venues = ["aster", "lighter", "okx_perp", "ondo_perp", "hl_perp"];
+    for scenario in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(scenario));
+        let mut archives = Vec::new();
+        let mut keys = BTreeSet::new();
+        let count = 1 + rng.choice(12) as usize;
+        while archives.len() < count {
+            let asset = assets[rng.choice(assets.len() as u64) as usize];
+            let long = venues[rng.choice(venues.len() as u64) as usize];
+            let short = venues[rng.choice(venues.len() as u64) as usize];
+            if long == short || !keys.insert((asset, long, short)) {
+                continue;
+            }
+            let mut funding = || {
+                let bias = rng.range(-0.0015, 0.0015);
+                (0..12)
+                    .map(|i| FundingPoint {
+                        ts_ms: i * 4 * HOUR_MS + rng.choice(1000) as i64,
+                        rate: bias + rng.range(-0.001, 0.001),
+                    })
+                    .collect()
+            };
+            archives.push(CarryArchive {
+                canonical_asset: asset.into(),
+                long_venue: long.into(),
+                short_venue: short.into(),
+                long_symbol: asset.into(),
+                short_symbol: asset.into(),
+                start_ms: 0,
+                end_ms: 2 * DAY_MS,
+                days: 2,
+                long_funding: funding(),
+                short_funding: funding(),
+                long_taker_bps: rng.range(0., 8.),
+                short_taker_bps: rng.range(0., 8.),
+            });
+        }
+        let cfg = PortfolioConfig {
+            capital_usd: rng.range(1000., 200_000.),
+            extra_slip_bps: rng.range(0., 10.),
+            max_per_asset_pct: rng.range(10., 100.),
+            max_per_venue_pct: rng.range(15., 100.),
+            max_long_venue_pct: (scenario & 1 != 0).then(|| rng.range(10., 100.)),
+            max_short_venue_pct: (scenario & 2 != 0).then(|| rng.range(10., 100.)),
+            max_pairs: 1 + rng.choice(12) as usize,
+            min_net_apr_pct: rng.range(-10., 20.),
+            max_carry_dd_bps: rng.range(5., 100.),
+            export_csv: false,
+        };
+        let r = allocate_portfolio(&archives, &cfg)?;
+        let close =
+            |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "scenario {scenario}: {a} != {b}");
+        close(r.allocated_capital_usd + r.idle_capital_usd, r.capital_usd);
+        assert!((0. ..=cfg.capital_usd + 1e-6).contains(&r.allocated_capital_usd));
+        assert!(r.allocations.len() <= cfg.max_pairs);
+        assert!(r
+            .asset_exposure
+            .values()
+            .all(|e| e.pct_of_capital <= cfg.max_per_asset_pct + 1e-6));
+        if cfg.max_long_venue_pct.is_none() && cfg.max_short_venue_pct.is_none() {
+            assert!(r
+                .venue_exposure
+                .values()
+                .all(|e| e.pct_of_capital <= cfg.max_per_venue_pct + 1e-6));
+        } else {
+            for (exposure, cap) in [
+                (&r.long_venue_exposure, cfg.max_long_venue_pct),
+                (&r.short_venue_exposure, cfg.max_short_venue_pct),
+            ] {
+                assert!(exposure
+                    .values()
+                    .all(|e| e.pct_of_capital <= cap.unwrap_or(cfg.max_per_venue_pct) + 1e-6));
+            }
+        }
+        for a in &r.allocations {
+            assert!(a.net_apr_pct >= cfg.min_net_apr_pct - 1e-9);
+            assert!(a.max_carry_drawdown_bps <= cfg.max_carry_dd_bps + 1e-9);
+        }
+        close(
+            r.allocations.iter().map(|a| a.notional_usd).sum(),
+            r.allocated_capital_usd,
+        );
+        close(
+            r.long_venue_exposure.values().map(|e| e.usd).sum(),
+            r.allocated_capital_usd,
+        );
+        close(
+            r.short_venue_exposure.values().map(|e| e.usd).sum(),
+            r.allocated_capital_usd,
+        );
+        close(
+            r.venue_exposure.values().map(|e| e.usd).sum(),
+            2. * r.allocated_capital_usd,
+        );
+        close(
+            r.allocations.iter().map(|a| a.net_carry_usd).sum(),
+            r.total_net_carry_usd,
+        );
+        close(
+            r.allocations.iter().map(|a| a.gross_funding_usd).sum(),
+            r.total_gross_funding_usd,
+        );
+        close(
+            r.allocations.iter().map(|a| a.round_trip_cost_usd).sum(),
+            r.total_round_trip_cost_usd,
+        );
+        close(
+            r.total_gross_funding_usd - r.total_round_trip_cost_usd,
+            r.total_net_carry_usd,
+        );
+        close(
+            r.daily_curve.last().unwrap().cumulative_net_usd,
+            r.total_net_carry_usd,
+        );
+        close(
+            r.daily_curve.iter().map(|d| d.daily_gross_usd).sum(),
+            r.total_gross_funding_usd,
+        );
+        for i in (1..archives.len()).rev() {
+            archives.swap(i, rng.choice((i + 1) as u64) as usize);
+        }
+        let shuffled = allocate_portfolio(&archives, &cfg)?;
+        assert_eq!(
+            serde_json::to_vec(&r)?,
+            serde_json::to_vec(&shuffled)?,
+            "scenario {scenario}"
+        );
+        archives[0].canonical_asset = "SKHYNIX".into();
+        assert!(allocate_portfolio(&archives, &cfg).is_err());
+    }
+    Ok(())
+}

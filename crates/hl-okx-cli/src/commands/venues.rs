@@ -462,6 +462,10 @@ pub(crate) struct GlobalPortfolioArgs {
     max_per_asset_pct: f64,
     #[arg(long, default_value_t = 40.0, allow_negative_numbers = true)]
     max_per_venue_pct: f64,
+    #[arg(long, allow_negative_numbers = true)]
+    max_long_venue_pct: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_short_venue_pct: Option<f64>,
     #[arg(long, default_value_t = 8)]
     max_pairs: usize,
     #[arg(long, default_value_t = 3.0, allow_negative_numbers = true)]
@@ -481,6 +485,8 @@ pub(crate) fn global_portfolio(args: GlobalPortfolioArgs) -> Result<i32> {
         extra_slip_bps: args.extra_slip_bps,
         max_per_asset_pct: args.max_per_asset_pct,
         max_per_venue_pct: args.max_per_venue_pct,
+        max_long_venue_pct: args.max_long_venue_pct,
+        max_short_venue_pct: args.max_short_venue_pct,
         max_pairs: args.max_pairs,
         min_net_apr_pct: args.min_net_apr_pct,
         max_carry_dd_bps: args.max_carry_dd_bps,
