@@ -1,7 +1,7 @@
 //! Batch settled-funding carry evaluation and reusable archive bundles.
 use super::carry::{
-    evaluate_carry, fetch_leg, venue_fee, CarryArchive, CarryEvalConfig, CarryReport, CarryRequest,
-    FundingPoint,
+    evaluate_carry, venue_fee, CarryArchive, CarryEvalConfig, CarryReport, CarryRequest,
+    FundingClient, FundingPoint,
 };
 use crate::{
     download::report_directory, http::PublicClient, paper::runtime::csv_row,
@@ -335,6 +335,7 @@ pub fn run_carry_matrix(
     } else {
         let pairs = plan(cfg, options, Utc::now().timestamp_millis())?;
         let client = PublicClient::new()?;
+        let funding = FundingClient::new(&client);
         let spot = pairs.iter().any(|a| a.long_venue == "ondo_spot").then(|| {
             client
                 .get_json(
@@ -353,7 +354,7 @@ pub fn run_carry_matrix(
                 ensure!(listed.contains(symbol), "not listed on ondo_spot");
                 Ok(Vec::new())
             } else {
-                fetch_leg(&client, venue, symbol, start, end)
+                funding.fetch(venue, symbol, start, end)
             }
         })
     };

@@ -113,3 +113,11 @@ each venue–asset funding result, including failures. It checks Ondo Spot
 listings in one public request, sends viable archives to the single-pair carry
 evaluator, and ranks the resulting carry-only APRs. The archive bundle stores
 settlements and fetch-time skips for offline reproduction.
+
+The historical carry engine supports eleven venues for both commands.
+Ondo Spot is long-only. Historical perpetual legs are available on
+`ondo_perp`, `hl_hip3`, `hl_perp`, `aster`, `bitget_perp`, `gate_perp`,
+`lighter`, `bybit_perp`, `okx_perp`, and `deribit_perp`.
+A run shares a single cached Lighter market catalog across its legs.
+Lighter history converts signed hourly percentages to decimals, OKX prefers
+realized rates, and Deribit uses hourly interest.

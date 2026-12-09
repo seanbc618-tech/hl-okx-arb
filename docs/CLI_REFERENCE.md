@@ -115,7 +115,8 @@ fallback divergence are available as `reference_price_source` and
 
 Evaluate settled historical funding on constant USD notional. Live mode supports
 `ondo_spot` (long only), `ondo_perp`, `hl_hip3`, `hl_perp`, `aster`,
-`bitget_perp`, and `gate_perp`. The window is 1–90 days (default 14).
+`bitget_perp`, `gate_perp`, `lighter`, `bybit_perp`, `okx_perp`, and
+`deribit_perp`. The window is 1–90 days (default 14).
 Use `--hip3-dex` (default `xyz`) or `--long-symbol` and `--short-symbol`
 to select non-default exchange tickers.
 

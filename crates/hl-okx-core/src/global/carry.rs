@@ -118,6 +118,10 @@ pub(crate) fn venue_fee(venue: &str) -> Result<f64> {
         "ondo_perp" => 5.0,
         "hl_hip3" | "hl_perp" => 4.5,
         "aster" => 4.0,
+        "lighter" => 0.0,
+        "bybit_perp" => 5.5,
+        "okx_perp" => 5.0,
+        "deribit_perp" => 3.5,
         "gate_perp" => 7.5,
         _ => anyhow::bail!("unsupported carry venue {venue:?}"),
     })
@@ -325,7 +329,9 @@ impl CarryRequest {
                 "ondo_spot" => format!("{asset}-USDC"),
                 "ondo_perp" => format!("{asset}-USD.P"),
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
-                "aster" | "bitget_perp" => format!("{asset}USDT"),
+                "aster" | "bitget_perp" | "bybit_perp" => format!("{asset}USDT"),
+                "okx_perp" => format!("{asset}-USDT-SWAP"),
+                "deribit_perp" => format!("{asset}_USDC-PERPETUAL"),
                 "gate_perp" => format!("{asset}_USDT"),
                 _ => asset.clone(),
             })
@@ -360,6 +366,27 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
             ensure!(doc["code"] == "00000", "Bitget funding request failed");
             &doc["data"]
         }
+        "lighter" => {
+            ensure!(doc["code"] == 200, "Lighter funding request failed");
+            &doc["fundings"]
+        }
+        "bybit_perp" => {
+            ensure!(
+                doc["retCode"] == 0,
+                "Bybit funding request failed: {}",
+                doc["retMsg"]
+            );
+            &doc["result"]["list"]
+        }
+        "okx_perp" => {
+            ensure!(
+                doc["code"] == "0",
+                "OKX funding request failed: {}",
+                doc["msg"]
+            );
+            &doc["data"]
+        }
+        "deribit_perp" => &doc["result"],
         _ => doc,
     };
     rows.as_array()
@@ -374,17 +401,34 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
                 "gate_perp" => integer(&row["t"])?
                     .checked_mul(1000)
                     .context("Gate timestamp overflow")?,
-                "aster" | "bitget_perp" => integer(&row["fundingTime"])?,
+                "aster" | "bitget_perp" | "okx_perp" => integer(&row["fundingTime"])?,
+                "bybit_perp" => integer(&row["fundingRateTimestamp"])?,
+                "deribit_perp" => integer(&row["timestamp"])?,
+                "lighter" => integer(&row["timestamp"])?
+                    .checked_mul(1000)
+                    .context("Lighter timestamp overflow")?,
                 _ => integer(&row["time"])?,
             };
-            let rate = number(
-                &row[if venue == "gate_perp" {
-                    "r"
-                } else {
-                    "fundingRate"
-                }],
-            )
-            .context("missing or non-finite funding rate")?;
+            let rate_value = match venue {
+                "gate_perp" => &row["r"],
+                "lighter" => &row["rate"],
+                "deribit_perp" => &row["interest_1h"],
+                "okx_perp"
+                    if !row["realizedRate"].is_null()
+                        && row["realizedRate"].as_str() != Some("") =>
+                {
+                    &row["realizedRate"]
+                }
+                _ => &row["fundingRate"],
+            };
+            let mut rate = number(rate_value).context("missing or non-finite funding rate")?;
+            if venue == "lighter" && rate != 0.0 {
+                rate = match row["direction"].as_str() {
+                    Some("long") => rate.abs() / 100.0,
+                    Some("short") => -rate.abs() / 100.0,
+                    _ => anyhow::bail!("unknown Lighter funding direction at {ts_ms}"),
+                };
+            }
             Ok(FundingPoint { ts_ms, rate })
         })
         .collect()
@@ -404,7 +448,7 @@ fn integer(value: &Value) -> Result<i64> {
         .context("invalid funding timestamp")
 }
 
-pub(crate) fn fetch_leg(
+fn fetch_legacy_leg(
     client: &PublicClient,
     venue: &str,
     symbol: &str,
@@ -506,6 +550,142 @@ pub(crate) fn fetch_leg(
     anyhow::bail!("{venue} funding pagination exceeded 500 pages")
 }
 
+const LIGHTER_ROOT: &str = "https://mainnet.zklighter.elliot.ai/api/v1";
+
+fn lighter_markets(doc: &Value) -> Result<BTreeMap<String, u64>> {
+    ensure!(doc["code"] == 200, "Lighter market discovery failed");
+    Ok(doc["order_book_details"]
+        .as_array()
+        .context("missing Lighter market list")?
+        .iter()
+        .filter(|row| row["market_type"] == "perp" && row["status"] == "active")
+        .filter_map(|row| {
+            Some((
+                row["symbol"].as_str()?.to_ascii_uppercase(),
+                row["market_id"].as_u64()?,
+            ))
+        })
+        .collect())
+}
+
+pub(crate) struct FundingClient<'a> {
+    client: &'a PublicClient,
+    lighter: std::cell::OnceCell<Result<BTreeMap<String, u64>>>,
+}
+
+impl<'a> FundingClient<'a> {
+    pub(crate) fn new(client: &'a PublicClient) -> Self {
+        Self {
+            client,
+            lighter: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn fetch(
+        &self,
+        venue: &str,
+        symbol: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<Vec<FundingPoint>> {
+        let get = |url: &str| self.client.get_json(url, Duration::from_secs(15));
+        let market_id = match venue {
+            "lighter" => {
+                let markets = self.lighter.get_or_init(|| {
+                    get(&format!("{LIGHTER_ROOT}/orderBookDetails"))
+                        .and_then(|doc| lighter_markets(&doc))
+                });
+                Some(
+                    *markets
+                        .as_ref()
+                        .map_err(|err| anyhow::anyhow!("{err:#}"))?
+                        .get(&symbol.to_ascii_uppercase())
+                        .context("not listed on lighter")?,
+                )
+            }
+            "bybit_perp" | "okx_perp" | "deribit_perp" => None,
+            _ => return fetch_legacy_leg(self.client, venue, symbol, start, end),
+        };
+        fetch_additional(venue, symbol, market_id, start..end, get)
+    }
+}
+
+fn fetch_additional(
+    venue: &str,
+    symbol: &str,
+    market_id: Option<u64>,
+    window: std::ops::Range<i64>,
+    mut get: impl FnMut(&str) -> Result<Value>,
+) -> Result<Vec<FundingPoint>> {
+    const HOUR: i64 = crate::timeutil::HOUR_MS;
+    let mut result = Vec::new();
+    let mut cursor = window.start;
+    let mut before = window.end;
+    let mut after = None;
+    for page in 1..=500 {
+        // Leave room below the 500-row limit even for inclusive endpoints.
+        let chunk_end = (cursor
+            + if venue == "lighter" {
+                499 * HOUR
+            } else {
+                7 * DAY_MS
+            })
+        .min(window.end);
+        let url = match venue {
+            "lighter" => {
+                let id = market_id.context("missing Lighter market ID")?;
+                let start_s = cursor.div_euclid(1000);
+                let end_s = (chunk_end - 1).div_euclid(1000);
+                let count = (end_s - start_s) / 3600 + 1;
+                format!("{LIGHTER_ROOT}/fundings?market_id={id}&resolution=1h&start_timestamp={start_s}&end_timestamp={end_s}&count_back={count}")
+            }
+            "deribit_perp" => format!("https://www.deribit.com/api/v2/public/get_funding_rate_history?instrument_name={symbol}&start_timestamp={cursor}&end_timestamp={}", chunk_end - 1),
+            "bybit_perp" => format!("https://api.bybit.com/v5/market/funding/history?category=linear&symbol={symbol}&startTime={}&endTime={}&limit=200",window.start,before - 1),
+            "okx_perp" => {
+                let suffix = after.map_or_else(String::new, |ts| format!("&after={ts}"));
+                format!("https://www.okx.com/api/v5/public/funding-rate-history?instId={symbol}&limit=100{suffix}")
+            }
+            _ => anyhow::bail!("unsupported funding venue {venue}"),
+        };
+        let events = parse_page(venue, &get(&url)?)
+            .with_context(|| format!("{venue} funding page {page}"))?;
+        let oldest = events.iter().map(|point| point.ts_ms).min();
+        let chunked = matches!(venue, "lighter" | "deribit_perp");
+        result.extend(events.into_iter().filter(|point| {
+            if chunked {
+                (cursor..chunk_end).contains(&point.ts_ms)
+            } else {
+                window.contains(&point.ts_ms)
+            }
+        }));
+        if chunked {
+            cursor = chunk_end;
+            if cursor == window.end {
+                return Ok(result);
+            }
+        } else {
+            let Some(oldest) = oldest else {
+                return Ok(result);
+            };
+            if oldest <= window.start {
+                return Ok(result);
+            }
+            let upper = if venue == "bybit_perp" {
+                Some(before)
+            } else {
+                after
+            };
+            ensure!(
+                upper.is_none_or(|prev| oldest < prev),
+                "{venue} funding pagination did not advance"
+            );
+            before = oldest;
+            after = Some(oldest);
+        }
+    }
+    anyhow::bail!("{venue} funding pagination exceeded 500 pages")
+}
+
 /// Choose live public retrieval or offline archive replay.
 pub enum CarrySource<'a> {
     Live(&'a CarryRequest),
@@ -533,15 +713,14 @@ pub fn run_carry(
         CarrySource::Live(request) => {
             let mut archive = request.prepare(cfg, Utc::now().timestamp_millis())?;
             let client = PublicClient::new()?;
-            archive.long_funding = fetch_leg(
-                &client,
+            let funding = FundingClient::new(&client);
+            archive.long_funding = funding.fetch(
                 &archive.long_venue,
                 &archive.long_symbol,
                 archive.start_ms,
                 archive.end_ms,
             )?;
-            archive.short_funding = fetch_leg(
-                &client,
+            archive.short_funding = funding.fetch(
                 &archive.short_venue,
                 &archive.short_symbol,
                 archive.start_ms,
@@ -697,6 +876,111 @@ mod tests {
             assert_eq!(points[0].rate, -0.001, "{venue}");
         }
         assert!(parse_page("aster", &json!([{"fundingTime":1000,"fundingRate":"NaN"}])).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn new_venue_rates_use_settlement_units_and_direction() -> Result<()> {
+        let lighter = json!({"code":200,"fundings":[
+            {"timestamp":1,"rate":"-0.0037","direction":"long"},
+            {"timestamp":2,"rate":"0.0037","direction":"short"},
+            {"timestamp":3,"rate":0}
+        ]});
+        let points = parse_page("lighter", &lighter)?;
+        assert_eq!(
+            points.iter().map(|p| p.ts_ms).collect::<Vec<_>>(),
+            [1000, 2000, 3000]
+        );
+        assert_eq!(
+            points.iter().map(|p| p.rate).collect::<Vec<_>>(),
+            [0.0037 / 100., -0.0037 / 100., 0.]
+        );
+        assert!(parse_page(
+            "lighter",
+            &json!({"code":200,"fundings":[{"timestamp":1,"rate":"1","direction":"unknown"}]})
+        )
+        .is_err());
+        assert_eq!(venue_fee("lighter")?, 0.);
+        let markets = lighter_markets(&json!({"code":200,"order_book_details":[
+            {"symbol":"Nvda","market_id":110,"market_type":"perp","status":"active"},
+            {"symbol":"BTC","market_id":9,"market_type":"spot","status":"active"}
+        ]}))?;
+        assert_eq!(markets, BTreeMap::from([("NVDA".into(), 110)]));
+        for (venue, doc, expected) in [
+            (
+                "bybit_perp",
+                json!({"retCode":0,"result":{"list":[{"fundingRateTimestamp":"1000","fundingRate":"0.0000247"}]}}),
+                0.0000247,
+            ),
+            (
+                "okx_perp",
+                json!({"code":"0","data":[{"fundingTime":"1000","realizedRate":"-0.0000067","fundingRate":"0.1"}]}),
+                -0.0000067,
+            ),
+            (
+                "okx_perp",
+                json!({"code":"0","data":[{"fundingTime":"1000","realizedRate":"","fundingRate":"0.1"}]}),
+                0.1,
+            ),
+            (
+                "deribit_perp",
+                json!({"result":[{"timestamp":1000,"interest_1h":-2.06978e-6,"interest_8h":-2.32228e-6}]}),
+                -2.06978e-6,
+            ),
+        ] {
+            let points = parse_page(venue, &doc)?;
+            assert_eq!((points[0].ts_ms, points[0].rate), (1000, expected));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn new_venue_pagination_covers_long_windows_and_rejects_repeated_cursors() -> Result<()> {
+        let hour = crate::timeutil::HOUR_MS;
+        for (venue, hours, id, pages) in [
+            ("lighter", 499, Some(110), 2),
+            ("deribit_perp", 168, None, 5),
+        ] {
+            let mut calls = 0;
+            let result = fetch_additional(venue, "NVDA", id, 0..720 * hour, |url| {
+                let start = calls * hours * hour;
+                calls += 1;
+                if venue == "lighter" {
+                    assert!(url.contains(&format!("start_timestamp={}&", start / 1000)));
+                    Ok(
+                        json!({"code":200,"fundings":[{"timestamp":start/1000,"rate":"0","direction":null}]}),
+                    )
+                } else {
+                    assert!(url.contains(&format!("start_timestamp={start}&")));
+                    Ok(json!({"result":[{"timestamp":start,"interest_1h":0}]}))
+                }
+            })?;
+            assert_eq!(calls, pages);
+            assert_eq!(result.len() as i64, pages);
+        }
+        for venue in ["bybit_perp", "okx_perp"] {
+            let mut calls = 0;
+            let response = |timestamp| {
+                if venue == "bybit_perp" {
+                    json!({"retCode":0,"result":{"list":[{"fundingRateTimestamp":timestamp,"fundingRate":"0.1"}]}})
+                } else {
+                    json!({"code":"0","data":[{"fundingTime":timestamp,"fundingRate":"0.1"}]})
+                }
+            };
+            let points = fetch_additional(venue, "BTC", None, 0..100, |url| {
+                calls += 1;
+                if calls == 2 {
+                    assert!(url.contains(if venue == "bybit_perp" {
+                        "endTime=49"
+                    } else {
+                        "after=50"
+                    }));
+                }
+                Ok(response(if calls == 1 { 50 } else { 0 }))
+            })?;
+            assert_eq!(points.iter().map(|p| p.ts_ms).collect::<Vec<_>>(), [50, 0]);
+            assert!(fetch_additional(venue, "BTC", None, 0..100, |_| Ok(response(50))).is_err());
+        }
         Ok(())
     }
 
