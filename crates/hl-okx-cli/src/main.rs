@@ -28,6 +28,8 @@ enum Cmd {
     GlobalScan(global::GlobalScanArgs),
     /// List registered global venue capabilities and optionally probe public RTT.
     GlobalVenues(global::GlobalVenuesArgs),
+    /// Replay recorded global L2 observations as an offline shadow portfolio.
+    GlobalShadow(global::GlobalShadowArgs),
     /// Evaluate historical settled global funding carry.
     GlobalCarry(global::GlobalCarryArgs),
     /// Rank historical settled funding across assets and venues.
@@ -183,6 +185,7 @@ fn main() -> Result<()> {
     let code = match Cli::parse().cmd {
         Cmd::GlobalScan(args) => global::global_scan(args),
         Cmd::GlobalVenues(args) => global::global_venues(args),
+        Cmd::GlobalShadow(args) => global::global_shadow(args),
         Cmd::GlobalCarry(args) => global::global_carry(args),
         Cmd::GlobalCarryMatrix(args) => global::global_carry_matrix(args),
         Cmd::GlobalPortfolio(args) => global::global_portfolio(args),

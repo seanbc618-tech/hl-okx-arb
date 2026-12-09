@@ -140,3 +140,8 @@ legacy venue handlers in `commands/venues.rs`. `global/catalog.rs` joins
 adapter metadata with historical carry and candle support. Its offline path
 constructs no HTTP client. Opt-in RTT runs probe each selected venue or
 HIP-3 builder independently.
+
+`global/shadow.rs` consumes recorded global-watch observations in timestamp
+order. It sizes entries against observed L2 depth and remaining risk budgets,
+marks spread PnL and indicative funding, and latches the drawdown gate.
+Replay constructs no HTTP client and cannot submit orders.

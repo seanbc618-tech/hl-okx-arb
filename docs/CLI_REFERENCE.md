@@ -213,3 +213,23 @@ instrument-specific quotes.
 adapter's HTTP work and parsing. `--samples` accepts 1–10 (default 3).
 Percentiles use nearest rank over successful samples. With `--reports-dir`,
 the command saves `global_venues.json` and `global_venues.md`.
+
+## `global-shadow`
+
+Replay one or more recorded global-watch sessions offline via repeatable
+`--input`. Accepts JSONL files or directories containing
+`global_watch_samples.jsonl` (the watcher output) or `global_watch_events.jsonl`.
+
+```sh
+./paper/run.sh global-shadow --input /tmp/watch/run_EXAMPLE --max-long-venue-pct 100 --max-short-venue-pct 35 --reports-dir /tmp/shadow --export-csv
+```
+
+Defaults are $100,000 capital, 4 bps extra round-trip slippage, 25% per asset,
+40% combined per venue and eight positions. Setting either side cap applies
+independent caps, with the unspecified side using the combined cap value.
+Entry requires verified depth, at least 5% indicative APR and at most 168
+hours to fee breakeven. The default exit APR is 0% and the sticky drawdown
+threshold is 2%. `--allow-market-hours-warning` permits the separate
+market-hours flag, while comparability warning tags still block entry and
+trigger exits. Funding is indicative and gaps over one hour are skipped.
+Reports include JSON, Markdown, events JSONL and optional equity CSV.

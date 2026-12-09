@@ -10,6 +10,7 @@ pub mod report;
 pub mod risk;
 pub mod scan;
 pub mod scoring;
+pub mod shadow;
 pub mod venues;
 pub mod watch;
 

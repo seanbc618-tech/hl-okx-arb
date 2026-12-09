@@ -401,3 +401,64 @@ pub(crate) fn global_venues(args: GlobalVenuesArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalShadowArgs {
+    #[arg(long, required = true)]
+    input: Vec<PathBuf>,
+    #[arg(long, default_value_t = 100_000.0, allow_negative_numbers = true)]
+    capital_usd: f64,
+    #[arg(long, default_value_t = 4.0, allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long, default_value_t = 25.0, allow_negative_numbers = true)]
+    max_per_asset_pct: f64,
+    #[arg(long, default_value_t = 40.0, allow_negative_numbers = true)]
+    max_per_venue_pct: f64,
+    #[arg(long, allow_negative_numbers = true)]
+    max_long_venue_pct: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_short_venue_pct: Option<f64>,
+    #[arg(long, default_value_t = 8)]
+    max_positions: usize,
+    #[arg(long, default_value_t = 5.0, allow_negative_numbers = true)]
+    min_entry_apr_pct: f64,
+    #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+    exit_apr_pct: f64,
+    #[arg(long, default_value_t = 168.0, allow_negative_numbers = true)]
+    max_breakeven_hours: f64,
+    #[arg(long, default_value_t = 2.0, allow_negative_numbers = true)]
+    max_drawdown_pct: f64,
+    #[arg(long)]
+    allow_market_hours_warning: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+    #[arg(long, requires = "reports_dir")]
+    export_csv: bool,
+}
+
+pub(crate) fn global_shadow(args: GlobalShadowArgs) -> Result<i32> {
+    use hl_okx_core::global::shadow::{run_global_shadow, ShadowConfig};
+    let options = ShadowConfig {
+        capital_usd: args.capital_usd,
+        extra_slip_bps: args.extra_slip_bps,
+        max_per_asset_pct: args.max_per_asset_pct,
+        max_per_venue_pct: args.max_per_venue_pct,
+        max_long_venue_pct: args.max_long_venue_pct,
+        max_short_venue_pct: args.max_short_venue_pct,
+        max_positions: args.max_positions,
+        min_entry_apr_pct: args.min_entry_apr_pct,
+        exit_apr_pct: args.exit_apr_pct,
+        max_breakeven_hours: args.max_breakeven_hours,
+        max_drawdown_pct: args.max_drawdown_pct,
+        allow_market_hours_warning: args.allow_market_hours_warning,
+        export_csv: args.export_csv,
+    };
+    let report = run_global_shadow(
+        &load_config(None)?,
+        &args.input,
+        &options,
+        args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}

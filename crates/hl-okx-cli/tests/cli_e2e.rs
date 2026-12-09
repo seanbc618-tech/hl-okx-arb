@@ -1965,3 +1965,60 @@ fn global_venues_offline_catalog_and_prevalidation() {
     .status
     .success());
 }
+
+#[test]
+fn global_shadow_two_sessions_replay_offline_and_validate_first() {
+    let temp = Temp::new();
+    let make = |ts, spread, apr| {
+        serde_json::json!({"ts_ms":ts,"ok":true,"venues_ok":2,"venues_total":2,
+        "verified":[{"canonical_asset":"BTC","asset_class":"crypto","kind":"perp_perp",
+        "long_venue":"lighter","short_venue":"aster","l2_verified":true,"l2_exec_spread_bps":spread,
+        "round_trip_fee_bps":6,"l2_net_spread_bps":spread-6,"l2_long_depth_usd":10000,
+        "l2_short_depth_usd":10000,"funding_edge_per_hour_bps":2,"indicative_funding_apr_pct":apr,
+        "market_hours_warning":false,"l2_fee_breakeven_hours":0}]})
+        .to_string()
+    };
+    let a = temp.write("global_watch_events.jsonl", &make(0, 20, 10));
+    let b = temp.0.join("second");
+    fs::create_dir(&b).unwrap();
+    fs::write(b.join("global_watch_samples.jsonl"), make(3_600_000, 0, -1)).unwrap();
+    let reports = temp.0.join("reports");
+    let mut prior = None;
+    for _ in 0..2 {
+        let out = run(cli()
+            .args(["global-shadow", "--input"])
+            .arg(&a)
+            .arg("--input")
+            .arg(&b)
+            .args(["--export-csv", "--reports-dir"])
+            .arg(&reports));
+        success(&out);
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["samples"], 2);
+        assert_eq!(doc["orders_submitted"], false);
+        assert_eq!(doc["final_equity_usd"], 100_012.);
+        let dir = Path::new(doc["report_dir"].as_str().unwrap());
+        let summary = fs::read_to_string(dir.join("global_shadow_summary.json")).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&summary).unwrap(), doc);
+        let current = (
+            summary.replace(dir.to_str().unwrap(), "<report_dir>"),
+            fs::read(dir.join("global_shadow_equity.csv")).unwrap(),
+            fs::read(dir.join("global_shadow_events.jsonl")).unwrap(),
+            fs::read(dir.join("global_shadow_report.md")).unwrap(),
+        );
+        if let Some(prior) = prior {
+            assert_eq!(prior, current);
+        }
+        prior = Some(current);
+    }
+    let rejected = temp.0.join("rejected");
+    refusal(
+        &run(cli()
+            .args(["global-shadow", "--input"])
+            .arg(temp.0.join("missing.jsonl"))
+            .args(["--capital-usd", "0", "--reports-dir"])
+            .arg(&rejected)),
+        "capital-usd",
+    );
+    assert!(!rejected.exists());
+}
