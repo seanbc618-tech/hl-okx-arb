@@ -10,6 +10,7 @@ use anyhow::{ensure, Context, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+const MAX_QUOTE_SKEW_MS: u64 = 60_000;
 const ROOT: &str = "https://api-contract.weex.com/capi/v3/market";
 pub struct WeexPerpAdapter;
 
@@ -28,6 +29,12 @@ fn parse(cfg: &Config, info: &Value, tickers: &Value, premiums: &Value) -> Resul
         let symbol = row["symbol"].as_str()?;
         let m = meta.get(symbol)?;
         let p = premium.get(symbol)?;
+        let ticker_ts = row["time"].as_i64()?;
+        let premium_ts = p["time"].as_i64()?;
+        // WEEX can serve old BBO and depth alongside a current premium index.
+        if ticker_ts <= 0 || premium_ts <= 0 || ticker_ts.abs_diff(premium_ts) > MAX_QUOTE_SKEW_MS {
+            return None;
+        }
         if m["contractType"] != "PERPETUAL" || m["forwardContractFlag"] != true
             || m["quoteAsset"] != "USDT" || m["marginAsset"] != "USDT" || m["baseAsset"] != base(symbol)? {
             return None;
@@ -40,7 +47,7 @@ fn parse(cfg: &Config, info: &Value, tickers: &Value, premiums: &Value) -> Resul
         q.funding_interval_hours = Some(positive(&p["collectCycle"])? / 60.);
         q.taker_bps = decimal_bps(&m["takerFeeRate"]);
         q.maker_bps = decimal_bps(&m["makerFeeRate"]);
-        q.ts_ms = row["time"].as_i64();
+        q.ts_ms = Some(ticker_ts);
         Some(q)
     })))
 }
@@ -77,13 +84,13 @@ mod tests {
     #[test]
     fn joins_bulk_quotes_and_does_not_scale_base_depth() -> Result<()> {
         let cfg = crate::config::load_config(None)?;
-        let assets = ["BTC","1000PEPE","CSOPSKHYNIX2S","SKHXTEST","SKHYTEST","ETH","SOL"];
+        let assets = ["BTC","1000PEPE","CSOPSKHYNIX2S","SKHXTEST","SKHYTEST","ETH","SOL","PI"];
         let info = json!({"symbols":assets.map(|a| json!({"symbol":format!("{a}USDT"),"contractType":"PERPETUAL",
             "forwardContractFlag":true,"quoteAsset":"USDT","marginAsset":"USDT","baseAsset":a,
             "contractVal":0.0001,"makerFeeRate":0.0002,"takerFeeRate":0.0008}))});
-        let ticks = json!(assets.map(|a| json!({"symbol":format!("{a}USDT"),"bidPrice":"47500",
+        let ticks = json!(assets.map(|a| json!({"symbol":format!("{a}USDT"),"time":if a=="PI" { 1782463135565_i64 } else { 1796796725698_i64 },"bidPrice":"47500",
             "askPrice":if a=="ETH" {"47400"} else {"47501"}})));
-        let premium = json!(assets.map(|a| json!({"symbol":format!("{a}USDT"),"markPrice":"47501",
+        let premium = json!(assets.map(|a| json!({"symbol":format!("{a}USDT"),"time":1796796725698_i64,"markPrice":"47501",
             "indexPrice":"47502","forecastFundingRate":"-0.0002","lastFundingRate":"0.0001",
             "collectCycle":if a=="SOL" {0} else {480}})));
         let quotes = parse(&cfg,&info,&ticks,&premium)?.quotes;
