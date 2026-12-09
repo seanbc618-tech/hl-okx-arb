@@ -44,7 +44,7 @@ fn capability(adapter: &dyn GlobalVenueAdapter) -> VenueCapability {
         supports_historical_basis_carry: basis,
         default_taker_fee_bps: id.default_taker_fee_bps(),
         notes: match venue_kind {
-            InstrumentKind::Spot => "Tokenized spot, long-only for carry with zero funding.",
+            InstrumentKind::Spot => "Spot, long-only for carry with zero funding.",
             InstrumentKind::Oracle => "Public oracle quotes without an L2 order book.",
             InstrumentKind::Perpetual if basis => {
                 "Historical settlements and public hourly candles."

@@ -33,6 +33,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "okx_spot",
     "bybit_spot",
     "gate_spot",
+    "bitget_spot",
+    "kucoin_spot",
     "kucoin_perp",
     "mexc_perp",
     "bingx_perp",
@@ -388,7 +390,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             );
             &doc["data"]
         }
-        "bitget_perp" => {
+        "bitget_perp" | "bitget_spot" => {
             ensure!(
                 doc["code"] == "00000",
                 "Bitget candle request failed: {}",
@@ -416,7 +418,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             ensure!(doc["code"] == 200, "Lighter candle request failed");
             &doc["c"]
         }
-        "kucoin_perp" => {
+        "kucoin_perp" | "kucoin_spot" => {
             ensure!(doc["code"] == "200000", "KuCoin candle request failed");
             &doc["data"]
         }
@@ -485,7 +487,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
                 );
                 Ok(point)
             }
-            "gate_spot" => close_point(&r[0], &r[2], true),
+            "gate_spot" | "kucoin_spot" => close_point(&r[0], &r[2], true),
             "extended_perp" => close_point(&r["T"], &r["c"], false),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
@@ -561,6 +563,8 @@ fn fetch_candles(
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={to}&limit=100"),
+            "bitget_spot"=>format!("https://api.bitget.com/api/v2/spot/market/history-candles?symbol={symbol}&granularity=1h&endTime={to}&limit=200"),
+            "kucoin_spot"=>format!("https://api.kucoin.com/api/v1/market/candles?type=1hour&symbol={symbol}&startAt={}&endAt={}",from/1000,to/1000),
             "bybit_spot"=>format!("https://api.bybit.com/v5/market/kline?category=spot&symbol={symbol}&interval=60&start={from}&end={last}&limit=200"),
             "gate_spot"=>format!("https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair={symbol}&interval=1h&from={}&to={}",from/1000,last/1000),
             "bybit_perp"=>format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval=60&start={from}&end={last}&limit=100"),
@@ -918,13 +922,16 @@ mod tests {
             "bingx_perp" => {
                 json!({"code":0,"data":times.iter().map(|t| json!({"time":t,"close":"101"})).collect::<Vec<_>>()})
             }
+            "kucoin_spot" => {
+                json!({"code":"200000","data":times.iter().rev().map(|t| json!([(t/1000).to_string(),"99","101","102","98","1","101"])).collect::<Vec<_>>()})
+            }
             "kucoin_perp" => json!({"code":"200000","data":positional}),
             "mexc_perp" => {
                 json!({"success":true,"code":0,"data":{"time":times.iter().map(|t| t/1000).collect::<Vec<_>>(),"close":closes}})
             }
             "aster" | "binance_perp" | "binance_spot" => json!(positional),
             "okx_perp" | "okx_spot" => json!({"code":"0","data":positional}),
-            "bitget_perp" => json!({"code":"00000","data":positional}),
+            "bitget_spot" | "bitget_perp" => json!({"code":"00000","data":positional}),
             "bybit_perp" | "bybit_spot" => json!({"retCode":0,"result":{"list":positional}}),
             "gate_spot" => json!(times
                 .iter()
@@ -1007,10 +1014,13 @@ mod tests {
                 calls += 1;
                 let times: Vec<_> = if venue == "bitget_perp" {
                     (from + HOUR_MS..=to).step_by(HOUR_MS as usize).collect()
+                } else if venue == "bitget_spot" {
+                    // The endpoint returns the trailing 200 opens before endTime.
+                    (to - 200 * HOUR_MS..to).step_by(HOUR_MS as usize).collect()
                 } else {
                     (from..to).step_by(HOUR_MS as usize).collect()
                 };
-                assert!(times.len() <= 100);
+                assert!(times.len() <= if venue == "bitget_spot" { 200 } else { 100 });
                 Ok(page(venue, times))
             })?;
             assert_eq!(calls, 23, "{venue}");

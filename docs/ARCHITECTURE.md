@@ -147,7 +147,7 @@ order. It sizes entries against observed L2 depth and remaining risk budgets,
 marks spread PnL and indicative funding, and latches the drawdown gate.
 Replay constructs no HTTP client and cannot submit orders.
 
-The adapter registry now includes 28 venues. WhiteBIT and WEEX use public bulk quotes,
+The adapter registry now includes 30 venues. WhiteBIT and WEEX use public bulk quotes,
 market-specific funding intervals in minutes, and decimal base-unit books. Extended joins public crypto perpetual
 market stats with hourly funding and base-unit depth. Bitfinex joins public
 derivatives status and tickers, with 8-hour funding and signed base-unit depth. Binance USDⓈ-M depth uses
@@ -183,7 +183,7 @@ KuCoin historical funding uses bounded millisecond windows. MEXC funding
 uses backward page traversal and its candle timestamps are in seconds. BingX
 uses bounded funding windows with signed decimal rates and converts hourly
 candle open timestamps to close timestamps. The historical registries cover
-23 carry venues and 21 basis venues. dYdX uses a descending ISO timestamp
+25 carry venues and 23 basis venues. dYdX uses a descending ISO timestamp
 cursor for settled funding. Backpack uses increasing offsets and interprets
 its timezone-less funding and candle timestamps as UTC. Extended funding uses bounded time windows
 and retains the exact millisecond settlement times. Kraken funding uses the
@@ -220,3 +220,6 @@ Binance, OKX, Bybit, and Gate spot use separate adapters and base-quantity L2 bo
 Instrument kind drives the common Spot long-only policy. Historical spot
 legs use public hourly closes with no funding requests or settlements.
 Gate Spot extracts the close from index 2 and requires the closed flag.
+Bitget Spot returns trailing hourly bars with millisecond opens, trimmed to
+each requested page. KuCoin Spot uses second timestamps and close column 2.
+The registry has seven spot venues, including six crypto spot venues.

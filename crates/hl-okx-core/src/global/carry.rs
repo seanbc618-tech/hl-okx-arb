@@ -119,6 +119,8 @@ pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "okx_spot",
     "bybit_spot",
     "gate_spot",
+    "bitget_spot",
+    "kucoin_spot",
     "ondo_perp",
     "hl_hip3",
     "hl_perp",
@@ -363,9 +365,9 @@ impl CarryRequest {
         let symbol = |venue: &str, override_symbol: &Option<String>| {
             override_symbol.clone().unwrap_or_else(|| match venue {
                 "ondo_spot" => format!("{asset}-USDC"),
-                "binance_spot" | "bybit_spot" => format!("{asset}USDT"),
+                "binance_spot" | "bybit_spot" | "bitget_spot" => format!("{asset}USDT"),
                 "gate_spot" => format!("{asset}_USDT"),
-                "okx_spot" => format!("{asset}-USDT"),
+                "okx_spot" | "kucoin_spot" => format!("{asset}-USDT"),
                 "ondo_perp" => format!("{asset}-USD.P"),
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
                 "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),

@@ -60,6 +60,8 @@ impl GlobalVenueId {
             | Self::BinanceSpot
             | Self::OkxSpot
             | Self::BybitSpot
+            | Self::BitgetSpot
+            | Self::KucoinSpot
             | Self::GateSpot => InstrumentKind::Spot,
             Self::Ostium => InstrumentKind::Oracle,
             _ => InstrumentKind::Perpetual,
@@ -189,6 +191,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "binance_perp"
             | "binance_spot"
             | "bybit_spot"
+            | "bitget_spot"
             | "weex_perp"
     ) && !(venue == "ostium" && classify_asset(base) == AssetClass::Fx)
     {
@@ -225,7 +228,9 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     let wrapped_underlying = match venue.as_str() {
         "mexc_perp" => base.strip_suffix("STOCK"),
         "bingx_perp" => ncsk_underlying(),
-        "bybit_spot" | "gate_spot" => base.strip_suffix("STOCK").or_else(ncsk_underlying),
+        "bybit_spot" | "gate_spot" | "bitget_spot" | "kucoin_spot" => {
+            base.strip_suffix("STOCK").or_else(ncsk_underlying)
+        }
         _ => None,
     };
     if leveraged_underlying.is_some_and(&banned) || wrapped_underlying.is_some_and(&banned) {
@@ -241,12 +246,18 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
-        ("okx_spot" | "bybit_spot" | "gate_spot" | "mexc_perp" | "weex_perp", "CAT") => {
-            "CAT.CRYPTO"
-        }
+        (
+            "okx_spot" | "bybit_spot" | "gate_spot" | "bitget_spot" | "kucoin_spot" | "mexc_perp"
+            | "weex_perp",
+            "CAT",
+        ) => "CAT.CRYPTO",
         ("kraken_perp", "SPX") => "SPX.CRYPTO",
         ("kraken_perp", "CVX") => "CVX.CRYPTO",
         ("bybit_spot", "AI") => "BYBIT.AI.SPOT",
+        ("bitget_spot", "AI") => "BITGET.AI.SPOT",
+        ("kucoin_spot", "AI") => "KUCOIN.AI.SPOT",
+        ("bitget_spot", "ON") => "BITGET.ON.SPOT",
+        ("kucoin_spot", "ON") => "KUCOIN.ON.SPOT",
         ("gate_spot", "AI") => "GATE.AI.SPOT",
         ("bybit_spot", "ON") => "BYBIT.ON.SPOT",
         ("gate_spot", "ON") => "GATE.ON.SPOT",
@@ -262,9 +273,21 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("mexc_perp", "JPY") => "JPYUSD",
         ("hl_hip3_xyz", "JPY") => "USDJPY",
 
-        ("binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot", "BB") => "BB.CRYPTO",
-        ("binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot", "SPX") => "SPX.CRYPTO",
-        ("binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot", "CVX") => "CVX.CRYPTO",
+        (
+            "binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot" | "bitget_spot"
+            | "kucoin_spot",
+            "BB",
+        ) => "BB.CRYPTO",
+        (
+            "binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot" | "bitget_spot"
+            | "kucoin_spot",
+            "SPX",
+        ) => "SPX.CRYPTO",
+        (
+            "binance_spot" | "okx_spot" | "bybit_spot" | "gate_spot" | "bitget_spot"
+            | "kucoin_spot",
+            "CVX",
+        ) => "CVX.CRYPTO",
 
         ("whitebit_perp" | "weex_perp", "BB") => "BB.CRYPTO",
         ("whitebit_perp" | "weex_perp", "CVX") => "CVX.CRYPTO",

@@ -497,7 +497,14 @@ mod tests {
     #[test]
     fn rejects_every_supported_spot_short_before_fetching() -> Result<()> {
         let cfg = crate::config::load_config(None)?;
-        for spot in ["binance_spot", "okx_spot", "bybit_spot", "gate_spot"] {
+        for spot in [
+            "binance_spot",
+            "okx_spot",
+            "bybit_spot",
+            "gate_spot",
+            "bitget_spot",
+            "kucoin_spot",
+        ] {
             let request = CarryMatrixConfig {
                 assets: vec!["BTC".into()],
                 long_venues: vec!["extended_perp".into()],
