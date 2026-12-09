@@ -403,8 +403,19 @@ impl CarryRequest {
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
                 "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),
                 "kucoin_perp" => format!("{}USDTM", if asset == "BTC" { "XBT" } else { &asset }),
-                "cryptocom_spot" => format!("{asset}_USD"),
-                "cryptocom_perp" => format!("{asset}USD-PERP"),
+                "cryptocom_spot" | "cryptocom_perp" => {
+                    let base = match asset.as_str() {
+                        "EDGE.DEFINITIVE" => "EDGE",
+                        "WEN.CRYPTO" if venue == "cryptocom_spot" => "WEN",
+                        "ADI.NETWORK" if venue == "cryptocom_spot" => "ADI",
+                        a => a,
+                    };
+                    if venue == "cryptocom_spot" {
+                        format!("{base}_USD")
+                    } else {
+                        format!("{base}USD-PERP")
+                    }
+                }
                 "htx_spot" => format!("{}usdt", asset.to_ascii_lowercase()),
                 "htx_perp" => format!("{asset}-USDT"),
                 "mexc_perp" => format!("{asset}_USDT"),

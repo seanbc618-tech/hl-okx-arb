@@ -329,7 +329,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("bitfinex_spot", "WHBT") => "WBT",
         ("mexc_spot", "COP") => "COP.MEXC",
         ("mexc_spot", "XP") => "XP.XPHERE",
-        ("mexc_spot", "WEN") => "WEN.CRYPTO",
+        ("mexc_spot" | "cryptocom_spot", "WEN") => "WEN.CRYPTO",
         ("bitfinex_spot" | "mexc_spot", "CAT") => "CAT.CRYPTO",
         ("bitfinex_spot" | "mexc_spot", "CVX") => "CVX.CRYPTO",
         ("bitfinex_spot" | "mexc_spot", "SPX") => "SPX.CRYPTO",
@@ -369,7 +369,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("gate_spot", "ON") => "GATE.ON.SPOT",
         // The same tickers also identify unrelated equity or crypto perpetuals.
         ("bitget_spot" | "kucoin_spot" | "mexc_spot" | "htx_spot", "ACN") => "ACN.AITECH",
-        ("kucoin_spot" | "mexc_spot", "ADI") => "ADI.NETWORK",
+        ("kucoin_spot" | "mexc_spot" | "cryptocom_spot", "ADI") => "ADI.NETWORK",
         ("kucoin_spot" | "mexc_spot" | "htx_spot", "ETN") => "ETN.ELECTRONEUM",
         ("kucoin_spot" | "mexc_spot", "EWT") => "EWT.ENERGYWEB",
         ("kucoin_spot" | "mexc_spot", "RIO") => "RIO.REALIO",
@@ -378,7 +378,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("bitget_spot", "RON") => "ON.REALITY",
         ("bitget_spot", "RT") => "T.REALITY",
         ("gate_spot", "BNC") => "BNC.BIFROST",
-        ("gate_spot", "EDGE") => "EDGE.DEFINITIVE",
+        ("gate_spot" | "cryptocom_spot" | "cryptocom_perp", "EDGE") => "EDGE.DEFINITIVE",
         ("gate_spot", "FLY") => "FLY.FLYTRADE",
         ("gate_spot", "MA") => "MA.MINDAI",
         ("gate_spot", "VT") => "VT.VTRADING",
@@ -586,6 +586,24 @@ impl GlobalScanConfig {
 
 #[cfg(test)]
 mod live_identity_tests {
+    #[test]
+    fn cryptocom_tokens_do_not_match_unrelated_markets() {
+        for (raw, venue, expected) in [
+            ("WEN_USD", "cryptocom_spot", "WEN.CRYPTO"),
+            ("ADI_USD", "cryptocom_spot", "ADI.NETWORK"),
+            ("EDGE_USD", "cryptocom_spot", "EDGE.DEFINITIVE"),
+            ("EDGEUSD-PERP", "cryptocom_perp", "EDGE.DEFINITIVE"),
+            ("WEN-USDT-SWAP", "okx_perp", "WEN"),
+            ("ADI-USDT", "htx_perp", "ADI"),
+            ("EDGEUSDT", "binance_perp", "EDGE"),
+        ] {
+            assert_eq!(
+                super::canonical_asset(raw, venue).as_deref(),
+                Some(expected)
+            );
+        }
+    }
+
     use super::*;
 
     #[test]
