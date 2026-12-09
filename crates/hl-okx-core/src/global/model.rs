@@ -62,6 +62,7 @@ impl GlobalVenueId {
             | Self::BybitSpot
             | Self::BitgetSpot
             | Self::KucoinSpot
+            | Self::HtxSpot
             | Self::MexcSpot
             | Self::BitfinexSpot
             | Self::CoinbaseSpot
@@ -227,6 +228,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "bitget_perp"
             | "binance_perp"
             | "binance_spot"
+            | "htx_spot"
             | "mexc_spot"
             | "bybit_spot"
             | "bitget_spot"
@@ -301,6 +303,12 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
+        ("htx_spot", "AI") => "HTX.AI.SPOT",
+        ("htx_spot", "ON") => "HTX.ON.SPOT",
+        ("htx_spot", "CAT") => "CAT.CRYPTO",
+        ("htx_spot" | "htx_perp", "SPX") => "SPX.CRYPTO",
+        ("htx_spot" | "htx_perp", "CVX") => "CVX.CRYPTO",
+        ("htx_spot" | "htx_perp", "BB") => "BB.CRYPTO",
         ("bitfinex_spot", "IOT") => "IOTA",
         ("bitfinex_spot", "DSH") => "DASH",
         ("bitfinex_spot", "ALG") => "ALGO",

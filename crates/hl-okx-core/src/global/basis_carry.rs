@@ -31,6 +31,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "binance_perp",
     "coinbase_spot",
     "mexc_spot",
+    "htx_spot",
+    "htx_perp",
     "bitfinex_spot",
     "binance_spot",
     "okx_spot",
@@ -373,6 +375,10 @@ fn close_point(time: &Value, price: &Value, seconds: bool) -> Result<CandlePoint
 
 fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
     let rows = match venue {
+        "htx_perp" | "htx_spot" => {
+            ensure!(doc["status"] == "ok", "HTX candle request failed");
+            &doc["data"]
+        }
         "dydx_perp" => &doc["candles"],
         "extended_perp" => {
             ensure!(doc["status"] == "OK", "Extended candle request failed");
@@ -494,6 +500,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             "coinbase_spot" => close_point(&r[0], &r[4], true),
             "gate_spot" | "kucoin_spot" => close_point(&r[0], &r[2], true),
             "extended_perp" => close_point(&r["T"], &r["c"], false),
+            "htx_perp" | "htx_spot" => close_point(&r["id"], &r["close"], true),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
             _ => close_point(&r[0], &r[4], false),
@@ -535,6 +542,22 @@ fn fetch_candle_pages(
     anyhow::bail!("candle pagination exceeded 32 pages")
 }
 
+fn validate_htx_spot_span(start: i64, end: i64) -> Result<()> {
+    ensure!(
+        end.saturating_sub(start) <= 83 * crate::timeutil::DAY_MS,
+        "HTX spot hourly candles support at most 83 days (2,000 recent bars)"
+    );
+    Ok(())
+}
+
+fn htx_spot_candles(doc: &Value, start: i64, end: i64, now: i64) -> Result<Vec<CandlePoint>> {
+    let mut candles = parse_candles("htx_spot", doc)?;
+    candles.retain(|p| (start..end).contains(&p.ts_ms) && p.ts_ms <= now);
+    candles.sort_by_key(|p| p.ts_ms);
+    candles.dedup_by_key(|p| p.ts_ms);
+    Ok(candles)
+}
+
 fn fetch_candles(
     client: &PublicClient,
     funding: &FundingClient<'_>,
@@ -544,6 +567,18 @@ fn fetch_candles(
     end: i64,
 ) -> Result<Vec<CandlePoint>> {
     const TIMEOUT: Duration = Duration::from_secs(15);
+    if venue == "htx_spot" {
+        validate_htx_spot_span(start, end)?;
+        let url = format!(
+            "https://api.huobi.pro/market/history/kline?symbol={symbol}&period=60min&size=2000"
+        );
+        return htx_spot_candles(
+            &client.get_json(&url, TIMEOUT)?,
+            start,
+            end,
+            Utc::now().timestamp_millis(),
+        );
+    }
     let id = if venue == "lighter" {
         Some(funding.lighter_market_id(symbol)?)
     } else {
@@ -564,6 +599,7 @@ fn fetch_candles(
             "extended_perp"=>format!("https://api.starknet.extended.exchange/api/v1/info/candles/{symbol}/trades?interval=1h&limit={}&endTime={to}", (to-from)/HOUR_MS),
             "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
+            "htx_perp"=>format!("https://api.hbdm.com/linear-swap-ex/market/history/kline?contract_code={symbol}&period=60min&from={}&to={}",from/1000,last/1000),
             "mexc_perp"=>format!("https://contract.mexc.com/api/v1/contract/kline/{symbol}?interval=Min60&start={}&end={}",from/1000,last/1000),
             "coinbase_spot"=>{
                 let iso = |t| DateTime::<Utc>::from_timestamp_millis(t)
@@ -662,6 +698,9 @@ pub fn run_basis_carry(
         BasisCarrySource::Live(request) => {
             let mut carry = request.prepare(config, Utc::now().timestamp_millis())?;
             for venue in [&carry.long_venue, &carry.short_venue] {
+                if venue == "htx_spot" {
+                    validate_htx_spot_span(carry.start_ms, carry.end_ms)?;
+                }
                 ensure!(
                     SUPPORTED_BASIS_CARRY_VENUES.contains(&venue.as_str()),
                     "unsupported public hourly candle venue {venue}"
@@ -938,6 +977,9 @@ mod tests {
             "kucoin_spot" => {
                 json!({"code":"200000","data":times.iter().rev().map(|t| json!([(t/1000).to_string(),"99","101","102","98","1","101"])).collect::<Vec<_>>()})
             }
+            "htx_perp" | "htx_spot" => {
+                json!({"status":"ok","data":times.iter().rev().map(|t|json!({"id":t/1000,"close":101})).collect::<Vec<_>>()})
+            }
             "kucoin_perp" => json!({"code":"200000","data":positional}),
             "mexc_perp" => {
                 json!({"success":true,"code":0,"data":{"time":times.iter().map(|t| t/1000).collect::<Vec<_>>(),"close":closes}})
@@ -1029,8 +1071,22 @@ mod tests {
     }
 
     #[test]
+    fn htx_spot_trims_latest_page_and_rejects_ninety_days() -> Result<()> {
+        let end = 2000 * HOUR_MS + 1;
+        let start = end - 1440 * HOUR_MS;
+        let now = end - 1;
+        let doc = page("htx_spot", (1..=2000).map(|h| h * HOUR_MS).collect());
+        assert_eq!(htx_spot_candles(&doc, start, end, now)?.len(), 1440);
+        assert!(validate_htx_spot_span(end - 2160 * HOUR_MS, end).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn each_verified_payload_supports_bounded_close_time_pagination() -> Result<()> {
         for &venue in SUPPORTED_BASIS_CARRY_VENUES {
+            if venue == "htx_spot" {
+                continue;
+            }
             let mut calls = 0;
             let mut points = fetch_candle_pages(venue, 1, 2160 * HOUR_MS + 1, |from, to| {
                 calls += 1;

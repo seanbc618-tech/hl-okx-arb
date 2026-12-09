@@ -147,7 +147,7 @@ order. It sizes entries against observed L2 depth and remaining risk budgets,
 marks spread PnL and indicative funding, and latches the drawdown gate.
 Replay constructs no HTTP client and cannot submit orders.
 
-The adapter registry now includes 34 venues. WhiteBIT and WEEX use public bulk quotes,
+The adapter registry now includes 36 venues. WhiteBIT and WEEX use public bulk quotes,
 market-specific funding intervals in minutes, and decimal base-unit books. Extended joins public crypto perpetual
 market stats with hourly funding and base-unit depth. Bitfinex joins public
 derivatives status and tickers, with 8-hour funding and signed base-unit depth. Binance USDⓈ-M depth uses
@@ -252,3 +252,10 @@ spot candles and have zero funding settlements.
 on shared, consecutive hourly marks. It reports the full correlation quadratic form
 as effective independent bets alongside the weight-only Herfindahl count. Flat
 series have zero off-diagonal correlation. Missing hours do not become returns.
+
+HTX adds linear USDT swaps and USDT spot, bringing the catalog to 36 venues,
+31 carry venues, and 28 historical basis venues. Swap L2 sizes use the
+instrument's contract multiplier. HTX swap history supports 90 days. HTX spot
+carry is long-only with zero funding. Its public hourly candle endpoint returns
+only the latest 2,000 bars and ignores requested dates. Live HTX spot basis
+requests are capped at 83 days.

@@ -47,6 +47,9 @@ fn capability(adapter: &dyn GlobalVenueAdapter) -> VenueCapability {
             InstrumentKind::Spot if venue_id == "kraken_spot" => {
                 "Fiat USD spot; public hourly OHLC is limited to about 30 days."
             }
+            InstrumentKind::Spot if venue_id == "htx_spot" => {
+                "USDT spot, zero funding. Public hourly candles cover at most 83 days."
+            }
             InstrumentKind::Spot if venue_id == "mexc_spot" => {
                 "USDT spot, modeled 5 bps taker, public hourly candles."
             }
