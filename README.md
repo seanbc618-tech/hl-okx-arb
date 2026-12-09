@@ -2,18 +2,18 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**Meridian** is a pure-Rust, read-only **global multi-asset arbitrage operating system** — spanning discovery, mark-to-market basis backtesting, zero-lookahead walk-forward OOS research, institutional scoring, and L2 pre-trade verification across **28 crypto & RWA (tokenized US equities, ETFs, commodities, FX) venues worldwide**.
+**Meridian** is a pure-Rust, read-only **global multi-asset arbitrage operating system** — spanning discovery, mark-to-market basis backtesting, zero-lookahead walk-forward OOS research, institutional scoring, and L2 pre-trade verification across **30 crypto & RWA (tokenized US equities, ETFs, commodities, FX) venues worldwide**.
 
-> **Zero-Risk Guarantee**: Public market data APIs only · Zero API keys · Zero live order submission (`orders_submitted: false`) · Zero production `.unwrap()` / `.expect()` · `287/287` offline workspace tests passing.
+> **Zero-Risk Guarantee**: Public market data APIs only · Zero API keys · Zero live order submission (`orders_submitted: false`) · Zero production `.unwrap()` / `.expect()` · `293/293` offline workspace tests passing.
 
 ---
 
 ## Highlights
 
-- **28 Global Venues (~12,400+ Live Quotes)**: Unified across CEX spot & perpetuals, on-chain perp DEXs, and RWA tokenized equity/commodity venues behind a single pluggable `GlobalVenueAdapter` trait and declarative `venue_registry!`.
-- **True Hourly Basis + Settled Funding MTM**: Full-coverage 60–90 day historical engines across **23 funding-carry venues** and **21 hourly candle basis-MTM venues** — supporting 4-venue **Crypto Spot-Perp Cash & Carry** (`binance_spot` / `okx_spot` / `bybit_spot` / `gate_spot` → perps, strictly Spot-long-only) and cross-venue Perp-Perp / RWA spreads.
+- **30 Global Venues (~16,700+ Live Quotes)**: Unified across CEX spot & perpetuals, on-chain perp DEXs, and RWA tokenized equity/commodity venues behind a single pluggable `GlobalVenueAdapter` trait and declarative `venue_registry!`.
+- **True Hourly Basis + Settled Funding MTM**: Full-coverage 60–90 day historical engines across **25 funding-carry venues** and **23 hourly candle basis-MTM venues** — supporting 6-venue **Crypto Spot-Perp Cash & Carry** (`binance_spot` / `okx_spot` / `bybit_spot` / `gate_spot` / `bitget_spot` / `kucoin_spot` → perps, strictly Spot-long-only) and cross-venue Perp-Perp / RWA spreads.
 - **Zero-Lookahead Walk-Forward & Entry-Basis Timing**: Rolling out-of-sample portfolio simulation (`--carry-over` delta-turnover fees + causal `--min-entry-basis-bps` entry timing) paired with a 4-pillar Tier A / B / C scorer (Net Return, Calmar/Drawdown, Weekly Funding Persistence, Cost Efficiency).
-- **Closed-Loop Live Execution Readiness**: Exact-notional live L2 order-book verification (`global-preflight`) feeding a risk-reducing-first rebalance planner (`global-rebalance`) with live APR and breakeven gates.
+- **Closed-Loop Live Execution Readiness & Desk Brief**: Exact-notional live L2 order-book verification (`global-preflight`) feeding a risk-reducing-first rebalance planner (`global-rebalance`) with live APR, breakeven, and L2 entry-basis (`--min-live-exec-spread-bps`) gates, synthesized offline by `global-desk-brief`.
 - **Locked Legacy Parity**: Fully preserves the original 24h-validated Hyperliquid × OKX deterministic paper-trading, L2 replay, and stress-testing suite in strict isolation.
 
 ---
@@ -24,8 +24,8 @@ Unidirectional, cleanly decoupled layers — adding a new exchange touches **one
 
 ```mermaid
 flowchart LR
-    subgraph Adapters["28 Global Venue Adapters (crates/hl-okx-core/src/global/venues/)"]
-        SPOT["Crypto Spot (4 — Long-Only Cash & Carry)\nBinance · OKX · Bybit · Gate Spot"]
+    subgraph Adapters["30 Global Venue Adapters (crates/hl-okx-core/src/global/venues/)"]
+        SPOT["Crypto Spot (6 — Long-Only Cash & Carry)\nBinance · OKX · Bybit · Gate · Bitget · KuCoin"]
         CEX["CEX Perps (13)\nBinance · OKX · Bybit · Bitget · Gate\nKraken · KuCoin · MEXC · BingX\nDeribit · Bitfinex · WhiteBIT · WEEX"]
         DEX["On-Chain Perp DEXs (7)\nHyperliquid · Lighter · Extended · dYdX\nParadex · Aster · Backpack"]
         RWA["RWA & Tokenized Equities (4)\nOndo Perp · Ondo Spot\nHL HIP-3 (xyz) · Ostium"]
@@ -60,15 +60,15 @@ Deep engineering notes live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and 
 Requires **Rust 1.88+** (verified on `rustc 1.100.1`). Run all commands from the repository root.
 
 ```bash
-# 1. Offline verification (287 tests, zero network, frozen archives untouched)
+# 1. Offline verification (293 tests, zero network, frozen archives untouched)
 cargo test --workspace --locked
 cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
 
-# 2. Inspect all 28 registered venues and capability matrix (add --probe-rtt for live latency)
+# 2. Inspect all 30 registered venues and capability matrix (add --probe-rtt for live latency)
 cargo run -p hl-okx-arb --locked -- global-venues
 
-# 3. Live 28-venue spread scan with L2 order-book depth verification
+# 3. Live 30-venue spread scan with L2 order-book depth verification
 cargo run -p hl-okx-arb --locked -- global-scan --verify-top 15 --notional-usd 10000 --reports-dir /tmp/global-scan
 
 # 4. 60-day hourly MTM + settled funding matrix across crypto or RWA assets
@@ -97,9 +97,9 @@ cargo run -p hl-okx-arb --locked -- global-rebalance \
 
 ## Venue Coverage Matrix
 
-| Category | Venues | Live Quotes & L2 | Historical Carry (23) | Historical Basis MTM (21) |
+| Category | Venues | Live Quotes & L2 | Historical Carry (25) | Historical Basis MTM (23) |
 | --- | --- | :---: | :---: | :---: |
-| **Crypto Spot (Long-Only)** | `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot` | Yes | Yes (4 — zero funding) | Yes (4) |
+| **Crypto Spot (Long-Only)** | `binance_spot`, `okx_spot`, `bybit_spot`, `gate_spot`, `bitget_spot`, `kucoin_spot` | Yes | Yes (6 — zero funding) | Yes (6) |
 | **CEX Perps** | `binance_perp`, `okx_perp`, `bybit_perp`, `bitget_perp`, `gate_perp`, `kraken_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `deribit_perp` | Yes | Yes (10) | Yes (9 — Deribit carry-only) |
 | **CEX Perps (Discovery)** | `bitfinex_perp`, `whitebit_perp`, `weex_perp` | Yes | — | — |
 | **Perp DEXs** | `hl_perp`, `lighter`, `extended_perp`, `dydx_perp`, `backpack_perp`, `aster` | Yes | Yes (6) | Yes (6) |
@@ -124,7 +124,8 @@ cargo run -p hl-okx-arb --locked -- global-rebalance \
 | `global-walk-forward` | Offline | Zero-lookahead rolling train/test OOS evaluation with `--carry-over` turnover fees |
 | `global-scorecard` | Offline | 4-pillar Tier A / B / C institutional quality ranking |
 | `global-preflight` | Live | Exact-notional L2 pre-trade verifier for target portfolio pairs |
-| `global-rebalance` | Offline | Risk-reducing-first read-only rebalance planner with live APR & breakeven gates |
+| `global-rebalance` | Offline | Risk-reducing-first read-only rebalance planner with live APR, breakeven & L2 entry-basis gates |
+| `global-desk-brief` | Offline | Synthesize Scorecard, Walk-Forward, Preflight & Rebalance into an executive tearsheet |
 
 ### Legacy Hyperliquid × OKX Paper & Replay Suite (`./paper/run.sh <cmd>`)
 
