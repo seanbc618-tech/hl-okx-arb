@@ -46,6 +46,7 @@ enum Cmd {
     GlobalWalkForward(global::GlobalWalkForwardArgs),
     GlobalScorecard(global::GlobalScorecardArgs),
     GlobalRebalance(global::GlobalRebalanceArgs),
+    GlobalPreflight(global::GlobalPreflightArgs),
     /// Monitor the persistence of public global L2 opportunities.
     GlobalWatch(global::GlobalWatchArgs),
     /// Aggregate recorded global watch sessions offline.
@@ -203,6 +204,7 @@ fn main() -> Result<()> {
         Cmd::GlobalWalkForward(args) => global::global_walk_forward(args),
         Cmd::GlobalScorecard(args) => global::global_scorecard(args),
         Cmd::GlobalRebalance(args) => global::global_rebalance(args),
+        Cmd::GlobalPreflight(args) => global::global_preflight(args),
         Cmd::GlobalWatch(args) => global::global_watch(args),
         Cmd::GlobalWatchReport(args) => global::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),

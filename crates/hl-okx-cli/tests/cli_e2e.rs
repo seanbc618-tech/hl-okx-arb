@@ -2359,3 +2359,47 @@ fn global_rebalance_reads_portfolio_and_scan_offline() {
         previous = Some(outputs);
     }
 }
+
+#[test]
+fn global_preflight_prevalidates_without_output() {
+    let temp = Temp::new();
+    let reports = temp.0.join("preflight");
+    for (asset, venue, options, expected) in [
+        ("SKHYNIX", "lighter", vec![], "blacklisted"),
+        ("BTC", "bogus", vec![], "unknown venue"),
+        (
+            "BTC",
+            "lighter",
+            vec!["--max-index-diverge-bps", "0"],
+            "invalid max-index-diverge-bps",
+        ),
+        (
+            "BTC",
+            "lighter",
+            vec!["--notional-override-usd", "0"],
+            "invalid notional-override-usd",
+        ),
+    ] {
+        let target = temp.write(
+            "target.json",
+            &serde_json::json!([{"canonical_asset":asset,
+            "long_venue":"okx_perp","short_venue":venue,"notional_usd":25000}])
+            .to_string(),
+        );
+        let out = run(cli()
+            .args(["global-preflight", "--target-file"])
+            .arg(target)
+            .args(options)
+            .arg("--reports-dir")
+            .arg(&reports));
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(expected));
+        assert!(!reports.exists());
+    }
+    let out = run(cli()
+        .args(["global-preflight", "--target-file"])
+        .arg(temp.0.join("target.json"))
+        .args(["--reports-dir", "paper/reports"]));
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("historical artifacts"));
+}

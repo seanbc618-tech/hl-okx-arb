@@ -192,3 +192,8 @@ blocking gates for each tier assignment.
 `global/rebalance.rs` diffs saved current and target positions offline.
 It applies the optional saved scan gates to increases, allocates turnover
 to reductions first, and derives one-way costs from the venue registry.
+
+`global/preflight.rs` selects exact portfolio legs from concurrent public
+discovery, deduplicates market book requests, and reuses scan risk assessment
+and VWAP evaluation at each requested notional. Exported gates retain the
+target venue keys, including generic HIP-3 aliases, for offline rebalance.

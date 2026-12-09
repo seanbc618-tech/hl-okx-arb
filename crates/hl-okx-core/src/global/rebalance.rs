@@ -179,7 +179,7 @@ fn key(asset: &str, long: &str, short: &str) -> Result<PairKey> {
     Ok((asset, long, short))
 }
 
-fn positions(input: &[PositionSpec]) -> Result<BTreeMap<PairKey, f64>> {
+pub(super) fn positions(input: &[PositionSpec]) -> Result<BTreeMap<PairKey, f64>> {
     let mut result = BTreeMap::new();
     for p in input {
         let key = key(&p.canonical_asset, &p.long_venue, &p.short_venue)?;

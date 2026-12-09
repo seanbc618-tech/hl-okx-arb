@@ -323,3 +323,14 @@ Reductions consume the optional `--max-turnover-usd` budget first.
 Cost estimates use both venue taker fees and half the round-trip
 `--extra-slip-bps` (default 4). Use `--reports-dir` for JSON and Markdown and
 `--export-csv` for CSV. The command plans offline and submits zero orders.
+
+### `global-preflight`
+
+Use `--target-file` with a portfolio report or position array. Preflight
+fetches public quotes and L2 books for the target legs at each target notional.
+Use `--notional-override-usd` to override all sizes. A zero target defaults to
+$1,000. Repeat `--hip3-dex` to configure builder names; generic `hl_hip3`
+uses the first builder (default `xyz`), and explicitly named builders use their
+own public markets. Set the reference divergence limit with
+`--max-index-diverge-bps`. With `--reports-dir`, pass the resulting
+`global_preflight.json` to `global-rebalance --scan-file`.

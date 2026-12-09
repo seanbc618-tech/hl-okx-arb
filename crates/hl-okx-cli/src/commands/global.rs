@@ -701,3 +701,35 @@ pub(crate) fn global_rebalance(args: GlobalRebalanceArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalPreflightArgs {
+    #[arg(long)]
+    target_file: PathBuf,
+    #[arg(long = "hip3-dex", default_value = "xyz")]
+    hip3_dexs: Vec<String>,
+    #[arg(long, default_value_t = hl_okx_core::global::risk::DEFAULT_MAX_INDEX_DIVERGE_BPS)]
+    max_index_diverge_bps: f64,
+    #[arg(long)]
+    notional_override_usd: Option<f64>,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_preflight(args: GlobalPreflightArgs) -> Result<i32> {
+    use hl_okx_core::global::preflight::{run_global_preflight, PreflightConfig};
+    let cfg = PreflightConfig {
+        hip3_dexs: args.hip3_dexs,
+        max_index_diverge_bps: args.max_index_diverge_bps,
+        notional_override_usd: args.notional_override_usd,
+        ..PreflightConfig::default()
+    };
+    let report = run_global_preflight(
+        &load_config(None)?,
+        &args.target_file,
+        &cfg,
+        args.reports_dir.as_deref(),
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}
