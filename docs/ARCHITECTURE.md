@@ -227,3 +227,8 @@ The registry has seven spot venues, including six crypto spot venues.
 `global/desk_brief.rs` projects exported JSON reports into a deterministic
 offline executive brief. It calls the in-process global doctor and has no
 dependency on upstream report-generation engines.
+
+`global/stress.rs` evaluates an exported basis portfolio through its own
+input schema and a pure scenario evaluator. It measures synchronized tails
+from the exported hourly marks and supplies an optional report section to
+the offline desk brief.

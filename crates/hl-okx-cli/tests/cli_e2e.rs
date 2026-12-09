@@ -2573,3 +2573,64 @@ fn global_desk_brief_combines_reports_and_refuses_invalid_inputs() {
     );
     assert!(!denied.exists());
 }
+
+#[test]
+fn global_stress_is_offline_and_feeds_the_desk_brief() {
+    let tmp = Temp::new();
+    let p = tmp.write("portfolio.json", r#"{"capital_usd":100000,"allocated_capital_usd":25000,"actual_span_days":30,
+        "total_funding_gross_usd":1000,"total_basis_pnl_usd":-100,"total_round_trip_cost_usd":200,"total_combined_net_usd":700,
+        "allocations":[{"long_venue":"spot","short_venue":"perp","notional_usd":25000}],
+        "venue_exposure":{"spot":{"usd":25000},"perp":{"usd":25000}},"asset_exposure":{"BTC":{"usd":25000}},
+        "hourly_curve":[{"ts_ms":0,"cumulative_net_usd":0},{"ts_ms":3600000,"cumulative_net_usd":-75}]}"#);
+    let dest = tmp.0.join("stress");
+    let out = run(cli()
+        .args(["global-stress", "--portfolio"])
+        .arg(&p)
+        .args(["--json", "--reports-dir"])
+        .arg(&dest));
+    success(&out);
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["historical_tails"]["worst_1h"]["pnl_usd"], -75.);
+    assert_eq!(report["orders_submitted"], false);
+    let dir = fs::read_dir(&dest).unwrap().next().unwrap().unwrap().path();
+    let summary = dir.join("global_stress.json");
+    assert!(dir.join("global_stress.md").is_file());
+    let brief = run(cli().args(["global-desk-brief", "--stress"]).arg(&summary));
+    success(&brief);
+    assert!(String::from_utf8(brief.stdout)
+        .unwrap()
+        .contains("## Portfolio Stress & Tail Risk"));
+    let brief_json = run(cli()
+        .args(["global-desk-brief", "--stress"])
+        .arg(&summary)
+        .arg("--json"));
+    success(&brief_json);
+    let doc: Value = serde_json::from_slice(&brief_json.stdout).unwrap();
+    assert_eq!(doc["stress"], report);
+    let bad = tmp.write("bad.json", "{}");
+    let denied = tmp.0.join("denied");
+    refusal(
+        &run(cli()
+            .args(["global-stress", "--portfolio"])
+            .arg(&bad)
+            .args(["--reports-dir"])
+            .arg(&denied)),
+        "parse",
+    );
+    refusal(
+        &run(cli()
+            .args(["global-stress", "--portfolio"])
+            .arg(&p)
+            .args(["--leverage", "0", "--reports-dir"])
+            .arg(&denied)),
+        "leverage",
+    );
+    refusal(
+        &run(cli()
+            .args(["global-stress", "--portfolio"])
+            .arg(&p)
+            .args(["--reports-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+    assert!(!denied.exists());
+}

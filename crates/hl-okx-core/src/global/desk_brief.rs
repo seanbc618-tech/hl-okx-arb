@@ -1,6 +1,9 @@
 //! Offline executive summary of exported global reports.
 
-use super::doctor::{run_global_doctor, GlobalDoctorReport};
+use super::{
+    doctor::{run_global_doctor, GlobalDoctorReport},
+    stress::GlobalStressReport,
+};
 use crate::{download::report_directory, venues::paths::resolve_output_dir};
 use anyhow::{ensure, Context, Result};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -17,6 +20,7 @@ pub struct DeskBriefInputs {
     pub walk_forward: Option<PathBuf>,
     pub preflight: Option<PathBuf>,
     pub rebalance: Option<PathBuf>,
+    pub stress: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -155,6 +159,8 @@ struct Rebalance {
 
 #[derive(Serialize)]
 pub struct DeskBrief {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stress: Option<GlobalStressReport>,
     orders_submitted: bool,
     doctor: GlobalDoctorReport,
     scorecard: Option<Scorecard>,
@@ -184,7 +190,8 @@ pub fn run_desk_brief(
             &inputs.scorecard,
             &inputs.walk_forward,
             &inputs.preflight,
-            &inputs.rebalance
+            &inputs.rebalance,
+            &inputs.stress
         ]
         .iter()
         .any(|p| p.is_some()),
@@ -224,6 +231,7 @@ pub fn run_desk_brief(
         counts
     });
     let report = DeskBrief {
+        stress: load(inputs.stress.as_deref())?,
         orders_submitted: false,
         doctor: run_global_doctor(),
         scorecard,
@@ -343,6 +351,9 @@ impl DeskBrief {
                     cell(&i.reasons.join(", "))
                 )?;
             }
+        }
+        if let Some(stress) = &self.stress {
+            stress.write_risk_section(&mut out)?;
         }
         Ok(out)
     }

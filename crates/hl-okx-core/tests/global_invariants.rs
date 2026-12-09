@@ -1400,3 +1400,62 @@ fn rebalance_conservation_turnover_and_risk_reduction_invariants() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn portfolio_stress_monotonicity_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::stress::{
+            evaluate_stress, Exposure, HourlyMark, StressAllocation, StressConfig, StressPortfolio,
+        },
+        timeutil::HOUR_MS,
+    };
+    use std::collections::BTreeMap;
+    for i in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(4096 + i));
+        let capital = rng.range(100., 100_000.);
+        let amount = rng.range(0., capital);
+        let funding = rng.range(-1000., 1000.);
+        let basis = rng.range(-1000., 1000.);
+        let cost = rng.range(0., 1000.);
+        let p = StressPortfolio {
+            capital_usd: capital,
+            allocated_capital_usd: amount,
+            actual_span_days: 7.,
+            total_funding_gross_usd: funding,
+            total_basis_pnl_usd: basis,
+            total_round_trip_cost_usd: cost,
+            total_combined_net_usd: funding + basis - cost,
+            allocations: vec![StressAllocation {
+                long_venue: "a".into(),
+                short_venue: "b".into(),
+                notional_usd: amount,
+            }],
+            venue_exposure: BTreeMap::from([
+                ("a".into(), Exposure { usd: amount }),
+                ("b".into(), Exposure { usd: amount }),
+            ]),
+            asset_exposure: BTreeMap::from([("BTC".into(), Exposure { usd: amount })]),
+            hourly_curve: (0..=175)
+                .map(|h| HourlyMark {
+                    ts_ms: h * HOUR_MS,
+                    cumulative_net_usd: rng.range(-2000., 2000.),
+                })
+                .collect(),
+        };
+        let r = evaluate_stress(
+            &p,
+            StressConfig {
+                assumed_leverage: rng.range(0.01, 20.),
+                max_tolerable_loss_pct: rng.range(0., 100.),
+            },
+        )?;
+        let s: Vec<_> = r.scenarios.iter().map(|r| r.pnl_usd).collect();
+        assert!(s[4] <= s[3] && s[3] <= s[2]);
+        assert!(s[6] <= s[5] && s[5] <= r.baseline_net_usd);
+        assert!(s[9] <= s[8] && s[8] <= s[7] && s[7] <= 0.);
+        assert!(s.into_iter().all(f64::is_finite));
+        assert!(r.historical_tails.worst_168h.unwrap().pnl_usd <= 0.);
+        assert!(r.scenarios.iter().all(|s| s.pnl_pct_of_capital.is_finite()));
+    }
+    Ok(())
+}

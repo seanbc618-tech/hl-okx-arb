@@ -786,6 +786,8 @@ pub(crate) struct GlobalDeskBriefArgs {
     #[arg(long)]
     rebalance: Option<PathBuf>,
     #[arg(long)]
+    stress: Option<PathBuf>,
+    #[arg(long)]
     json: bool,
     #[arg(long)]
     reports_dir: Option<PathBuf>,
@@ -799,6 +801,43 @@ pub(crate) fn global_desk_brief(args: GlobalDeskBriefArgs) -> Result<i32> {
             walk_forward: args.walk_forward,
             preflight: args.preflight,
             rebalance: args.rebalance,
+            stress: args.stress,
+        },
+        &load_config(None)?.repo_root,
+        args.reports_dir.as_deref(),
+    )?;
+    println!(
+        "{}",
+        if args.json {
+            report.json()?
+        } else {
+            report.markdown()?
+        }
+    );
+    Ok(0)
+}
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalStressArgs {
+    #[arg(long)]
+    portfolio: PathBuf,
+    #[arg(long, default_value_t = 2., allow_negative_numbers = true)]
+    leverage: f64,
+    #[arg(long, default_value_t = 5., allow_negative_numbers = true)]
+    max_loss_pct: f64,
+    #[arg(long)]
+    json: bool,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+}
+
+pub(crate) fn global_stress(args: GlobalStressArgs) -> Result<i32> {
+    use hl_okx_core::global::stress::{run_stress, StressConfig};
+    let report = run_stress(
+        &args.portfolio,
+        StressConfig {
+            assumed_leverage: args.leverage,
+            max_tolerable_loss_pct: args.max_loss_pct,
         },
         &load_config(None)?.repo_root,
         args.reports_dir.as_deref(),

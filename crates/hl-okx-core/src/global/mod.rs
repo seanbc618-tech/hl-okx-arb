@@ -18,6 +18,7 @@ pub mod scan;
 pub mod scorecard;
 pub mod scoring;
 pub mod shadow;
+pub mod stress;
 pub mod venues;
 pub mod walk_forward;
 pub mod watch;

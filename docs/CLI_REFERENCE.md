@@ -378,3 +378,20 @@ by default. Use `--json` for JSON stdout or `--reports-dir` to save both formats
 ```sh
 ./paper/run.sh global-desk-brief --scorecard /tmp/study/global_scorecard.json --rebalance /tmp/drill/global_rebalance_plan.json --reports-dir /tmp/desk
 ```
+
+### `global-stress`
+
+Read a saved `global_basis_portfolio.json` with `--portfolio <PATH>`.
+`--leverage` defaults to 2 and `--max-loss-pct` to 5. Markdown is the
+default stdout format. Use `--json` for structured stdout and
+`--reports-dir` to save both formats. Pass the exported `global_stress.json`
+to `global-desk-brief --stress <PATH>` to include portfolio stress and tail risk.
+
+The loss limit measures the adverse change from baseline for funding and
+cost repricing, and the immediate loss for funding inversion and basis
+widening. Custody losses are shown separately. The collateral proxy is
+allocated pair notional divided by assumed leverage, with a single budget
+per pair. It excludes venue maintenance margin and cross-margin offsets.
+Custody shocks use gross reported venue exposure. Historical tails measure
+the change between marks exactly 1, 24 or 168 hours apart. Missing endpoints
+are skipped and an unavailable horizon is reported as null.
