@@ -116,6 +116,8 @@ pub struct CarryReport {
 pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "coinbase_spot",
     "mexc_spot",
+    "cryptocom_spot",
+    "cryptocom_perp",
     "htx_spot",
     "htx_perp",
     "bitfinex_spot",
@@ -401,6 +403,8 @@ impl CarryRequest {
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
                 "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),
                 "kucoin_perp" => format!("{}USDTM", if asset == "BTC" { "XBT" } else { &asset }),
+                "cryptocom_spot" => format!("{asset}_USD"),
+                "cryptocom_perp" => format!("{asset}USD-PERP"),
                 "htx_spot" => format!("{}usdt", asset.to_ascii_lowercase()),
                 "htx_perp" => format!("{asset}-USDT"),
                 "mexc_perp" => format!("{asset}_USDT"),
@@ -484,6 +488,13 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
             ensure!(doc["code"] == "200000", "KuCoin funding request failed");
             &doc["data"]
         }
+        "cryptocom_perp" => {
+            ensure!(
+                doc["code"] == 0,
+                "Crypto.com historical funding request failed"
+            );
+            &doc["result"]["data"]
+        }
         "htx_perp" => {
             ensure!(
                 doc["status"] == "ok",
@@ -550,6 +561,7 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
                 .timestamp_millis(),
                 "kucoin_perp" => integer(&row["timepoint"])?,
 
+                "cryptocom_perp" => integer(&row["t"])?,
                 "htx_perp" => integer(&row["funding_time"])?,
                 "mexc_perp" => integer(&row["settleTime"])?,
                 "bybit_perp" => integer(&row["fundingRateTimestamp"])?,
@@ -560,6 +572,7 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
                 _ => integer(&row["time"])?,
             };
             let rate_value = match venue {
+                "cryptocom_perp" => &row["v"],
                 "htx_perp" => {
                     if row["realized_rate"].is_null() {
                         &row["funding_rate"]
@@ -786,7 +799,7 @@ impl<'a> FundingClient<'a> {
             "lighter" => Some(self.lighter_market_id(symbol)?),
             "bybit_perp" | "okx_perp" | "deribit_perp" | "kucoin_perp" | "mexc_perp"
             | "bingx_perp" | "extended_perp" | "kraken_perp" | "dydx_perp" | "backpack_perp"
-            | "htx_perp" => None,
+            | "cryptocom_perp" | "htx_perp" => None,
             _ => return fetch_legacy_leg(self.client, venue, symbol, start, end),
         };
         fetch_additional(venue, symbol, market_id, start..end, get)
@@ -836,6 +849,7 @@ fn fetch_additional(
                 format!("{LIGHTER_ROOT}/fundings?market_id={id}&resolution=1h&start_timestamp={start_s}&end_timestamp={end_s}&count_back={count}")
             }
                 "kucoin_perp" => format!("https://api-futures.kucoin.com/api/v1/contract/funding-rates?symbol={symbol}&from={cursor}&to={}", chunk_end - 1),
+            "cryptocom_perp" => format!("https://api.crypto.com/exchange/v1/public/get-valuations?instrument_name={symbol}&valuation_type=funding_hist&start_ts={cursor}&end_ts={}&count=300",chunk_end-1),
             "htx_perp" => format!("https://api.hbdm.com/linear-swap-api/v1/swap_historical_funding_rate?contract_code={symbol}&page_index={page}&page_size=50"),
             "mexc_perp" => format!("https://contract.mexc.com/api/v1/contract/funding_rate/history?symbol={symbol}&page_num={page}&page_size=100"),
             "dydx_perp" => {
@@ -859,7 +873,12 @@ fn fetch_additional(
         let oldest = events.iter().map(|point| point.ts_ms).min();
         let chunked = matches!(
             venue,
-            "lighter" | "deribit_perp" | "kucoin_perp" | "bingx_perp" | "extended_perp"
+            "lighter"
+                | "deribit_perp"
+                | "kucoin_perp"
+                | "bingx_perp"
+                | "extended_perp"
+                | "cryptocom_perp"
         );
         result.extend(events.into_iter().filter(|point| {
             if chunked {
@@ -1259,7 +1278,7 @@ mod tests {
                 };
                 let times: Vec<i64> = match venue {
                     "gate_perp" | "lighter" | "deribit_perp" | "kucoin_perp" | "bingx_perp"
-                    | "extended_perp" => {
+                    | "extended_perp" | "cryptocom_perp" => {
                         let (start, last) = match venue {
                             "gate_perp" => (1000 * param("from")?, 1000 * param("to")?),
                             "lighter" => (
@@ -1267,6 +1286,7 @@ mod tests {
                                 1000 * param("end_timestamp")?,
                             ),
                             "kucoin_perp" => (param("from")?, param("to")?),
+                            "cryptocom_perp" => (param("start_ts")?, param("end_ts")?),
                             "bingx_perp" | "extended_perp" => {
                                 (param("startTime")?, param("endTime")?)
                             }
@@ -1337,6 +1357,7 @@ mod tests {
                     "dydx_perp" => json!({"effectiveAt":date(t+430).expect("fixture time").to_rfc3339(),"rate":rate}),
                     "backpack_perp" => json!({"intervalEndTimestamp":date(t).expect("fixture time").format("%Y-%m-%dT%H:%M:%S").to_string(),"fundingRate":rate}),
                     "kraken_perp" => json!({"timestamp":date(t).expect("fixture time").to_rfc3339(),"fundingRate":17.0,"relativeFundingRate":rate}),
+                    "cryptocom_perp" => json!({"t":t,"v":rate}),
                     "htx_perp" => json!({"funding_time":t.to_string(),"funding_rate":rate,"realized_rate":null}),
                     "mexc_perp" => json!({"settleTime":t,"fundingRate":rate}),
                     "bybit_perp" => json!({"fundingRateTimestamp":t,"fundingRate":rate}),
@@ -1356,6 +1377,7 @@ mod tests {
                     "lighter" => json!({"code":200,"fundings":rows}),
                     "deribit_perp" => json!({"result":rows}),
                     "kucoin_perp" => json!({"code":"200000","data":rows}),
+                    "cryptocom_perp" => json!({"code":0,"result":{"data":rows}}),
                     "htx_perp" => json!({"status":"ok","data":{"data":rows}}),
                     "mexc_perp" => json!({"success":true,"code":0,"data":{"resultList":rows}}),
                     "bybit_perp" => json!({"retCode":0,"result":{"list":rows}}),
@@ -1364,8 +1386,8 @@ mod tests {
             };
             let mut events = match venue {
                 "lighter" | "deribit_perp" | "kucoin_perp" | "mexc_perp" | "bybit_perp"
-                | "htx_perp" | "okx_perp" | "bingx_perp" | "extended_perp" | "kraken_perp"
-                | "dydx_perp" | "backpack_perp" => {
+                | "htx_perp" | "cryptocom_perp" | "okx_perp" | "bingx_perp" | "extended_perp"
+                | "kraken_perp" | "dydx_perp" | "backpack_perp" => {
                     fetch_additional(venue, "BTC", Some(1), 0..end, |url| request(url, None))?
                 }
                 _ => fetch_legacy_pages(venue, "BTC", 0, end, |url, body| {

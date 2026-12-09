@@ -31,6 +31,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "binance_perp",
     "coinbase_spot",
     "mexc_spot",
+    "cryptocom_spot",
+    "cryptocom_perp",
     "htx_spot",
     "htx_perp",
     "bitfinex_spot",
@@ -375,6 +377,10 @@ fn close_point(time: &Value, price: &Value, seconds: bool) -> Result<CandlePoint
 
 fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
     let rows = match venue {
+        "cryptocom_perp" | "cryptocom_spot" => {
+            ensure!(doc["code"] == 0, "Crypto.com candle request failed");
+            &doc["result"]["data"]
+        }
         "htx_perp" | "htx_spot" => {
             ensure!(doc["status"] == "ok", "HTX candle request failed");
             &doc["data"]
@@ -500,6 +506,7 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             "coinbase_spot" => close_point(&r[0], &r[4], true),
             "gate_spot" | "kucoin_spot" => close_point(&r[0], &r[2], true),
             "extended_perp" => close_point(&r["T"], &r["c"], false),
+            "cryptocom_perp" | "cryptocom_spot" => close_point(&r["t"], &r["c"], false),
             "htx_perp" | "htx_spot" => close_point(&r["id"], &r["close"], true),
             "kraken_perp" => close_point(&r["time"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
@@ -599,6 +606,7 @@ fn fetch_candles(
             "extended_perp"=>format!("https://api.starknet.extended.exchange/api/v1/info/candles/{symbol}/trades?interval=1h&limit={}&endTime={to}", (to-from)/HOUR_MS),
             "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
+            "cryptocom_perp" | "cryptocom_spot" => format!("https://api.crypto.com/exchange/v1/public/get-candlestick?instrument_name={symbol}&timeframe=1h&start_ts={from}&end_ts={last}&count=100"),
             "htx_perp"=>format!("https://api.hbdm.com/linear-swap-ex/market/history/kline?contract_code={symbol}&period=60min&from={}&to={}",from/1000,last/1000),
             "mexc_perp"=>format!("https://contract.mexc.com/api/v1/contract/kline/{symbol}?interval=Min60&start={}&end={}",from/1000,last/1000),
             "coinbase_spot"=>{
@@ -976,6 +984,9 @@ mod tests {
             }
             "kucoin_spot" => {
                 json!({"code":"200000","data":times.iter().rev().map(|t| json!([(t/1000).to_string(),"99","101","102","98","1","101"])).collect::<Vec<_>>()})
+            }
+            "cryptocom_perp" | "cryptocom_spot" => {
+                json!({"code":0,"result":{"data":times.iter().map(|t|json!({"t":t,"c":"101"})).collect::<Vec<_>>()}})
             }
             "htx_perp" | "htx_spot" => {
                 json!({"status":"ok","data":times.iter().rev().map(|t|json!({"id":t/1000,"close":101})).collect::<Vec<_>>()})

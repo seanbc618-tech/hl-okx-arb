@@ -62,6 +62,7 @@ impl GlobalVenueId {
             | Self::BybitSpot
             | Self::BitgetSpot
             | Self::KucoinSpot
+            | Self::CryptocomSpot
             | Self::HtxSpot
             | Self::MexcSpot
             | Self::BitfinexSpot
@@ -194,6 +195,12 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     if venue == "bitfinex_perp" {
         base = upper.strip_prefix('T')?.strip_suffix("F0:USTF0")?;
     }
+    if venue == "cryptocom_spot" {
+        base = upper.strip_suffix("_USD").unwrap_or(base);
+    }
+    if venue == "cryptocom_perp" {
+        base = upper.strip_suffix("USD-PERP").unwrap_or(base);
+    }
     if venue == "kraken_perp" {
         base = upper.strip_prefix("PF_")?.strip_suffix("USD")?;
     }
@@ -303,6 +310,12 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
+        ("cryptocom_spot" | "cryptocom_perp", "AI") => "CRYPTOCOM.AI",
+        ("cryptocom_spot" | "cryptocom_perp", "ON") => "CRYPTOCOM.ON",
+        ("cryptocom_spot" | "cryptocom_perp", "CAT") => "CAT.CRYPTO",
+        ("cryptocom_spot" | "cryptocom_perp", "BB") => "BB.CRYPTO",
+        ("cryptocom_spot" | "cryptocom_perp", "SPX") => "SPX.CRYPTO",
+        ("cryptocom_spot" | "cryptocom_perp", "CVX") => "CVX.CRYPTO",
         ("htx_spot", "AI") => "HTX.AI.SPOT",
         ("htx_spot", "ON") => "HTX.ON.SPOT",
         ("htx_spot", "CAT") => "CAT.CRYPTO",
