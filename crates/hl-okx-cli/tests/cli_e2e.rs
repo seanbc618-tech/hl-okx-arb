@@ -2669,6 +2669,10 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
     for _ in 0..2 {
         let out = run(args()
             .args([
+                "--min-persistence-pct",
+                "75",
+                "--max-pair-corr",
+                "0.70",
                 "--train-days",
                 "1",
                 "--test-days",
@@ -2683,13 +2687,23 @@ fn global_cycle_offline_is_deterministic_and_validates_before_writing() {
         let manifest: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(manifest["orders_submitted"], false);
         assert_eq!(manifest["rebalance_approved_turnover_usd"], 25_000.);
-        assert_eq!(manifest["artifacts"].as_object().unwrap().len(), 7);
+        assert_eq!(manifest["artifacts"].as_object().unwrap().len(), 8);
+        assert_eq!(manifest["effective_independent_bets"], 1.);
+        assert_eq!(
+            manifest["artifacts"]["correlation"],
+            serde_json::json!(["global_correlation.json", "global_correlation.md"])
+        );
         assert_eq!(
             manifest["artifacts"]["preflight"],
             serde_json::json!(["global_preflight.json", "global_preflight.md"])
         );
         let path = PathBuf::from(String::from_utf8(out.stderr).unwrap().trim());
         let dir = path.parent().unwrap();
+        let brief = run(cli()
+            .args(["global-desk-brief", "--correlation"])
+            .arg(dir.join("global_correlation.json")));
+        success(&brief);
+        assert!(String::from_utf8_lossy(&brief.stdout).contains("Correlation & Effective Bets"));
         let mut bytes = vec![fs::read(path.clone()).unwrap()];
         for names in manifest["artifacts"].as_object().unwrap().values() {
             for name in names.as_array().unwrap() {

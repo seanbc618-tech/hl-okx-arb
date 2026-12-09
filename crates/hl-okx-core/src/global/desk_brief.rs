@@ -21,6 +21,7 @@ pub struct DeskBriefInputs {
     pub preflight: Option<PathBuf>,
     pub rebalance: Option<PathBuf>,
     pub stress: Option<PathBuf>,
+    pub correlation: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -157,8 +158,21 @@ struct Rebalance {
     instructions: Vec<Instruction>,
 }
 
+#[derive(Deserialize, Serialize)]
+struct Correlation {
+    hourly_increments: usize,
+    effective_independent_bets: f64,
+    herfindahl_n: f64,
+    avg_pairwise_corr: f64,
+    avg_same_asset_corr: Option<f64>,
+    avg_cross_asset_corr: Option<f64>,
+    redundant_pairs: Vec<super::correlation::PairCorrelation>,
+}
+
 #[derive(Serialize)]
 pub struct DeskBrief {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    correlation: Option<Correlation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     stress: Option<GlobalStressReport>,
     orders_submitted: bool,
@@ -191,7 +205,8 @@ pub fn run_desk_brief(
             &inputs.walk_forward,
             &inputs.preflight,
             &inputs.rebalance,
-            &inputs.stress
+            &inputs.stress,
+            &inputs.correlation
         ]
         .iter()
         .any(|p| p.is_some()),
@@ -232,6 +247,7 @@ pub fn run_desk_brief(
     });
     let report = DeskBrief {
         stress: load(inputs.stress.as_deref())?,
+        correlation: load(inputs.correlation.as_deref())?,
         orders_submitted: false,
         doctor: run_global_doctor(),
         scorecard,
@@ -351,6 +367,10 @@ impl DeskBrief {
                     cell(&i.reasons.join(", "))
                 )?;
             }
+        }
+        if let Some(c) = &self.correlation {
+            let mean = |v: Option<f64>| v.map_or_else(|| "—".into(), |v| format!("{v:.4}"));
+            writeln!(out,"\n## Correlation & Effective Bets\n\n- Hourly increments {}\n- N_eff {:.4} · Herfindahl N {:.4}\n- Mean pairwise {:.4} · same asset {} · cross asset {}\n- High-correlation pairs {}\n",c.hourly_increments,c.effective_independent_bets,c.herfindahl_n,c.avg_pairwise_corr,mean(c.avg_same_asset_corr),mean(c.avg_cross_asset_corr),c.redundant_pairs.len())?;
         }
         if let Some(stress) = &self.stress {
             stress.write_risk_section(&mut out)?;

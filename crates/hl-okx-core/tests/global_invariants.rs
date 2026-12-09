@@ -1107,6 +1107,8 @@ fn basis_portfolio_conservation_cap_and_diversification_invariants() -> Result<(
             max_short_venue_pct: (path & 2 != 0).then(|| rng.range(15., 100.)),
             min_combined_apr_pct: rng.range(-50., 10.),
             max_combined_dd_bps: rng.range(30., 300.),
+            max_pair_corr: None,
+            min_persistence_pct: None,
             rank_by: if path % 3 == 0 {
                 RankBy::Calmar
             } else {
@@ -1528,6 +1530,30 @@ fn correlation_matrix_invariants() -> Result<()> {
         assert_eq!(weighted.pairs[0].weight, 0.75);
         assert_eq!(weighted.pairs[1].weight, 0.25);
         assert_eq!(weighted.herfindahl_n, 1.6);
+        use hl_okx_core::global::basis_portfolio::{
+            allocate_basis_portfolio, BasisPortfolioConfig,
+        };
+        let cap = rng.range(0.3, 0.9);
+        let selected = allocate_basis_portfolio(
+            &archives,
+            &BasisPortfolioConfig {
+                min_combined_apr_pct: -1e6,
+                max_combined_dd_bps: 1000.,
+                max_per_venue_pct: 100.,
+                max_pair_corr: Some(cap),
+                max_per_asset_pct: 90.,
+                max_long_venue_pct: Some(100.),
+                max_short_venue_pct: Some(30.),
+                ..Default::default()
+            },
+        )?;
+        let selected: Vec<hl_okx_core::global::rebalance::PositionSpec> =
+            serde_json::from_value(serde_json::to_value(selected.allocations)?)?;
+        let report =
+            evaluate_correlation(&archives, Some(&selected), &CorrelationConfig::default())?;
+        for (i, row) in report.matrix.iter().enumerate() {
+            assert!(row.iter().skip(i + 1).all(|r| *r <= cap + 1e-9));
+        }
     }
     Ok(())
 }

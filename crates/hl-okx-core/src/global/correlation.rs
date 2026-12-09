@@ -1,13 +1,13 @@
 //! Offline correlation of synchronized hourly MTM returns.
 use super::{
-    basis_carry::{evaluate_basis_carry, BasisCarryArchive},
+    basis_carry::{evaluate_basis_carry, BasisCarryArchive, BasisCarryReport},
     basis_portfolio::{ensure_not_banned, load_basis_archives},
     carry::CarryEvalConfig,
     rebalance::{load_positions, PositionSpec},
 };
 use crate::{timeutil::HOUR_MS, venues::paths::resolve_output_dir, Config};
 use anyhow::{ensure, Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fmt::Write,
@@ -74,7 +74,7 @@ pub struct CorrelationPairInfo {
     pub zero_variance: bool,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct PairCorrelation {
     /// Zero-based indices into the pairs array.
     pub left: usize,
@@ -170,11 +170,7 @@ pub fn evaluate_correlation(
     for (_, _, _, curve) in selected.iter().skip(1) {
         times.retain(|ts| curve.binary_search_by_key(ts, |row| row.ts_ms).is_ok());
     }
-    let hours: Vec<_> = times
-        .windows(2)
-        .filter(|w| w[1].checked_sub(w[0]) == Some(HOUR_MS))
-        .map(|w| (w[0], w[1]))
-        .collect();
+    let hours: Vec<_> = consecutive_hours(&times).collect();
     ensure!(
         hours.len() >= 2,
         "at least two common one-hour increments required"
@@ -220,6 +216,55 @@ pub fn evaluate_correlation(
     ))
 }
 
+fn consecutive_hours(times: &[i64]) -> impl Iterator<Item = (i64, i64)> + '_ {
+    times
+        .windows(2)
+        .filter(|w| w[1].checked_sub(w[0]) == Some(HOUR_MS))
+        .map(|w| (w[0], w[1]))
+}
+
+pub(super) fn pair_correlation(a: &BasisCarryReport, b: &BasisCarryReport) -> Result<Option<f64>> {
+    let marks = |r: &BasisCarryReport| {
+        r.hourly_curve
+            .iter()
+            .map(|row| (row.ts_ms, row.combined_net_usd))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let left = marks(a);
+    let right = marks(b);
+    let times: Vec<_> = left
+        .keys()
+        .copied()
+        .filter(|t| right.contains_key(t))
+        .collect();
+    let (x, y): (Vec<_>, Vec<_>) = consecutive_hours(&times)
+        .map(|(s, t)| {
+            (
+                (left[&t] - left[&s]) / a.notional_usd,
+                (right[&t] - right[&s]) / b.notional_usd,
+            )
+        })
+        .unzip();
+    if x.len() < 2 {
+        return Ok(None);
+    }
+    Ok(Some(pearson(&unit_series(&x)?, &unit_series(&y)?)))
+}
+
+fn pearson(a: &Option<Vec<f64>>, b: &Option<Vec<f64>>) -> f64 {
+    a.as_ref().zip(b.as_ref()).map_or(0., |(a, b)| {
+        if a == b {
+            1.
+        } else {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| x * y)
+                .sum::<f64>()
+                .clamp(-1., 1.)
+        }
+    })
+}
+
 fn unit_series(values: &[f64]) -> Result<Option<Vec<f64>>> {
     ensure!(
         values.iter().all(|x| x.is_finite()),
@@ -252,20 +297,7 @@ fn summarize(
     for i in 0..n {
         matrix[i][i] = 1.;
         for j in i + 1..n {
-            let corr = series[i]
-                .as_ref()
-                .zip(series[j].as_ref())
-                .map_or(0., |(a, b)| {
-                    if a == b {
-                        1.
-                    } else {
-                        a.iter()
-                            .zip(b)
-                            .map(|(x, y)| x * y)
-                            .sum::<f64>()
-                            .clamp(-1., 1.)
-                    }
-                });
+            let corr = pearson(&series[i], &series[j]);
             matrix[i][j] = corr;
             matrix[j][i] = corr;
             denom += 2. * pairs[i].weight * pairs[j].weight * corr;

@@ -544,6 +544,10 @@ pub(crate) struct GlobalBasisPortfolioArgs {
     min_combined_apr_pct: f64,
     #[arg(long, default_value_t = 100.0, allow_negative_numbers = true)]
     max_combined_dd_bps: f64,
+    #[arg(long, allow_negative_numbers = true)]
+    min_persistence_pct: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_pair_corr: Option<f64>,
     #[arg(long,default_value="apr",value_parser=["apr","calmar","funding-apr"])]
     rank_by: String,
     #[arg(long)]
@@ -565,6 +569,8 @@ impl GlobalBasisPortfolioArgs {
             max_pairs: self.max_pairs,
             min_combined_apr_pct: self.min_combined_apr_pct,
             max_combined_dd_bps: self.max_combined_dd_bps,
+            min_persistence_pct: self.min_persistence_pct,
+            max_pair_corr: self.max_pair_corr,
             rank_by: match self.rank_by.as_str() {
                 "calmar" => RankBy::Calmar,
                 "funding-apr" => RankBy::FundingApr,
@@ -788,6 +794,8 @@ pub(crate) struct GlobalDeskBriefArgs {
     #[arg(long)]
     stress: Option<PathBuf>,
     #[arg(long)]
+    correlation: Option<PathBuf>,
+    #[arg(long)]
     json: bool,
     #[arg(long)]
     reports_dir: Option<PathBuf>,
@@ -802,6 +810,7 @@ pub(crate) fn global_desk_brief(args: GlobalDeskBriefArgs) -> Result<i32> {
             preflight: args.preflight,
             rebalance: args.rebalance,
             stress: args.stress,
+            correlation: args.correlation,
         },
         &load_config(None)?.repo_root,
         args.reports_dir.as_deref(),
@@ -875,6 +884,10 @@ pub(crate) struct GlobalCycleArgs {
     min_combined_apr_pct: f64,
     #[arg(long, default_value_t = 100.0, allow_negative_numbers = true)]
     max_combined_dd_bps: f64,
+    #[arg(long, allow_negative_numbers = true)]
+    min_persistence_pct: Option<f64>,
+    #[arg(long, allow_negative_numbers = true)]
+    max_pair_corr: Option<f64>,
     #[arg(long,default_value="funding-apr",value_parser=["apr","calmar","funding-apr"])]
     rank_by: String,
     #[arg(long)]
@@ -930,6 +943,8 @@ impl GlobalCycleArgs {
             max_pairs: self.max_pairs,
             min_combined_apr_pct: self.min_combined_apr_pct,
             max_combined_dd_bps: self.max_combined_dd_bps,
+            min_persistence_pct: self.min_persistence_pct,
+            max_pair_corr: self.max_pair_corr,
             rank_by: match self.rank_by.as_str() {
                 "calmar" => RankBy::Calmar,
                 "funding-apr" => RankBy::FundingApr,

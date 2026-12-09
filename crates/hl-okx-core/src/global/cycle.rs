@@ -3,6 +3,7 @@ use super::{
     basis_portfolio::{
         allocate_basis_portfolio, load_basis_archives, BasisPortfolioConfig, RankBy,
     },
+    correlation::{evaluate_correlation, CorrelationConfig},
     desk_brief::{run_desk_brief, DeskBriefInputs},
     doctor::run_global_doctor,
     preflight::{fetch_preflight, render_saved_preflight, validate_config, PreflightConfig},
@@ -76,6 +77,8 @@ pub struct CycleManifest {
     pub oos_net_usd: Option<f64>,
     pub allocated_capital_usd: f64,
     pub stress_within_limit: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effective_independent_bets: Option<f64>,
     pub preflight_ready: u64,
     pub rebalance_approved_turnover_usd: f64,
     pub rebalance_blocked_count: usize,
@@ -205,6 +208,19 @@ pub fn run_global_cycle(
         })
         .collect();
 
+    let correlation = (!targets.is_empty())
+        .then(|| {
+            evaluate_correlation(
+                &archives,
+                Some(&targets),
+                &CorrelationConfig {
+                    extra_slip_bps: cfg.portfolio.extra_slip_bps,
+                    ..Default::default()
+                },
+            )
+        })
+        .transpose()?;
+
     let (preflight, preflight_md, offline_bytes) = if let Some((report, bytes)) = offline {
         (report.clone(), render_saved_preflight(report)?, Some(bytes))
     } else {
@@ -282,6 +298,19 @@ pub fn run_global_cycle(
         &rebalance,
         Some(rebalance.markdown()?),
     )?;
+    let correlation_file = correlation
+        .as_ref()
+        .map(|r| {
+            write_stage(
+                &dir,
+                &mut files,
+                "correlation",
+                "global_correlation",
+                r,
+                Some(r.markdown()?),
+            )
+        })
+        .transpose()?;
     let brief = run_desk_brief(
         &DeskBriefInputs {
             scorecard: Some(score),
@@ -289,6 +318,7 @@ pub fn run_global_cycle(
             preflight: Some(pre),
             rebalance: Some(reb),
             stress: Some(stress_file),
+            correlation: correlation_file,
         },
         &config.repo_root,
         None,
@@ -309,6 +339,7 @@ pub fn run_global_cycle(
         oos_net_usd: walk.map(|r| r.total_oos_combined_net_usd),
         allocated_capital_usd: portfolio.allocated_capital_usd,
         stress_within_limit: stress.market_shocks_within_limit,
+        effective_independent_bets: correlation.map(|r| r.effective_independent_bets),
         preflight_ready: ready,
         rebalance_approved_turnover_usd: rebalance.total_turnover_usd,
         rebalance_blocked_count: rebalance

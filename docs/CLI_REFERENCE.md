@@ -442,3 +442,11 @@ instrument's contract multiplier. HTX swap history supports 90 days. HTX spot
 carry is long-only with zero funding. Its public hourly candle endpoint returns
 only the latest 2,000 bars and ignores requested dates. Live HTX spot basis
 requests are capped at 83 days.
+
+`global-basis-portfolio`, `global-walk-forward`, and `global-cycle` accept
+`--min-persistence-pct` (0–100) and `--max-pair-corr` (above 0 through 1).
+Persistence uses complete 24-hour buckets from the evaluation window start.
+Correlation gates positive Pearson values and requires at least two shared
+consecutive-hour increments. The cycle exports portfolio correlation when
+capital is allocated. `global-desk-brief --correlation <PATH>` accepts that
+JSON report as an optional input.

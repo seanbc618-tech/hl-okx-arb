@@ -259,3 +259,8 @@ instrument's contract multiplier. HTX swap history supports 90 days. HTX spot
 carry is long-only with zero funding. Its public hourly candle endpoint returns
 only the latest 2,000 bars and ignores requested dates. Live HTX spot basis
 requests are capped at 83 days.
+
+Portfolio selection can require positive settled net funding in a minimum share
+of complete 24-hour buckets and cap positive hourly MTM correlation against
+each earlier allocation. Walk-forward applies both filters on its training
+slice. The cycle adds portfolio correlation to the desk brief and manifest.

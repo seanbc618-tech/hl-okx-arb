@@ -44,6 +44,10 @@ pub struct BasisPortfolioConfig {
     pub max_pairs: usize,
     pub min_combined_apr_pct: f64,
     pub max_combined_dd_bps: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_persistence_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_pair_corr: Option<f64>,
     pub rank_by: RankBy,
     pub export_csv: bool,
 }
@@ -59,6 +63,8 @@ impl Default for BasisPortfolioConfig {
             max_pairs: 8,
             min_combined_apr_pct: 2.,
             max_combined_dd_bps: 100.,
+            min_persistence_pct: None,
+            max_pair_corr: None,
             rank_by: RankBy::Apr,
             export_csv: false,
         }
@@ -89,6 +95,15 @@ impl BasisPortfolioConfig {
         ] {
             ensure!(v > 0. && v <= 100., "{name} must be in (0, 100]");
         }
+        ensure!(
+            self.min_persistence_pct
+                .is_none_or(|v| (0. ..=100.).contains(&v)),
+            "min-persistence-pct must be in [0, 100]"
+        );
+        ensure!(
+            self.max_pair_corr.is_none_or(|v| v > 0. && v <= 1.),
+            "max-pair-corr must be in (0, 1]"
+        );
         ensure!(self.max_pairs > 0, "max-pairs must be at least 1");
         ensure!(
             self.min_combined_apr_pct.is_finite(),
@@ -274,6 +289,24 @@ pub(crate) fn ensure_not_banned(a: &BasisCarryArchive, config: Option<&Config>) 
     Ok(())
 }
 
+fn daily_funding_persistence(a: &BasisCarryArchive) -> Result<Option<f64>> {
+    use crate::timeutil::DAY_MS;
+    let start = a.carry.start_ms;
+    let days = (a.carry.end_ms - start) / DAY_MS;
+    if days == 0 {
+        return Ok(None);
+    }
+    let end = start + days * DAY_MS;
+    let mut net = BTreeMap::<i64, f64>::new();
+    for (events, sign) in [(&a.carry.long_funding, -1.), (&a.carry.short_funding, 1.)] {
+        for (ts, rate) in super::carry::points(events, start, end)? {
+            *net.entry((ts - start) / DAY_MS).or_default() += sign * rate;
+        }
+    }
+    let positive = net.values().filter(|v| **v > 0.).count();
+    Ok(Some(100. * positive as f64 / days as f64))
+}
+
 pub fn allocate_basis_portfolio(
     archives: &[BasisCarryArchive],
     cfg: &BasisPortfolioConfig,
@@ -299,7 +332,7 @@ pub fn allocate_basis_portfolio(
         } else {
             common = Some(r.hourly_curve.iter().map(|p| p.ts_ms).collect());
         }
-        let reasons = [
+        let mut reasons = [
             (
                 r.combined_net_apr_pct < cfg.min_combined_apr_pct,
                 "combined_apr_below_min",
@@ -312,6 +345,11 @@ pub fn allocate_basis_portfolio(
         .into_iter()
         .filter_map(|(yes, reason)| yes.then_some(reason))
         .collect::<Vec<_>>();
+        if let Some(min) = cfg.min_persistence_pct {
+            if daily_funding_persistence(a)?.is_none_or(|pct| pct < min) {
+                reasons.push("funding_persistence_below_min");
+            }
+        }
         if reasons.is_empty() {
             eligible.push((
                 key,
@@ -345,13 +383,27 @@ pub fn allocate_basis_portfolio(
     let mut exposure = Exposure::default();
     let mut curves = Vec::new();
     let mut allocations = Vec::new();
-    for (key, a, _, _, _, _) in eligible {
+    'candidates: for (key, a, _, _, _, _) in eligible {
         let (amount, reasons) = exposure.remaining(&key, cfg, allocations.len());
         if !reasons.is_empty() {
             excluded.push(BasisPortfolioExcluded { key, reasons });
             continue;
         }
         let r = evaluate_basis_carry(a, &cfg.eval(amount))?;
+        if let Some(max) = cfg.max_pair_corr {
+            for selected in &curves {
+                let reason = match super::correlation::pair_correlation(&r, selected)? {
+                    Some(corr) if corr > max => "pair_corr_above_max",
+                    None => "pair_corr_insufficient_overlap",
+                    _ => continue,
+                };
+                excluded.push(BasisPortfolioExcluded {
+                    key,
+                    reasons: vec![reason],
+                });
+                continue 'candidates;
+            }
+        }
         exposure.add(&key, amount);
         allocations.push(allocation(key, &r));
         curves.push(r);
@@ -877,6 +929,68 @@ mod tests {
             long_candles: points([100.; 4]),
             short_candles: points(short),
         }
+    }
+
+    #[test]
+    fn daily_persistence_rejects_spike_and_keeps_steady_funding() -> Result<()> {
+        use crate::global::carry::FundingPoint;
+        let mut spike = pair("BTC", "aster", [100.; 4]);
+        let mut steady = pair("ETH", "lighter", [100.; 4]);
+        for a in [&mut spike, &mut steady] {
+            a.carry.days = 4;
+            a.carry.end_ms = 4 * DAY_MS;
+        }
+        spike.carry.short_funding = vec![FundingPoint {
+            ts_ms: 2 * HOUR_MS,
+            rate: 0.02,
+        }];
+        steady.carry.short_funding = (0..4)
+            .map(|d| FundingPoint {
+                ts_ms: d * DAY_MS + 2 * HOUR_MS,
+                rate: 0.001,
+            })
+            .collect();
+        let cfg = BasisPortfolioConfig {
+            min_persistence_pct: Some(75.),
+            ..Default::default()
+        };
+        let r = allocate_basis_portfolio(&[spike, steady], &cfg)?;
+        assert_eq!(r.allocations[0].canonical_asset, "ETH");
+        assert!(r.excluded[0]
+            .reasons
+            .contains(&"funding_persistence_below_min"));
+        let bytes = serde_json::to_vec(&BasisPortfolioConfig::default())?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+        assert!(value.get("max_pair_corr").is_none() && value.get("min_persistence_pct").is_none());
+        assert_eq!(
+            serde_json::to_vec(&serde_json::from_slice::<BasisPortfolioConfig>(&bytes)?)?,
+            bytes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn correlation_gate_rejects_clone_and_keeps_offset() -> Result<()> {
+        let cfg = BasisPortfolioConfig {
+            max_long_venue_pct: Some(100.),
+            max_short_venue_pct: Some(25.),
+            max_combined_dd_bps: 1500.,
+            min_combined_apr_pct: -1e6,
+            max_pair_corr: Some(0.70),
+            ..Default::default()
+        };
+        let r = allocate_basis_portfolio(
+            &[
+                pair("BTC", "aster", [100., 101., 99., 100.]),
+                pair("ETH", "lighter", [100., 101., 99., 100.]),
+                pair("SOL", "binance_perp", [100., 99., 101., 100.]),
+            ],
+            &cfg,
+        )?;
+        assert_eq!(r.allocations.len(), 2);
+        assert!(r.allocations.iter().any(|p| p.canonical_asset == "SOL"));
+        assert_eq!(r.excluded[0].reasons, vec!["pair_corr_above_max"]);
+        Ok(())
     }
 
     #[test]

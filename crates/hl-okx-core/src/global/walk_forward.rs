@@ -828,6 +828,41 @@ mod tests {
     }
 
     #[test]
+    fn persistence_and_correlation_gates_ignore_test_marks() -> Result<()> {
+        let mut archives = [
+            archive("BTC", 97., 100., 104.),
+            archive("ETH", 97., 100., 104.),
+        ];
+        for a in &mut archives {
+            a.carry.short_funding = (0..3)
+                .map(|day| FundingPoint {
+                    ts_ms: day * DAY_MS + HOUR_MS,
+                    rate: 0.001,
+                })
+                .collect();
+        }
+        let mut cfg = options();
+        cfg.portfolio.max_pairs = 2;
+        cfg.portfolio.max_per_venue_pct = 100.;
+        cfg.portfolio.min_persistence_pct = Some(75.);
+        cfg.portfolio.max_pair_corr = Some(0.70);
+        let before = run_walk_forward_eval(&archives, &cfg)?;
+        archives[1].short_candles[25].close = 140.;
+        archives[1].carry.short_funding[1].rate = -0.05;
+        let after = run_walk_forward_eval(&archives, &cfg)?;
+        assert_eq!(before.folds[0].pair_results.len(), 1);
+        assert_eq!(
+            before.folds[0].pair_results[0].canonical_asset,
+            after.folds[0].pair_results[0].canonical_asset
+        );
+        assert_eq!(
+            before.folds[0].allocated_capital_usd,
+            after.folds[0].allocated_capital_usd
+        );
+        Ok(())
+    }
+
+    #[test]
     fn test_window_mutation_cannot_change_training_selection_or_size() -> Result<()> {
         let mut archives = [
             archive("BTC", 97., 100., 104.),
