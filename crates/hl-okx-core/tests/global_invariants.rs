@@ -530,6 +530,27 @@ fn global_watch_persistence_and_session_boundary_invariants() -> Result<()> {
 }
 
 #[test]
+fn leveraged_wrappers_check_blacklisted_underlyings_across_venues() -> Result<()> {
+    let cfg = load_config(None)?;
+    for id in VENUES {
+        for underlying in ["CSOPSKHYNIX2L", "CSOPSKHX2S"] {
+            assert!(
+                canonical_asset_from_cfg(&raw_symbol(id, underlying), id.as_str(), &cfg).is_none()
+            );
+        }
+    }
+    assert_eq!(
+        canonical_asset_from_cfg("CSOPSAMSUNG2L_USDT", "mexc_perp", &cfg).as_deref(),
+        Some("CSOPSAMSUNG2L")
+    );
+    assert_eq!(
+        canonical_asset_from_cfg("NCSKHYUNDAI2USD-USDT", "bingx_perp", &cfg).as_deref(),
+        Some("NCSKHYUNDAI2USD")
+    );
+    Ok(())
+}
+
+#[test]
 fn all_20_venues_registered_and_blacklist_proof() -> Result<()> {
     let cfg = load_config(None)?;
     assert_eq!(VENUES.len(), 20);

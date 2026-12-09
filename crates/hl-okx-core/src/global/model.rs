@@ -181,14 +181,13 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
     }
     // Venue namespaces and product suffixes can conceal a banned underlying.
     // Use the underlying only for the blacklist check, preserving product identity.
+    let leveraged_underlying = base.strip_prefix("CSOP").and_then(|ticker| {
+        ticker
+            .strip_suffix("2L")
+            .or_else(|| ticker.strip_suffix("2S"))
+    });
     let wrapped_underlying = match venue.as_str() {
-        "mexc_perp" => base.strip_suffix("STOCK").or_else(|| {
-            base.strip_prefix("CSOP").and_then(|ticker| {
-                ticker
-                    .strip_suffix("2L")
-                    .or_else(|| ticker.strip_suffix("2S"))
-            })
-        }),
+        "mexc_perp" => base.strip_suffix("STOCK"),
         "bingx_perp" => base.strip_prefix("NCSK").and_then(|ticker| {
             ticker
                 .strip_suffix("2USD")
@@ -196,7 +195,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         }),
         _ => None,
     };
-    if wrapped_underlying.is_some_and(&banned) {
+    if leveraged_underlying.is_some_and(&banned) || wrapped_underlying.is_some_and(&banned) {
         return None;
     }
     if banned(base) {
