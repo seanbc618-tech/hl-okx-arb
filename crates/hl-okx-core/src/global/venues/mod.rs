@@ -79,6 +79,8 @@ macro_rules! venue_registry {
             kucoin => [KucoinPerp("kucoin_perp", _dex, 6.0) => kucoin::KucoinPerpAdapter::default()],
             mexc => [MexcPerp("mexc_perp", _dex, 4.0) => mexc::MexcPerpAdapter::default()],
             bingx => [BingxPerp("bingx_perp", _dex, 5.0) => bingx::BingxPerpAdapter],
+            extended => [ExtendedPerp("extended_perp", _dex, 2.5) => extended::ExtendedPerpAdapter],
+            bitfinex => [BitfinexPerp("bitfinex_perp", _dex, 0.0) => bitfinex::BitfinexPerpAdapter],
             deribit => [DeribitPerp("deribit_perp", _dex, 3.5) => deribit::DeribitPerpAdapter],
         }
     };

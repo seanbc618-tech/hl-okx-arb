@@ -1920,6 +1920,14 @@ fn global_venues_offline_catalog_and_prevalidation() {
         doc["summary"]["historical_basis_carry_venues"],
         hl_okx_core::global::basis_carry::SUPPORTED_BASIS_CARRY_VENUES.len()
     );
+    for name in ["extended_perp", "bitfinex_perp"] {
+        assert!(doc["venues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["capability"]["venue_id"] == name
+                && row["capability"]["supports_live_l2"] == true));
+    }
     assert_eq!(doc["probed"], false);
     assert_eq!(doc["orders_submitted"], false);
     assert!(doc["report_dir"].is_null() && doc["summary"]["healthy_venues"].is_null());

@@ -128,6 +128,9 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         }
         base = left;
     }
+    if venue == "bitfinex_perp" {
+        base = upper.strip_prefix('T')?.strip_suffix("F0:USTF0")?;
+    }
     if venue == "kraken_perp" {
         base = upper.strip_prefix("PF_")?.strip_suffix("USD")?;
     }
@@ -218,6 +221,8 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             | "kucoin_perp" | "mexc_perp" | "bingx_perp",
             "CVX",
         ) => "CVX.CRYPTO",
+        ("extended_perp", "SPX") => "SPX.CRYPTO",
+        ("bitfinex_perp", "IOT") => "IOTA",
         ("hl_perp", "PURR") => "PURR.CRYPTO",
         ("aster" | "gate_perp" | "mexc_perp" | "bingx_perp", "ON") => "ON.CRYPTO",
         ("gate_perp", "KR200") => "GATE.KR200",
