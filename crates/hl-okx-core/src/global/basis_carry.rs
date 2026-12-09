@@ -2,6 +2,7 @@
 
 use super::carry::{
     evaluate_carry, points, CarryArchive, CarryEvalConfig, CarryRequest, FundingClient,
+    FundingPoint,
 };
 use crate::{
     download::report_directory,
@@ -27,6 +28,7 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "hl_hip3",
     "hl_perp",
     "aster",
+    "binance_perp",
     "bitget_perp",
     "bybit_perp",
     "okx_perp",
@@ -395,6 +397,7 @@ fn fetch_candles(
             "hl_hip3"|"hl_perp"=>return client.post_json("https://api.hyperliquid.xyz/info",&json!({
                 "type":"candleSnapshot","req":{"coin":symbol,"interval":"1h","startTime":from,"endTime":last}
             }),TIMEOUT),
+            "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "aster"=>format!("https://fapi.asterdex.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
             "bitget_perp"=>format!("https://api.bitget.com/api/v2/mix/market/history-candles?symbol={symbol}&productType=USDT-FUTURES&granularity=1H&startTime={from}&endTime={to}&limit=100"),
             "bybit_perp"=>format!("https://api.bybit.com/v5/market/kline?category=linear&symbol={symbol}&interval=60&start={from}&end={last}&limit=100"),
@@ -406,6 +409,27 @@ fn fetch_candles(
         };
         client.get_json(&url, TIMEOUT)
     })
+}
+
+pub(crate) fn fetch_leg_history(
+    client: &PublicClient,
+    funding: &FundingClient<'_>,
+    venue: &str,
+    symbol: &str,
+    start: i64,
+    end: i64,
+) -> Result<(Vec<CandlePoint>, Vec<FundingPoint>)> {
+    let candles = fetch_candles(client, funding, venue, symbol, start, end)?;
+    ensure!(
+        !candles.is_empty(),
+        "no hourly candles returned for {venue} {symbol}"
+    );
+    let settlements = funding.fetch(venue, symbol, start, end)?;
+    ensure!(
+        !settlements.is_empty(),
+        "no settled funding returned for {venue} {symbol}"
+    );
+    Ok((candles, settlements))
 }
 
 pub enum BasisCarrySource<'a> {
@@ -455,19 +479,16 @@ pub fn run_basis_carry(
                     &mut carry.short_funding,
                 ),
             ] {
-                legs.push(fetch_candles(
+                let (candles, history) = fetch_leg_history(
                     &client,
                     &funding,
                     venue,
                     symbol,
                     carry.start_ms,
                     carry.end_ms,
-                )?);
-                *settlements = funding.fetch(venue, symbol, carry.start_ms, carry.end_ms)?;
-                ensure!(
-                    !settlements.is_empty(),
-                    "no settled funding returned for {venue} {symbol}"
-                );
+                )?;
+                legs.push(candles);
+                *settlements = history;
             }
             let short_candles = legs.pop().context("missing short candles")?;
             let long_candles = legs.pop().context("missing long candles")?;
@@ -625,7 +646,7 @@ mod tests {
     fn page(venue: &str, t: i64) -> Value {
         let positional = json!([t, "99", "102", "98", "101", 0, 0, 0, "1"]);
         match venue {
-            "aster" => json!([positional]),
+            "aster" | "binance_perp" => json!([positional]),
             "okx_perp" => json!({"code":"0","data":[positional]}),
             "bitget_perp" => json!({"code":"00000","data":[positional]}),
             "bybit_perp" => json!({"retCode":0,"result":{"list":[positional]}}),

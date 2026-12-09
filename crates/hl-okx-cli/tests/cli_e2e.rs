@@ -1909,8 +1909,14 @@ fn global_venues_offline_catalog_and_prevalidation() {
     success(&out);
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(doc["summary"]["total_venues"], 18);
-    assert_eq!(doc["summary"]["historical_carry_venues"], 11);
-    assert_eq!(doc["summary"]["historical_basis_carry_venues"], 9);
+    assert_eq!(
+        doc["summary"]["historical_carry_venues"],
+        hl_okx_core::global::carry::SUPPORTED_CARRY_VENUES.len()
+    );
+    assert_eq!(
+        doc["summary"]["historical_basis_carry_venues"],
+        hl_okx_core::global::basis_carry::SUPPORTED_BASIS_CARRY_VENUES.len()
+    );
     assert_eq!(doc["probed"], false);
     assert_eq!(doc["orders_submitted"], false);
     assert!(doc["report_dir"].is_null() && doc["summary"]["healthy_venues"].is_null());
@@ -2021,4 +2027,58 @@ fn global_shadow_two_sessions_replay_offline_and_validate_first() {
         "capital-usd",
     );
     assert!(!rejected.exists());
+}
+
+#[test]
+fn global_basis_matrix_replays_offline_and_exports_csv() {
+    let temp = Temp::new();
+    let archive=temp.write("matrix.json",r#"{"archives":[{"carry":{"canonical_asset":"BTC","long_venue":"hl_perp",
+      "short_venue":"binance_perp","long_symbol":"BTC","short_symbol":"BTCUSDT","start_ms":0,
+      "end_ms":86400000,"days":1,"long_taker_bps":0,"short_taker_bps":0,"long_funding":[],
+      "short_funding":[]},"long_candles":[{"ts_ms":3600000,"close":100},{"ts_ms":7200000,"close":102}],
+      "short_candles":[{"ts_ms":3600000,"close":102},{"ts_ms":7200000,"close":102}]}]}"#);
+    let reports = temp.0.join("reports");
+    let mut source = archive;
+    let mut prior = None;
+    for _ in 0..2 {
+        let out = run(cli()
+            .args(["global-basis-matrix", "--archive-file"])
+            .arg(&source)
+            .args(["--export-csv", "--reports-dir"])
+            .arg(&reports));
+        success(&out);
+        let mut doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["valid_pairs"], 1);
+        assert_eq!(doc["orders_submitted"], false);
+        assert_eq!(doc["rows"][0]["aligned_bars"], 2);
+        let csv = fs::read(doc["csv_path"].as_str().unwrap()).unwrap();
+        source = PathBuf::from(doc["archive_path"].as_str().unwrap());
+        let dir = Path::new(doc["report_dir"].as_str().unwrap());
+        assert!(dir.join("global_basis_matrix.md").is_file());
+        for key in ["report_dir", "csv_path", "archive_path"] {
+            doc.as_object_mut().unwrap().remove(key);
+        }
+        let current = (doc, csv);
+        if let Some(prior) = prior {
+            assert_eq!(prior, current);
+        }
+        prior = Some(current);
+    }
+    let dest = temp.0.join("invalid");
+    refusal(
+        &run(cli()
+            .args([
+                "global-basis-matrix",
+                "--asset",
+                "BTC",
+                "--long-venue",
+                "ondo_spot",
+                "--short-venue",
+                "binance_perp",
+                "--reports-dir",
+            ])
+            .arg(&dest)),
+        "unsupported public hourly candle venue",
+    );
+    assert!(!dest.exists());
 }

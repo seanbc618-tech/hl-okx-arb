@@ -38,6 +38,8 @@ enum Cmd {
     GlobalPortfolio(global::GlobalPortfolioArgs),
     /// Simulate historical hourly price basis and settled funding.
     GlobalBasisCarry(global::GlobalBasisCarryArgs),
+    /// Compare historical price basis and settled funding across a matrix.
+    GlobalBasisMatrix(global::GlobalBasisMatrixArgs),
     /// Monitor the persistence of public global L2 opportunities.
     GlobalWatch(global::GlobalWatchArgs),
     /// Aggregate recorded global watch sessions offline.
@@ -190,6 +192,7 @@ fn main() -> Result<()> {
         Cmd::GlobalCarryMatrix(args) => global::global_carry_matrix(args),
         Cmd::GlobalPortfolio(args) => global::global_portfolio(args),
         Cmd::GlobalBasisCarry(args) => global::global_basis_carry(args),
+        Cmd::GlobalBasisMatrix(args) => global::global_basis_matrix(args),
         Cmd::GlobalWatch(args) => global::global_watch(args),
         Cmd::GlobalWatchReport(args) => global::global_watch_report(args),
         Cmd::ListStrategies => Ok(ops::list()),

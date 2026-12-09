@@ -118,6 +118,7 @@ pub const SUPPORTED_CARRY_VENUES: &[&str] = &[
     "hl_hip3",
     "hl_perp",
     "aster",
+    "binance_perp",
     "bitget_perp",
     "gate_perp",
     "lighter",
@@ -336,7 +337,7 @@ impl CarryRequest {
                 "ondo_spot" => format!("{asset}-USDC"),
                 "ondo_perp" => format!("{asset}-USD.P"),
                 "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
-                "aster" | "bitget_perp" | "bybit_perp" => format!("{asset}USDT"),
+                "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),
                 "okx_perp" => format!("{asset}-USDT-SWAP"),
                 "deribit_perp" => format!("{asset}_USDC-PERPETUAL"),
                 "gate_perp" => format!("{asset}_USDT"),
@@ -408,7 +409,9 @@ fn parse_page(venue: &str, doc: &Value) -> Result<Vec<FundingPoint>> {
                 "gate_perp" => integer(&row["t"])?
                     .checked_mul(1000)
                     .context("Gate timestamp overflow")?,
-                "aster" | "bitget_perp" | "okx_perp" => integer(&row["fundingTime"])?,
+                "aster" | "bitget_perp" | "okx_perp" | "binance_perp" => {
+                    integer(&row["fundingTime"])?
+                }
                 "bybit_perp" => integer(&row["fundingRateTimestamp"])?,
                 "deribit_perp" => integer(&row["timestamp"])?,
                 "lighter" => integer(&row["timestamp"])?
@@ -477,6 +480,7 @@ fn fetch_legacy_leg(
             "hl_perp" | "hl_hip3" => client.post_json("https://api.hyperliquid.xyz/info", &json!({
                 "type": "fundingHistory", "coin": symbol, "startTime": cursor, "endTime": end - 1,
             }), TIMEOUT)?,
+            "binance_perp" => client.get_json(&format!("https://fapi.binance.com/fapi/v1/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", end - 1), TIMEOUT)?,
             "aster" => client.get_json(&format!("https://fapi.asterdex.com/fapi/v1/fundingRate?symbol={symbol}&startTime={cursor}&endTime={}&limit=1000", end - 1), TIMEOUT)?,
             "bitget_perp" => client.get_json(&format!("https://api.bitget.com/api/v2/mix/market/history-fund-rate?symbol={symbol}&productType=USDT-FUTURES&pageSize=100&pageNo={page}"), TIMEOUT)?,
             "gate_perp" => client.get_json(&format!("https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract={symbol}&from={}&to={}&limit=1000", cursor.div_euclid(1000), (gate_end - 1).div_euclid(1000)), TIMEOUT)?,
@@ -809,6 +813,17 @@ mod tests {
             short_symbol: None,
             days: 2,
         }
+    }
+
+    #[test]
+    fn binance_funding_preserves_timestamp_and_signed_decimal() -> Result<()> {
+        let points = parse_page(
+            "binance_perp",
+            &json!([{"symbol":"BTCUSDT","fundingTime":1796716800000_i64,"fundingRate":"-0.00002549"}]),
+        )?;
+        assert_eq!(points[0].ts_ms, 1796716800000);
+        assert_eq!(points[0].rate, -0.00002549);
+        Ok(())
     }
 
     #[test]

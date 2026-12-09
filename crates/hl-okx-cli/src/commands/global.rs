@@ -462,3 +462,57 @@ pub(crate) fn global_shadow(args: GlobalShadowArgs) -> Result<i32> {
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(0)
 }
+
+#[derive(clap::Args)]
+pub(crate) struct GlobalBasisMatrixArgs {
+    #[arg(long,conflicts_with_all=["asset","long_venue","short_venue","days","hip3_dex"])]
+    archive_file: Option<PathBuf>,
+    #[arg(long, required_unless_present = "archive_file")]
+    asset: Vec<String>,
+    #[arg(long, required_unless_present = "archive_file")]
+    long_venue: Vec<String>,
+    #[arg(long, required_unless_present = "archive_file")]
+    short_venue: Vec<String>,
+    #[arg(long, default_value_t = 30, allow_negative_numbers = true)]
+    days: i64,
+    #[arg(long, default_value_t = 10_000.0, allow_negative_numbers = true)]
+    notional_usd: f64,
+    #[arg(long, default_value_t = 4.0, allow_negative_numbers = true)]
+    extra_slip_bps: f64,
+    #[arg(long, default_value = "xyz")]
+    hip3_dex: String,
+    #[arg(long)]
+    reports_dir: Option<PathBuf>,
+    #[arg(long, requires = "reports_dir")]
+    export_csv: bool,
+}
+
+pub(crate) fn global_basis_matrix(args: GlobalBasisMatrixArgs) -> Result<i32> {
+    use hl_okx_core::global::{
+        basis_matrix::{run_basis_matrix, BasisMatrixRequest, BasisMatrixSource},
+        carry::CarryEvalConfig,
+    };
+    let request = BasisMatrixRequest {
+        assets: args.asset,
+        long_venues: args.long_venue,
+        short_venues: args.short_venue,
+        days: args.days,
+        hip3_dex: args.hip3_dex,
+    };
+    let source = args.archive_file.as_deref().map_or(
+        BasisMatrixSource::Live(&request),
+        BasisMatrixSource::Archive,
+    );
+    let report = run_basis_matrix(
+        &load_config(None)?,
+        source,
+        &CarryEvalConfig {
+            notional_usd: args.notional_usd,
+            extra_slip_bps: args.extra_slip_bps,
+        },
+        args.reports_dir.as_deref(),
+        args.export_csv,
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(0)
+}

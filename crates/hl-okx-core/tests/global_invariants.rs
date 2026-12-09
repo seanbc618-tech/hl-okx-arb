@@ -747,3 +747,219 @@ fn portfolio_allocation_conservation_and_cap_invariants() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn basis_carry_conservation_and_delta_neutrality_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::{
+            basis_carry::{evaluate_basis_carry, BasisCarryArchive, CandlePoint},
+            carry::{CarryArchive, CarryEvalConfig, FundingPoint},
+        },
+        timeutil::{DAY_MS, HOUR_MS},
+    };
+    for path in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(path));
+        let mut long = Vec::new();
+        let mut short = Vec::new();
+        let mut long_funding = Vec::new();
+        let mut short_funding = Vec::new();
+        for i in 1..=15 {
+            let price = rng.range(0.05, 100_000.);
+            let ts = i * HOUR_MS;
+            long.push(CandlePoint {
+                ts_ms: ts,
+                close: price,
+            });
+            short.push(CandlePoint {
+                ts_ms: ts,
+                close: price * rng.range(0.98, 1.02),
+            });
+            long_funding.push(FundingPoint {
+                ts_ms: ts - 1,
+                rate: rng.range(-0.001, 0.001),
+            });
+            short_funding.push(FundingPoint {
+                ts_ms: ts,
+                rate: rng.range(-0.001, 0.001),
+            });
+        }
+        let mut a = BasisCarryArchive {
+            carry: CarryArchive {
+                canonical_asset: "BTC".into(),
+                long_venue: "hl_perp".into(),
+                short_venue: "binance_perp".into(),
+                long_symbol: "BTC".into(),
+                short_symbol: "BTCUSDT".into(),
+                start_ms: 0,
+                end_ms: DAY_MS,
+                days: 1,
+                long_taker_bps: rng.range(0., 10.),
+                short_taker_bps: rng.range(0., 10.),
+                long_funding,
+                short_funding,
+            },
+            long_candles: long,
+            short_candles: short,
+        };
+        let cfg = CarryEvalConfig {
+            notional_usd: rng.range(100., 100_000.),
+            extra_slip_bps: rng.range(0., 12.),
+        };
+        let r = evaluate_basis_carry(&a, &cfg)?;
+        assert!(
+            (r.combined_net_usd - (r.funding_gross_usd + r.basis_pnl_usd - r.round_trip_cost_usd))
+                .abs()
+                < 1e-6,
+            "path {path}"
+        );
+        assert!(r.combined_max_dd_usd >= 0. && r.funding_max_dd_bps >= 0.);
+        a.short_candles.clone_from(&a.long_candles);
+        assert_eq!(evaluate_basis_carry(&a, &cfg)?.basis_pnl_usd, 0.);
+        a.carry.canonical_asset = "SKHYNIX".into();
+        assert!(evaluate_basis_carry(&a, &cfg).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn shadow_replay_conservation_cap_and_circuit_invariants() -> Result<()> {
+    use hl_okx_core::{
+        global::shadow::{simulate_global_shadow, ShadowConfig},
+        timeutil::HOUR_MS,
+    };
+    let assets = ["BTC", "ETH", "SOL", "NVDA"];
+    let venues = ["lighter", "aster", "binance_perp", "hl_perp"];
+    let mut tripped = 0;
+    let mut entries = 0;
+    let mut skipped_gaps = 0;
+    for path in 0..128 {
+        let mut rng = SplitMix64(SEED.wrapping_add(128 + path));
+        let cfg = ShadowConfig {
+            capital_usd: rng.range(1000., 200_000.),
+            max_per_asset_pct: rng.range(15., 90.),
+            max_per_venue_pct: rng.range(15., 90.),
+            max_long_venue_pct: (path & 1 != 0).then(|| rng.range(15., 100.)),
+            max_short_venue_pct: (path & 2 != 0).then(|| rng.range(15., 100.)),
+            max_positions: 1 + rng.choice(8) as usize,
+            max_drawdown_pct: rng.range(0.001, 0.1),
+            ..ShadowConfig::default()
+        };
+        let mut samples = Vec::new();
+        let mut ts = 0;
+        for _ in 0..4 + rng.choice(17) {
+            let mut verified = Vec::new();
+            for (i, asset) in assets.iter().enumerate() {
+                if rng.choice(5) == 0 {
+                    continue;
+                }
+                let mut o = observation(rng.choice(8) != 0, rng.range(-150., 150.));
+                o.canonical_asset = (*asset).into();
+                o.long_venue = venues[i].into();
+                o.short_venue = venues[(i + 1) % venues.len()].into();
+                o.l2_long_depth_usd = Some(rng.range(0., cfg.capital_usd));
+                o.l2_short_depth_usd = Some(rng.range(0., cfg.capital_usd));
+                o.indicative_funding_apr_pct = Some(rng.range(-5., 40.));
+                o.funding_edge_per_hour_bps = Some(rng.range(-0.5, 4.));
+                o.l2_fee_breakeven_hours = Some(rng.range(0., 190.));
+                o.market_hours_warning = rng.choice(8) == 0;
+                if rng.choice(8) == 0 {
+                    o.comparability_warnings
+                        .push("missing_reference_price".into());
+                }
+                verified.push(o);
+            }
+            samples.push(GlobalWatchSample {
+                ts_ms: ts,
+                ok: rng.choice(7) != 0,
+                error: None,
+                venues_ok: 4,
+                venues_total: 4,
+                verified,
+            });
+            ts += if rng.choice(4) == 0 {
+                2 * HOUR_MS
+            } else {
+                HOUR_MS / 4
+            };
+        }
+        for end in 1..=samples.len() {
+            let r = simulate_global_shadow(&samples[..end], &cfg)?;
+            assert!(
+                (r.final_equity_usd
+                    - (cfg.capital_usd + r.total_accrued_funding_usd + r.total_spread_pnl_usd
+                        - r.total_fees_slip_usd))
+                    .abs()
+                    < 1e-6
+            );
+            assert!(r.open_positions.len() <= cfg.max_positions);
+            let mut asset_used = BTreeMap::<&str, f64>::new();
+            let mut long_used = BTreeMap::<&str, f64>::new();
+            let mut short_used = BTreeMap::<&str, f64>::new();
+            let mut combined = BTreeMap::<&str, f64>::new();
+            for pos in &r.open_positions {
+                let key = &pos.key;
+                let obs = samples
+                    .iter()
+                    .find(|s| s.ts_ms == pos.entry_ts_ms)
+                    .unwrap()
+                    .verified
+                    .iter()
+                    .find(|o| {
+                        o.canonical_asset == key.canonical_asset
+                            && o.long_venue == key.long_venue
+                            && o.short_venue == key.short_venue
+                    })
+                    .unwrap();
+                assert!(
+                    pos.notional_usd
+                        <= obs
+                            .l2_long_depth_usd
+                            .unwrap()
+                            .min(obs.l2_short_depth_usd.unwrap())
+                            + 1e-6
+                );
+                *asset_used.entry(&key.canonical_asset).or_default() += pos.notional_usd;
+                *long_used.entry(&key.long_venue).or_default() += pos.notional_usd;
+                *short_used.entry(&key.short_venue).or_default() += pos.notional_usd;
+                *combined.entry(&key.long_venue).or_default() += pos.notional_usd;
+                *combined.entry(&key.short_venue).or_default() += pos.notional_usd;
+            }
+            assert!(asset_used.values().sum::<f64>() <= cfg.capital_usd + 1e-6);
+            let within = |used: &BTreeMap<&str, f64>, pct: f64| {
+                used.values()
+                    .all(|v| *v <= cfg.capital_usd * (pct / 100.) + 1e-6)
+            };
+            assert!(within(&asset_used, cfg.max_per_asset_pct));
+            if cfg.max_long_venue_pct.is_none() && cfg.max_short_venue_pct.is_none() {
+                assert!(within(&combined, cfg.max_per_venue_pct));
+            } else {
+                assert!(within(
+                    &long_used,
+                    cfg.max_long_venue_pct.unwrap_or(cfg.max_per_venue_pct)
+                ));
+                assert!(within(
+                    &short_used,
+                    cfg.max_short_venue_pct.unwrap_or(cfg.max_per_venue_pct)
+                ));
+            }
+            if let Some(i) = r
+                .events
+                .iter()
+                .position(|e| e.event_type == "circuit_tripped")
+            {
+                assert!(r.events[i + 1..].iter().all(|e| e.event_type != "entry"));
+            }
+            if end == samples.len() {
+                tripped += usize::from(r.circuit_tripped);
+                entries += r.events.iter().filter(|e| e.event_type == "entry").count();
+                skipped_gaps += usize::from(r.skipped_gap_hours > 0.);
+            }
+        }
+        let mut banned = observation(true, 100.);
+        banned.canonical_asset = "SKHYNIX".into();
+        samples[0].verified.push(banned);
+        assert!(simulate_global_shadow(&samples, &cfg).is_err());
+    }
+    assert!(tripped > 0 && entries > 0 && skipped_gaps > 0);
+    Ok(())
+}

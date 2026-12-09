@@ -151,3 +151,9 @@ base quantities, while KuCoin linear perpetual depth converts contract
 counts using each symbol's published multiplier. Scoring and shadow
 share the hard-warning rule in `global/risk.rs`. Quote-currency mismatch
 is informational.
+
+`global/basis_matrix.rs` builds a shared history window, caches each
+venue-symbol fetch and feeds the resulting pairs through the single basis
+carry evaluator. The archive preserves fetch-time skips for offline replay.
+Binance uses the existing forward funding cursor and bounded hourly candle
+pagination.
