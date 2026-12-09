@@ -402,7 +402,14 @@ impl CarryRequest {
                 "gate_spot" => format!("{asset}_USDT"),
                 "okx_spot" | "kucoin_spot" => format!("{asset}-USDT"),
                 "ondo_perp" => format!("{asset}-USD.P"),
-                "hl_hip3" => format!("{}:{asset}", self.hip3_dex),
+                "hl_hip3" => {
+                    let base = if self.hip3_dex == "xyz" && asset == "STX.SEAGATE" {
+                        "STX"
+                    } else {
+                        &asset
+                    };
+                    format!("{}:{base}", self.hip3_dex)
+                }
                 "aster" | "bitget_perp" | "bybit_perp" | "binance_perp" => format!("{asset}USDT"),
                 "kucoin_perp" => format!("{}USDTM", if asset == "BTC" { "XBT" } else { &asset }),
                 "cryptocom_spot" | "cryptocom_perp" => {
@@ -422,7 +429,18 @@ impl CarryRequest {
                 "htx_perp" => format!("{asset}-USDT"),
                 "mexc_perp" => format!("{asset}_USDT"),
                 "woo_perp" => format!("PERP_{asset}_USDT"),
-                "bingx_perp" | "bingx_spot" => format!("{asset}-USDT"),
+                "bingx_spot" => {
+                    let base = match asset.as_str() {
+                        "ACN.AITECH" => "ACN",
+                        "RIO.REALIO" => "RIO",
+                        "XP.XPHERE" => "XP",
+                        "BNC.BIFROST" => "BNC",
+                        "ADI.NETWORK" => "ADI",
+                        a => a,
+                    };
+                    format!("{base}-USDT")
+                }
+                "bingx_perp" => format!("{asset}-USDT"),
                 "extended_perp" | "dydx_perp" => format!("{asset}-USD"),
                 "backpack_perp" => format!("{asset}_USDC_PERP"),
                 "kraken_perp" => format!(

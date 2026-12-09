@@ -388,7 +388,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("bitfinex_spot", "WBT") => "WBTC",
         ("bitfinex_spot", "WHBT") => "WBT",
         ("mexc_spot", "COP") => "COP.MEXC",
-        ("mexc_spot", "XP") => "XP.XPHERE",
+        ("mexc_spot" | "bingx_spot", "XP") => "XP.XPHERE",
         ("mexc_spot" | "cryptocom_spot", "WEN") => "WEN.CRYPTO",
         ("bitfinex_spot" | "mexc_spot", "CAT") => "CAT.CRYPTO",
         ("bitfinex_spot" | "mexc_spot", "CVX") => "CVX.CRYPTO",
@@ -428,16 +428,18 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("bybit_spot", "ON") => "BYBIT.ON.SPOT",
         ("gate_spot", "ON") => "GATE.ON.SPOT",
         // The same tickers also identify unrelated equity or crypto perpetuals.
-        ("bitget_spot" | "kucoin_spot" | "mexc_spot" | "htx_spot", "ACN") => "ACN.AITECH",
-        ("kucoin_spot" | "mexc_spot" | "cryptocom_spot", "ADI") => "ADI.NETWORK",
+        ("bitget_spot" | "kucoin_spot" | "mexc_spot" | "htx_spot" | "bingx_spot", "ACN") => {
+            "ACN.AITECH"
+        }
+        ("kucoin_spot" | "mexc_spot" | "cryptocom_spot" | "bingx_spot", "ADI") => "ADI.NETWORK",
         ("kucoin_spot" | "mexc_spot" | "htx_spot", "ETN") => "ETN.ELECTRONEUM",
         ("kucoin_spot" | "mexc_spot", "EWT") => "EWT.ENERGYWEB",
-        ("kucoin_spot" | "mexc_spot", "RIO") => "RIO.REALIO",
+        ("kucoin_spot" | "mexc_spot" | "bingx_spot", "RIO") => "RIO.REALIO",
         ("kucoin_spot" | "mexc_spot", "NXT") => "NXT.NEXST",
         ("bitget_spot", "RAIN") => "AIN.REALITY",
         ("bitget_spot", "RON") => "ON.REALITY",
         ("bitget_spot", "RT") => "T.REALITY",
-        ("gate_spot", "BNC") => "BNC.BIFROST",
+        ("gate_spot" | "bingx_spot", "BNC") => "BNC.BIFROST",
         ("gate_spot" | "cryptocom_spot" | "cryptocom_perp", "EDGE") => "EDGE.DEFINITIVE",
         ("gate_spot", "FLY") => "FLY.FLYTRADE",
         ("gate_spot", "MA") => "MA.MINDAI",
@@ -497,6 +499,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
         ("gate_perp", "KR200") => "GATE.KR200",
         ("bitget_perp", "BP") => "BITGET.BP",
         ("bybit_perp", "ANTA") => "BYBIT.ANTA",
+        ("hl_hip3_xyz", "STX") => "STX.SEAGATE",
         ("htx_perp", "OPENAI") => "HTX.OPENAI",
         ("okx_perp", "OPENAI") => "OKX.OPENAI",
         ("okx_perp", "QNT") => "OKX.QNT",
@@ -528,7 +531,7 @@ pub fn classify_asset(asset: &str) -> AssetClass {
         | "DATABRICKS" | "ANDURIL" | "XAI" | "MINIMAX" | "CXMT" => AssetClass::PreIpo,
         "CAT" | "BB" | "SNDK" | "BMNR" | "NVDA" | "AAPL" | "MSFT" | "TSLA" | "AMZN" | "GOOG"
         | "GOOGL" | "META" | "AMD" | "COIN" | "MSTR" | "PLTR" | "HOOD" | "INTC" | "AVGO"
-        | "BRK.B" => AssetClass::Equity,
+        | "BRK.B" | "STX.SEAGATE" => AssetClass::Equity,
         "SPY" | "QQQ" | "IWM" | "DIA" | "VOO" | "VTI" | "GLD" | "SLV" | "TLT" | "USO" => {
             AssetClass::Etf
         }
@@ -646,6 +649,34 @@ impl GlobalScanConfig {
 
 #[cfg(test)]
 mod live_identity_tests {
+    #[test]
+    fn bingx_tokens_and_hip3_seagate_use_distinct_keys() {
+        for (raw, venue, expected) in [
+            ("ACN-USDT", "bingx_spot", "ACN.AITECH"),
+            ("RIO-USDT", "bingx_spot", "RIO.REALIO"),
+            ("XP-USDT", "bingx_spot", "XP.XPHERE"),
+            ("BNC-USDT", "bingx_spot", "BNC.BIFROST"),
+            ("ADI-USDT", "bingx_spot", "ADI.NETWORK"),
+            ("STX-USDT", "bingx_spot", "STX"),
+            ("PERP_STX_USDT", "woo_perp", "STX"),
+            ("xyz:STX", "hl_hip3_xyz", "STX.SEAGATE"),
+            ("ACN_USDT", "gate_perp", "ACN"),
+            ("RIO_USDT", "gate_perp", "RIO"),
+            ("XPUSDT", "bybit_perp", "XP"),
+            ("BNCUSDT", "bybit_perp", "BNC"),
+            ("ADI-USDT-SWAP", "okx_perp", "ADI"),
+        ] {
+            assert_eq!(
+                super::canonical_asset(raw, venue).as_deref(),
+                Some(expected)
+            );
+        }
+        assert_eq!(
+            super::classify_asset("STX.SEAGATE"),
+            super::AssetClass::Equity
+        );
+    }
+
     #[test]
     fn cryptocom_tokens_do_not_match_unrelated_markets() {
         for (raw, venue, expected) in [
