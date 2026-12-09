@@ -32,6 +32,8 @@ pub const SUPPORTED_BASIS_CARRY_VENUES: &[&str] = &[
     "kucoin_perp",
     "mexc_perp",
     "bingx_perp",
+    "extended_perp",
+    "kraken_perp",
     "bitget_perp",
     "bybit_perp",
     "okx_perp",
@@ -287,6 +289,17 @@ fn close_point(time: &Value, price: &Value, seconds: bool) -> Result<CandlePoint
 
 fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
     let rows = match venue {
+        "extended_perp" => {
+            ensure!(doc["status"] == "OK", "Extended candle request failed");
+            &doc["data"]
+        }
+        "kraken_perp" => {
+            ensure!(
+                doc["more_candles"] == false,
+                "Kraken truncated requested candle window"
+            );
+            &doc["candles"]
+        }
         "bingx_perp" => {
             ensure!(
                 doc["code"] == 0,
@@ -371,6 +384,8 @@ fn parse_candles(venue: &str, doc: &Value) -> Result<Vec<CandlePoint>> {
             "hl_hip3" | "hl_perp" | "lighter" | "gate_perp" => {
                 close_point(&r["t"], &r["c"], venue == "gate_perp")
             }
+            "extended_perp" => close_point(&r["T"], &r["c"], false),
+            "kraken_perp" => close_point(&r["time"], &r["close"], false),
             "bingx_perp" => close_point(&r["time"], &r["close"], false),
             _ => close_point(&r[0], &r[4], false),
         })
@@ -431,6 +446,8 @@ fn fetch_candles(
                 "type":"candleSnapshot","req":{"coin":symbol,"interval":"1h","startTime":from,"endTime":last}
             }),TIMEOUT),
             "kucoin_perp"=>format!("https://api-futures.kucoin.com/api/v1/kline/query?symbol={symbol}&granularity=60&from={from}&to={last}"),
+            "extended_perp"=>format!("https://api.starknet.extended.exchange/api/v1/info/candles/{symbol}/trades?interval=1h&limit={}&endTime={to}", (to-from)/HOUR_MS),
+            "kraken_perp"=>format!("https://futures.kraken.com/api/charts/v1/trade/{symbol}/1h?from={}&to={}", from/1000,last/1000),
             "bingx_perp"=>format!("https://open-api.bingx.com/openApi/swap/v3/quote/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={to}&limit=100"),
             "mexc_perp"=>format!("https://contract.mexc.com/api/v1/contract/kline/{symbol}?interval=Min60&start={}&end={}",from/1000,last/1000),
             "binance_perp"=>format!("https://fapi.binance.com/fapi/v1/klines?symbol={symbol}&interval=1h&startTime={from}&endTime={last}&limit=100"),
@@ -708,6 +725,12 @@ mod tests {
             .collect();
         let closes = vec![101; times.len()];
         match venue {
+            "extended_perp" => {
+                json!({"status":"OK","data":times.iter().rev().map(|t| json!({"T":t,"c":"101"})).collect::<Vec<_>>()})
+            }
+            "kraken_perp" => {
+                json!({"more_candles":false,"candles":times.iter().map(|t| json!({"time":t,"close":"101"})).collect::<Vec<_>>()})
+            }
             "bingx_perp" => {
                 json!({"code":0,"data":times.iter().map(|t| json!({"time":t,"close":"101"})).collect::<Vec<_>>()})
             }

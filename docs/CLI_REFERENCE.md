@@ -116,7 +116,7 @@ fallback divergence are available as `reference_price_source` and
 Evaluate settled historical funding on constant USD notional. Live mode supports
 `ondo_spot` (long only), `ondo_perp`, `hl_hip3`, `hl_perp`, `aster`,
 `bitget_perp`, `gate_perp`, `lighter`, `bybit_perp`, `okx_perp`,
-`deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, and `bingx_perp`. The window is 1–90 days (default 14).
+`deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, and `kraken_perp`. The window is 1–90 days (default 14).
 Use `--hip3-dex` (default `xyz`) or `--long-symbol` and `--short-symbol`
 to select non-default exchange tickers.
 
@@ -180,7 +180,7 @@ for visibility. Exclusions use `long_venue_cap_reached` and
 Combine hourly close-to-close price basis and settled funding for equal base
 units. Live public hourly candles were verified for `hl_hip3`, `hl_perp`,
 `aster`, `bitget_perp`, `bybit_perp`, `okx_perp`, `gate_perp`,
-`lighter`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, and `bingx_perp`. Ondo Spot and Perps candle routes returned
+`lighter`, `deribit_perp`, `binance_perp`, `kucoin_perp`, `mexc_perp`, `bingx_perp`, `extended_perp`, and `kraken_perp`. Ondo Spot and Perps candle routes returned
 HTTP 401 and are unsupported in live mode. Offline archives can supply observed
 Ondo closes. Prices must be expressed in comparable USD or USD-stablecoin quote
 units. The calculation applies no historical FX conversion.
@@ -242,7 +242,7 @@ notional, 4 bps extra slippage and HIP-3 builder `xyz`. The matrix fetches
 each venue symbol once and reports unavailable pairs as skips. Rows rank by
 combined net APR, then lower drawdown and pair identity. Calmar uses the
 combined hourly close drawdown. The verified Binance history endpoints
-plus KuCoin, MEXC, and BingX bring support to 15 carry venues and 13 basis venues.
+plus KuCoin, MEXC, BingX, Extended, and Kraken bring support to 17 carry venues and 15 basis venues. Bitfinex status snapshots are excluded from historical carry.
 
 ```sh
 ./paper/run.sh global-basis-matrix --asset BTC --asset ETH --long-venue binance_perp --short-venue hl_perp --reports-dir /tmp/basis-matrix --export-csv

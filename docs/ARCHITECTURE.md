@@ -179,7 +179,10 @@ KuCoin historical funding uses bounded millisecond windows. MEXC funding
 uses backward page traversal and its candle timestamps are in seconds. BingX
 uses bounded funding windows with signed decimal rates and converts hourly
 candle open timestamps to close timestamps. The historical registries cover
-15 carry venues and 13 basis venues.
+17 carry venues and 15 basis venues. Extended funding uses bounded time windows
+and retains the exact millisecond settlement times. Kraken funding uses the
+relative decimal rate from one no-cursor history response, filtered to the
+requested window. Both candle adapters normalize hourly opens to closes.
 The walk-forward fee scheduler passes selected pair turnover costs to the
 shared portfolio accumulator, which books final liquidation on the last
 mark. Training may rank by funding APR while retaining combined risk gates.
