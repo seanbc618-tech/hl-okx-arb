@@ -120,7 +120,8 @@ fn raw_symbol(id: GlobalVenueId, asset: &str) -> String {
         Paradex => format!("{asset}-USD-PERP"),
         Ostium => format!("{asset}/USD"),
         OkxPerp => format!("{asset}-USDT-SWAP"),
-        GatePerp => format!("{asset}_USDT"),
+        GatePerp | MexcPerp => format!("{asset}_USDT"),
+        BingxPerp => format!("{asset}-USDT"),
         DydxPerp => format!("{asset}-USD"),
         BackpackPerp => format!("{asset}_USDC_PERP"),
         KrakenPerp => format!("PF_{asset}USD"),
@@ -529,9 +530,9 @@ fn global_watch_persistence_and_session_boundary_invariants() -> Result<()> {
 }
 
 #[test]
-fn all_18_venues_registered_and_blacklist_proof() -> Result<()> {
+fn all_20_venues_registered_and_blacklist_proof() -> Result<()> {
     let cfg = load_config(None)?;
-    assert_eq!(VENUES.len(), 18);
+    assert_eq!(VENUES.len(), 20);
     assert_eq!(GlobalScanConfig::default().venues, VENUES);
     let mut names = BTreeSet::new();
     for id in VENUES {

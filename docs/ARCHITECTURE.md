@@ -146,7 +146,7 @@ order. It sizes entries against observed L2 depth and remaining risk budgets,
 marks spread PnL and indicative funding, and latches the drawdown gate.
 Replay constructs no HTTP client and cannot submit orders.
 
-The adapter registry now includes 18 venues. Binance USDⓈ-M depth uses
+The adapter registry now includes 20 venues. Binance USDⓈ-M depth uses
 base quantities, while KuCoin linear perpetual depth converts contract
 counts using each symbol's published multiplier. Scoring and shadow
 share the hard-warning rule in `global/risk.rs`. Quote-currency mismatch
@@ -163,3 +163,7 @@ checking actual UTC close overlap. It screens, ranks and allocates pairs
 before aggregating their hourly funding and basis marks. The portfolio curve
 uses the union of selected closes with last-observed marks and derives daily
 MTM Sharpe, combined Calmar and the weighted pair drawdown comparison.
+
+MEXC joins public contract details, tickers and published funding cycles. It
+converts depth contract counts using each symbol’s contract size. BingX
+joins its public market feeds and consumes depth directly in base units.

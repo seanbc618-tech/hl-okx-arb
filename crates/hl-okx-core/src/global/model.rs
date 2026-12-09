@@ -136,7 +136,7 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             .strip_suffix("USDTM")
             .or_else(|| base.strip_suffix("USDCM"))
             .unwrap_or(base);
-    } else if venue == "gate_perp" {
+    } else if matches!(venue.as_str(), "gate_perp" | "mexc_perp") {
         base = base.strip_suffix("_USDT").unwrap_or(base);
     } else if venue == "deribit_perp" {
         base = base.strip_suffix("_USDC-PERPETUAL").unwrap_or(base);
@@ -179,27 +179,48 @@ fn normalize_checked(raw: &str, venue: &str, cfg: Option<&Config>) -> Option<Str
             }
         }
     }
+    // Venue namespaces and product suffixes can conceal a banned underlying.
+    // Use the underlying only for the blacklist check, preserving product identity.
+    let wrapped_underlying = match venue.as_str() {
+        "mexc_perp" => base.strip_suffix("STOCK").or_else(|| {
+            base.strip_prefix("CSOP").and_then(|ticker| {
+                ticker
+                    .strip_suffix("2L")
+                    .or_else(|| ticker.strip_suffix("2S"))
+            })
+        }),
+        "bingx_perp" => base.strip_prefix("NCSK").and_then(|ticker| {
+            ticker
+                .strip_suffix("2USD")
+                .or_else(|| ticker.strip_suffix("2JPY"))
+        }),
+        _ => None,
+    };
+    if wrapped_underlying.is_some_and(&banned) {
+        return None;
+    }
     if banned(base) {
         return None;
     }
     // These venue symbols collide with unrelated instruments in live snapshots.
     base = match (venue.as_str(), base) {
         (
-            "aster" | "bybit_perp" | "bitget_perp" | "gate_perp" | "binance_perp" | "kucoin_perp",
+            "aster" | "bybit_perp" | "bitget_perp" | "gate_perp" | "binance_perp" | "kucoin_perp"
+            | "mexc_perp" | "bingx_perp",
             "BB",
         ) => "BB.CRYPTO",
         (
             "aster" | "lighter" | "hl_perp" | "okx_perp" | "bybit_perp" | "bitget_perp"
-            | "gate_perp" | "binance_perp" | "kucoin_perp",
+            | "gate_perp" | "binance_perp" | "kucoin_perp" | "mexc_perp" | "bingx_perp",
             "SPX",
         ) => "SPX.CRYPTO",
         (
             "okx_perp" | "bybit_perp" | "bitget_perp" | "gate_perp" | "binance_perp"
-            | "kucoin_perp",
+            | "kucoin_perp" | "mexc_perp" | "bingx_perp",
             "CVX",
         ) => "CVX.CRYPTO",
         ("hl_perp", "PURR") => "PURR.CRYPTO",
-        ("aster" | "gate_perp", "ON") => "ON.CRYPTO",
+        ("aster" | "gate_perp" | "mexc_perp" | "bingx_perp", "ON") => "ON.CRYPTO",
         ("gate_perp", "KR200") => "GATE.KR200",
         ("bitget_perp", "BP") => "BITGET.BP",
         ("bybit_perp", "ANTA") => "BYBIT.ANTA",

@@ -1908,7 +1908,10 @@ fn global_venues_offline_catalog_and_prevalidation() {
     let out = run(cli().arg("global-venues"));
     success(&out);
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(doc["summary"]["total_venues"], 18);
+    assert_eq!(
+        doc["summary"]["total_venues"],
+        hl_okx_core::global::venues::VENUES.len()
+    );
     assert_eq!(
         doc["summary"]["historical_carry_venues"],
         hl_okx_core::global::carry::SUPPORTED_CARRY_VENUES.len()
