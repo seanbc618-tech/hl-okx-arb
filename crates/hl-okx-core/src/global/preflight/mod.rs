@@ -51,6 +51,10 @@ pub struct TargetPreflightRow {
     pub l2_verified: bool,
     pub l2_long_depth_usd: Option<f64>,
     pub l2_short_depth_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub long_exit_vwap: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub short_exit_vwap: Option<f64>,
     pub l2_exec_spread_bps: Option<f64>,
     pub l2_net_spread_bps: Option<f64>,
     pub indicative_funding_apr_pct: Option<f64>,
@@ -298,6 +302,8 @@ fn assemble(
             l2_verified: false,
             l2_long_depth_usd: None,
             l2_short_depth_usd: None,
+            long_exit_vwap: None,
+            short_exit_vwap: None,
             l2_exec_spread_bps: None,
             l2_net_spread_bps: None,
             indicative_funding_apr_pct: None,
@@ -323,6 +329,20 @@ fn assemble(
                 }
                 let long = book(&op.long_leg);
                 let short = book(&op.short_leg);
+                let exit = |quote: &MarketQuote, book: &Book, buy| {
+                    let rate = *rates.get(&quote.quote_currency.to_ascii_uppercase())?;
+                    let levels = super::scoring::usd_levels(book, buy, rate).ok()?;
+                    super::venues::util::vwap_fill_price(&levels, t.notional)
+                        .map(|fill| fill.average_price)
+                };
+                row.long_exit_vwap = long
+                    .as_ref()
+                    .ok()
+                    .and_then(|b| exit(&op.long_leg, b, false));
+                row.short_exit_vwap = short
+                    .as_ref()
+                    .ok()
+                    .and_then(|b| exit(&op.short_leg, b, true));
                 let mut v = verify_books(op, long, short, rates, t.notional);
                 row.l2_verified = v.l2_verified;
                 row.l2_long_depth_usd = v.l2_long_depth_usd;

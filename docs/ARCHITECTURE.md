@@ -328,3 +328,18 @@ The sixth offline `global-doctor` check validates settlement currencies for
 the 42 registered venues, verifies that rebalance rejects every spot venue
 as a target short, and checks that the historical registries are unique and
 basis coverage is a strict subset of carry coverage.
+
+### Global paper engine
+
+`global/paper/` applies deterministic, in-memory polls in pair-key order.
+Preflight can supply both entry and reverse-side exit VWAP from the same
+public order books. Missing prices or fees prevent the corresponding fill.
+Funding uses observed indicative APR and accrues only between consecutive
+markable polls within the configured gap. The treasury cap uses registered
+venue settlement currencies and initial capital. Entry basis on an increase
+preserves the sum of base quantities on each leg.
+
+The versioned checkpoint stores ledger and position floats as round-trip
+decimal strings to preserve their exact values across JSON serialization.
+A hard circuit stays latched across polls and restores. The engine has no
+network, filesystem, clock, or order-submission side effects.

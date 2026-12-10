@@ -187,7 +187,7 @@ pub struct RebalanceReport {
     pub instructions: Vec<RebalanceInstruction>,
 }
 
-fn key(asset: &str, long: &str, short: &str) -> Result<PairKey> {
+pub(super) fn key(asset: &str, long: &str, short: &str) -> Result<PairKey> {
     let asset = asset.trim().to_ascii_uppercase();
     let long = long.trim().to_ascii_lowercase();
     let short = short.trim().to_ascii_lowercase();

@@ -257,7 +257,7 @@ pub struct L2Verification {
     pub l2_verified: bool,
     pub l2_issue: Option<String>,
 }
-fn usd_levels(book: &Book, buy: bool, fx: f64) -> Result<Vec<Level>> {
+pub(super) fn usd_levels(book: &Book, buy: bool, fx: f64) -> Result<Vec<Level>> {
     ensure!(
         book.bid().zip(book.ask()).is_some_and(|(b, a)| b <= a)
             && book.bids.windows(2).all(|p| p[0].px >= p[1].px)

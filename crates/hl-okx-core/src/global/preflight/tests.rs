@@ -79,6 +79,14 @@ fn exact_notional_depth_hazards_and_hip3_rebalance_round_trip() -> Result<()> {
         0,
     )?;
     assert_eq!(report.targets_ready, 2);
+    let paper_observations = crate::global::paper::observations_from_preflight(&report);
+    assert_eq!(paper_observations.len(), 2);
+    assert!(paper_observations
+        .iter()
+        .all(|o| o.long_exit_vwap == Some(100.)
+            && o.short_exit_vwap == Some(100.)
+            && o.long_entry_vwap == Some(100.)));
+
     assert_eq!(report.venue_health.len(), 2);
     assert!(report
         .target_checks

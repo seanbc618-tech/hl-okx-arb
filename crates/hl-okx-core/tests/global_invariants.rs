@@ -1801,3 +1801,88 @@ fn funding_regime_invariants() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn global_paper_randomized_ledger_and_caps() -> anyhow::Result<()> {
+    use hl_okx_core::global::{model::venue_settlement_quote, paper::*};
+    let mut random = SplitMix64(121);
+    let cfg = GlobalPaperConfig {
+        max_quote_mismatch_pct: 20.,
+        ..GlobalPaperConfig::default()
+    };
+    let routes = [
+        ("BTC", "binance_spot", "hl_perp"),
+        ("ETH", "binance_spot", "binance_perp"),
+        ("BTC", "okx_spot", "binance_perp"),
+        ("SOL", "okx_spot", "hl_perp"),
+    ];
+    for _ in 0..128 {
+        let mut engine = GlobalPaperEngine::new(cfg.clone())?;
+        for step in 0..32_i64 {
+            let mut targets = Vec::new();
+            let mut observations = Vec::new();
+            for (asset, long, short) in routes {
+                targets.push(PaperTarget {
+                    canonical_asset: asset.into(),
+                    long_venue: long.into(),
+                    short_venue: short.into(),
+                    target_notional_usd: random.range(0., 70_000.),
+                });
+                observations.push(PaperLegObservation {
+                    canonical_asset: asset.into(),
+                    long_venue: long.into(),
+                    short_venue: short.into(),
+                    ready: true,
+                    l2_verified: true,
+                    long_entry_vwap: Some(100.),
+                    short_entry_vwap: Some(100.),
+                    long_exit_vwap: Some(random.range(70., 103.)),
+                    short_exit_vwap: Some(100.),
+                    live_exec_spread_bps: Some(0.),
+                    live_funding_apr_pct: Some(random.range(-4., 15.)),
+                    long_fee_bps: Some(10.),
+                    short_fee_bps: Some(5.),
+                    warnings: vec![],
+                    issues: vec![],
+                });
+            }
+            let was_hard = engine.state().hard_circuit;
+            let events = engine.step(step * 60_000, &targets, &observations)?;
+            let s = engine.state();
+            let equity = s.initial_capital_usd + s.realized_spread_pnl_usd + s.realized_funding_usd
+                - s.total_fees_usd
+                + s.unrealized_spread_pnl_usd;
+            assert!((s.equity_usd - equity).abs() < 1e-6);
+            assert!(!s.orders_submitted && events.iter().all(|e| !e.orders_submitted));
+            if was_hard {
+                assert!(s.hard_circuit && events.iter().all(|e| e.notional_delta_usd <= 0.));
+            }
+            let exposure = |filter: fn(&GlobalPaperPosition) -> bool| {
+                s.positions
+                    .values()
+                    .filter(|p| filter(p))
+                    .map(|p| p.notional_usd)
+                    .sum::<f64>()
+            };
+            assert!(exposure(|_| true) <= 100_000. + 1e-9);
+            assert!(
+                exposure(|p| venue_settlement_quote(&p.long_venue)
+                    != venue_settlement_quote(&p.short_venue))
+                    <= 20_000. + 1e-9
+            );
+            for p in s.positions.values() {
+                let total = |filter: &dyn Fn(&GlobalPaperPosition) -> bool| {
+                    s.positions
+                        .values()
+                        .filter(|p| filter(p))
+                        .map(|p| p.notional_usd)
+                        .sum::<f64>()
+                };
+                assert!(total(&|q| q.long_venue == p.long_venue) <= 35_000. + 1e-9);
+                assert!(total(&|q| q.short_venue == p.short_venue) <= 25_000. + 1e-9);
+                assert!(total(&|q| q.canonical_asset == p.canonical_asset) <= 25_000. + 1e-9);
+            }
+        }
+    }
+    Ok(())
+}

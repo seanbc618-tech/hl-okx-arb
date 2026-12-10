@@ -29,5 +29,6 @@ pub mod watch;
 
 pub use model::*;
 
+pub mod paper;
 #[cfg(test)]
 mod tests;
