@@ -102,8 +102,12 @@ Deribit contributes active USDC linear perpetuals. The adapter uses published pe
 
 ### Historical global carry
 
-`global/carry.rs` owns public historical funding retrieval, replayable
-archives, and a pure fixed-notional evaluator. The evaluator merges the two
+Funding HTTP requests and response parsing live in `global/carry/history.rs`.
+`global/carry/symbols.rs` prepares venue symbols. Both carry modules keep
+unit tests in their respective `tests.rs` files.
+
+`global/carry/mod.rs` defines replayable archives and the pure
+fixed-notional evaluator. The evaluator merges the two
 settlement streams in UTC, applies signed leg payments, and charges round-trip
 costs upfront. Missing settlements are never filled. The CLI can replay an
 archive through the same evaluator without constructing an HTTP client.
@@ -128,9 +132,9 @@ allocates against capital, asset and both venue budgets. It combines signed
 settlements at equal timestamps before calculating drawdown and publishes UTC
 daily totals. Portfolio return uses full capital, including unallocated cash.
 
-`global/basis_carry.rs` pages public candles in bounded time windows and
-normalizes exchange open timestamps to completed close timestamps. Its
-offline evaluator inner-joins the two close series, holds equal base units,
+`global/basis_carry/candles.rs` pages public candles in bounded time windows and
+normalizes exchange open timestamps to completed close timestamps. The
+offline evaluator in `global/basis_carry/mod.rs` inner-joins the two close series, holds equal base units,
 and combines basis MTM with actual settled funding. It shares funding and
 Lighter market discovery with the carry module and never writes into the
 protected data or report trees. The optional entry-basis threshold scans
