@@ -77,7 +77,7 @@ flowchart LR
   Scan --> Venues[global/venues adapters]
   Scan --> Scoring[global/scoring.rs]
   Scan --> Report[global/report.rs]
-  Venues --> Model[global/model.rs]
+  Venues --> Model[global/model/]
   Scoring --> Model
   Report --> Scoring
   Scoring --> Util[global/venues/util.rs]
@@ -140,8 +140,12 @@ Lighter market discovery with the carry module and never writes into the
 protected data or report trees. The optional entry-basis threshold scans
 completed closes in order and accrues funding only after the selected close.
 
-The CLI keeps global handlers and arguments in `commands/global.rs` and
-legacy venue handlers in `commands/venues.rs`. `global/catalog.rs` joins
+Global CLI handlers live under `commands/global/`. The entry module
+re-exports live, historical research, offline analytics and operations
+commands. Legacy venue handlers live in `commands/venues.rs`.
+`global/model/mod.rs` defines the venue and quote types.
+`global/model/identity.rs` handles symbol normalization, blacklist checks
+and collision disambiguation. `global/catalog.rs` joins
 adapter metadata with historical carry and candle support. Its offline path
 constructs no HTTP client. Opt-in RTT runs probe each selected venue or
 HIP-3 builder independently.
@@ -166,9 +170,9 @@ carry evaluator. The archive preserves fetch-time skips for offline replay.
 Binance uses the existing forward funding cursor and bounded hourly candle
 pagination.
 
-`global/basis_portfolio.rs` combines offline basis matrix bundles after
-checking actual UTC close overlap. It screens, ranks and allocates pairs
-before aggregating their hourly funding and basis marks. The portfolio curve
+`global/basis_portfolio/mod.rs` loads offline basis matrix bundles and renders
+reports. Its `allocator.rs` screens, ranks and sizes pairs after checking UTC
+close overlap. Its `accounting.rs` aggregates hourly funding and basis marks. The portfolio curve
 uses the union of selected closes with last-observed marks and derives daily
 MTM Sharpe, combined Calmar and the weighted pair drawdown comparison.
 
@@ -176,7 +180,8 @@ MEXC joins public contract details, tickers and published funding cycles. It
 converts depth contract counts using each symbol’s contract size. BingX
 joins its public market feeds and consumes depth directly in base units.
 
-`global/walk_forward.rs` schedules folds on common UTC close timestamps.
+`global/walk_forward/mod.rs` defines the report and orchestration.
+Its `engine.rs` schedules folds on common UTC close timestamps.
 It slices training data before invoking the basis allocator, then passes
 only the frozen selections and their unseen slices to the same portfolio
 MTM accumulator. With entry-basis timing enabled, OOS retained and added
