@@ -4,7 +4,7 @@
 
 **Meridian** 是一套纯 Rust 实现的只读 **全球多资产套利操作系统**——集跨市场机会发现、小时级盯市（MTM）回测、零前视滚动样本外（Walk-Forward OOS）研究、机构级评分与实盘 L2 盘口预检于一体，覆盖全球 **40 家加密与 RWA（代币化美股、ETF、大宗商品、外汇）交易场所**。
 
-> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `328/328` 项离线测试全通过。
+> **零风险红线**：仅调用公开行情 API · 零 API 密钥 · 零真钱下单（`orders_submitted: false`） · 生产代码零 `.unwrap()` / `.expect()` · `343/343` 项离线测试全通过。
 
 ---
 
@@ -60,7 +60,7 @@ flowchart LR
 需要 **Rust 1.88+**（已于 `rustc 1.100.1` 验证）。以下所有命令均在仓库根目录执行。
 
 ```bash
-# 1. 离线全量校验（328 项测试，不碰外网、不覆盖冻结归档）
+# 1. 离线全量校验（343 项测试，不碰外网、不覆盖冻结归档）
 cargo test --workspace --locked
 cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
@@ -129,6 +129,7 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 | `global-regime` | 离线 | 已结算资金费 AR(1) 半衰期、符号翻转率、回本安全比与 Structural/Persistent/Spiky 状态诊断 |
 | `global-desk-brief` | 离线 | 离线汇总评分卡、OOS、压力测试、相关性、实时预检与调仓计划为六维交易台简报 |
 | `global-alerts` | 离线 | 面向自动化监控与 CI 的阈值告警评估器（`ok`/`warn`/`critical`，支持 `--fail-on-critical` 非零退出码） |
+| `global-paper` / `global-paper-report` | 实时 / 离线 | 7×24 全球多所只读纸面交易守护进程（PID 锁、原子断点续跑、双向 L2 VWAP、8% 粘性硬熔断、逐字节 `--replay-snapshots` 回放）与离线诊断简报 |
 | `global-cycle` | 实时 / 离线 | 一键执行全套 9 阶段机构交易台闭环（19 份文件），支持 `--offline-preflight` 逐字节重放 |
 
 ### 经典 Hyperliquid × OKX 纸面与回放套件（`./paper/run.sh <命令>`）

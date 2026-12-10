@@ -4,7 +4,7 @@
 
 **Meridian** is a pure-Rust, read-only **global multi-asset arbitrage operating system** — spanning discovery, mark-to-market basis backtesting, zero-lookahead walk-forward OOS research, institutional scoring, and L2 pre-trade verification across **40 crypto & RWA (tokenized US equities, ETFs, commodities, FX) venues worldwide**.
 
-> **Zero-Risk Guarantee**: Public market data APIs only · Zero API keys · Zero live order submission (`orders_submitted: false`) · Zero production `.unwrap()` / `.expect()` · `328/328` offline workspace tests passing.
+> **Zero-Risk Guarantee**: Public market data APIs only · Zero API keys · Zero live order submission (`orders_submitted: false`) · Zero production `.unwrap()` / `.expect()` · `343/343` offline workspace tests passing.
 
 ---
 
@@ -60,7 +60,7 @@ Deep engineering notes live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and 
 Requires **Rust 1.88+** (verified on `rustc 1.100.1`). Run all commands from the repository root.
 
 ```bash
-# 1. Offline verification (328 tests, zero network, frozen archives untouched)
+# 1. Offline verification (343 tests, zero network, frozen archives untouched)
 cargo test --workspace --locked
 cargo run -p hl-okx-arb --locked -- global-doctor
 ./paper/run.sh doctor
@@ -129,6 +129,7 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 | `global-regime` | Offline | Settled funding AR(1) mean-reversion half-life, sign-flip rate, breakeven safety ratio & Structural/Persistent/Spiky classification |
 | `global-desk-brief` | Offline | Synthesize Scorecard, Walk-Forward, Stress, Correlation, Preflight & Rebalance into a 6-pillar executive tearsheet |
 | `global-alerts` | Offline | Machine-readable threshold monitoring (`ok`/`warn`/`critical`, optional `--fail-on-critical` CI exit code) over cycle or pillar JSON reports |
+| `global-paper` / `global-paper-report` | Live / Offline | 7×24 multi-venue read-only paper-trading daemon (PID lock, atomic resume, L2 entry/exit VWAP, sticky 8% hard circuit, bit-identical `--replay-snapshots`) & offline diagnostic tearsheet |
 | `global-cycle` | Live / Offline | One-command 9-stage institutional desk cycle (19 files) with byte-identical `--offline-preflight` replay |
 
 ### Legacy Hyperliquid × OKX Paper & Replay Suite (`./paper/run.sh <cmd>`)
