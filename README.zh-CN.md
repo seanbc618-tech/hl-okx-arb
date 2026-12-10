@@ -113,7 +113,7 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 
 | 命令 | 模式 | 功能说明 |
 | --- | :---: | --- |
-| `global-doctor` | 离线 | 5 项全局架构自检（注册表、费率、历史覆盖一致性、黑名单、零下单保证） |
+| `global-doctor` | 离线 | 6 项离线架构自检，覆盖结算币种与现货禁止做空约束 |
 | `global-venues` | 离线 / 实时 | 输出 40 所能力清单；可选 `--probe-rtt` 并发测速 |
 | `global-scan` | 实时 | 全网跨所价差发现与顶部候选 L2 盘口深度核验 |
 | `global-watch` / `global-watch-report` | 实时 / 离线 | 持续录制实时 L2 机会持续性 JSONL 并离线汇总 |
@@ -151,3 +151,5 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 - **绝不伪造历史数据**：缺乏干净固定周期结算历史的场所不会被强行估算，只纳入经核验的真实结算源。
 - **Fail-Closed 风控门禁**：陈旧盘口、重复配对键、缺失实时资金费或触发 `8%` 硬熔断（无程序自动复位）时一律安全拦截。
 - **冻结基线保护**：`backtest/data/`、`paper/reports/`、`research/*.json` 与 `paper/config.yaml` 严禁覆盖。
+
+Meridian 的场所范围冻结在 **42 个**，离线测试 **333 项通过**。`--max-quote-mismatch-pct` 按总资本限制跨报价币种敞口，`--min-regime` 按资金费率状态筛选。

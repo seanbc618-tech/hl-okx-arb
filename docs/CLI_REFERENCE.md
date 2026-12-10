@@ -361,8 +361,8 @@ is reported separately and leaves APR and breakeven unavailable.
 
 ### `global-doctor`
 
-Runs offline registry, fee, historical coverage, blacklist, and read-only
-invariant checks. Use `--json` for structured stdout and `--reports-dir` to save
+Runs six offline checks covering the registry, fees, historical coverage,
+blacklist, read-only behavior, and settlement quotes and spot-short safety. Use `--json` for structured stdout and `--reports-dir` to save
 the JSON and Markdown reports. A failed check returns a nonzero exit code.
 
 Binance, OKX, Bybit, and Gate USDT spot support live books and historical hourly closes.

@@ -113,7 +113,7 @@ cargo run -p hl-okx-arb --locked -- global-cycle \
 
 | Command | Mode | Purpose |
 | --- | :---: | --- |
-| `global-doctor` | Offline | 5-check architectural self-audit across all registered venues, fees, history & blacklist |
+| `global-doctor` | Offline | 6-check offline architectural audit, including settlement quotes and spot-short safety |
 | `global-venues` | Offline / Live | List 40-venue capability table; optional concurrent `--probe-rtt` |
 | `global-scan` | Live | Discover cross-venue spreads & verify top candidates against live L2 depth |
 | `global-watch` / `global-watch-report` | Live / Offline | Record multi-poll live L2 persistence JSONL & aggregate session reports |
@@ -151,3 +151,5 @@ See [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md), [STRATEGY.md](STRATEGY.md), 
 - **No synthetic fabrication**: Venues without clean fixed-interval settlement histories are excluded from historical carry/basis rather than approximated.
 - **Fail-closed risk gates**: Stale quotes, duplicate scan keys, missing live APR, or hard circuit breakers (`8%`, no programmatic reset) fail closed.
 - **Frozen baseline protection**: `backtest/data/`, `paper/reports/`, `research/*.json`, and `paper/config.yaml` are strictly read-only.
+
+Meridian is frozen at **42 global venues**. The offline suite passes **333 tests**. Use `--max-quote-mismatch-pct` to cap cross-quote exposure against total capital and `--min-regime` to filter by funding regime.

@@ -90,7 +90,7 @@ The default registry covers sixteen venues. `ondo_perp`, `ondo_spot`, `hl_hip3`,
 
 
 
-`global/watch.rs` runs the public scan on a timed schedule and records each poll as compact JSONL. The same accumulator reads those samples offline through `global-watch-report`. Persistence requires consecutive verified positive net observations within one session. Failed polls, missing candidates, and session boundaries break streaks. Offline validation completes before report allocation.
+`global/watch/report.rs` runs the public scan on a timed schedule and records each poll as compact JSONL. The same accumulator reads those samples offline through `global-watch-report`. Persistence requires consecutive verified positive net observations within one session. Failed polls, missing candidates, and session boundaries break streaks. Offline validation completes before report allocation.
 
 
 `global/risk.rs` compares raw oracle or index prices for matching quote currencies and USD/stablecoin crosses. It annotates Pre-IPO (`pre_ipo`) and commodity roll risks and computes fee breakeven from positive hourly funding and either the indicative spread or the verified L2 spread. `--max-index-diverge-bps` sets the warning threshold. `--clean-only` removes flagged comparability hazards and RWA market-hours warnings before L2 selection. Missing reference prices remain unknown, and a quote-currency mismatch by itself is informational. Watch summaries preserve warning tags and the median verified breakeven time, with older logs still readable.
@@ -126,7 +126,7 @@ A run shares a single cached Lighter market catalog across its legs.
 Lighter history converts signed hourly percentages to decimals, OKX prefers
 realized rates, and Deribit uses hourly interest.
 
-`global/portfolio.rs` consumes the matrix archive loader without a public HTTP
+`global/portfolio/mod.rs` consumes the matrix archive loader without a public HTTP
 client. It screens and ranks pairs using the single-pair carry evaluator, then
 allocates against capital, asset and both venue budgets. It combines signed
 settlements at equal timestamps before calculating drawdown and publishes UTC
@@ -150,7 +150,7 @@ adapter metadata with historical carry and candle support. Its offline path
 constructs no HTTP client. Opt-in RTT runs probe each selected venue or
 HIP-3 builder independently.
 
-`global/shadow.rs` consumes recorded global-watch observations in timestamp
+`global/shadow/mod.rs` consumes recorded global-watch observations in timestamp
 order. It sizes entries against observed L2 depth and remaining risk budgets,
 marks spread PnL and indicative funding, and latches the drawdown gate.
 Replay constructs no HTTP client and cannot submit orders.
@@ -207,11 +207,11 @@ evaluator to score each pair independently offline. It ranks historical funding
 persistence, basis risk, cost efficiency, and return quality, and reports the
 blocking gates for each tier assignment.
 
-`global/rebalance.rs` diffs saved current and target positions offline.
+`global/rebalance/mod.rs` diffs saved current and target positions offline.
 It applies the optional saved scan gates to increases, allocates turnover
 to reductions first, and derives one-way costs from the venue registry.
 
-`global/preflight.rs` selects exact portfolio legs from concurrent public
+`global/preflight/mod.rs` selects exact portfolio legs from concurrent public
 discovery, deduplicates market book requests, and reuses scan risk assessment
 and VWAP evaluation at each requested notional. Exported gates retain the
 target venue keys, including generic HIP-3 aliases, for offline rebalance.
@@ -318,3 +318,13 @@ Funding regime diagnostics share the portfolio persistence bucket convention.
 They use only archived settled funding, report sample volatility and OLS
 lag-one persistence, and compare stationary half-life with modeled
 round-trip cost recovery.
+
+The watch and shadow modules separate report I/O from their state machines.
+Rebalance keeps saved-report I/O in `global/rebalance/io.rs`, while preflight
+keeps public fetching in `global/preflight/live.rs`. Unit tests for each
+live workflow are in dedicated `tests.rs` files.
+
+The sixth offline `global-doctor` check validates settlement currencies for
+the 42 registered venues, verifies that rebalance rejects every spot venue
+as a target short, and checks that the historical registries are unique and
+basis coverage is a strict subset of carry coverage.

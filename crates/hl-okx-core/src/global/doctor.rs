@@ -5,6 +5,8 @@ use super::{
     canonical_asset,
     carry::SUPPORTED_CARRY_VENUES,
     catalog::venue_catalog,
+    model::{is_spot_venue, venue_settlement_quote},
+    rebalance::{plan_rebalance, PositionSpec, RebalanceConfig},
     risk::has_hard_comparability_hazard,
     venues::{build_adapter, VENUES},
     InstrumentKind,
@@ -103,6 +105,13 @@ pub fn run_global_doctor() -> GlobalDoctorReport {
         && canonical_asset("SKHYSTOCK_USDT", "mexc_perp").is_none()
         && has_hard_comparability_hazard(&["missing_reference_price".into()])
         && !has_hard_comparability_hazard(&["quote_currency_mismatch".into()]);
+    let settlement_and_spot_ok = names.iter().all(|venue| {
+        matches!(venue_settlement_quote(venue), Some("USD" | "USDC" | "USDT"))
+            && (!is_spot_venue(venue) || spot_short_rejected(venue))
+    }) && carry.len() == SUPPORTED_CARRY_VENUES.len()
+        && basis.len() == SUPPORTED_BASIS_CARRY_VENUES.len()
+        && basis.len() < carry.len()
+        && basis.is_subset(&carry);
     let orders_submitted = false;
     let checks = [
         (
@@ -132,6 +141,11 @@ pub fn run_global_doctor() -> GlobalDoctorReport {
                     == summary.spot_venues + summary.perp_venues + summary.oracle_venues,
             "Doctor uses in-process checks only and submits zero orders",
         ),
+        (
+            "settlement_quote_and_spot_invariants",
+            settlement_and_spot_ok,
+            "All settlement quotes are recognized, spot shorts are rejected, and history IDs are unique with basis strictly within carry",
+        ),
     ]
     .map(|(name, ok, detail)| DoctorCheck { name, ok, detail })
     .into_iter()
@@ -142,6 +156,17 @@ pub fn run_global_doctor() -> GlobalDoctorReport {
         summary,
         checks,
     }
+}
+
+fn spot_short_rejected(venue: &str) -> bool {
+    let target = PositionSpec {
+        canonical_asset: "BTC".into(),
+        long_venue: "hl_perp".into(),
+        short_venue: venue.into(),
+        notional_usd: 1_000.,
+    };
+    plan_rebalance(&[], &[target], None, &RebalanceConfig::default())
+        .is_err_and(|err| err.to_string() == "spot short is unsupported in rebalance targets")
 }
 
 impl GlobalDoctorReport {
@@ -181,8 +206,10 @@ mod tests {
     fn all_architecture_checks_pass_and_render_deterministically() -> Result<()> {
         let r = run_global_doctor();
         assert!(r.ok && !r.orders_submitted);
-        assert_eq!(r.checks.len(), 5);
+        assert_eq!(r.checks.len(), 6);
         assert!(r.checks.iter().all(|c| c.ok));
+        assert_eq!(r.checks[5].name, "settlement_quote_and_spot_invariants");
+        assert!(!spot_short_rejected("okx_perp"));
         assert_eq!(r.summary.registered_venues, VENUES.len());
         assert_eq!(r.summary.carry_venues, SUPPORTED_CARRY_VENUES.len());
         assert_eq!(
@@ -190,7 +217,7 @@ mod tests {
             SUPPORTED_BASIS_CARRY_VENUES.len()
         );
         assert_eq!(r.json()?, run_global_doctor().json()?);
-        assert_eq!(r.markdown()?.matches("| PASS |").count(), 5);
+        assert_eq!(r.markdown()?.matches("| PASS |").count(), 6);
         Ok(())
     }
 }

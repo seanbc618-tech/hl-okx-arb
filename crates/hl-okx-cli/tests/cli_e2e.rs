@@ -2454,7 +2454,7 @@ fn global_doctor_reports_offline_and_guards_output_path() {
         String::from_utf8_lossy(&out.stdout)
             .matches("| PASS |")
             .count(),
-        5
+        6
     );
     let reports = temp.0.join("doctor");
     let out = run(cli()
