@@ -2917,3 +2917,126 @@ fn global_regime_offline_outputs_and_validation() {
         "historical artifacts",
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn global_paper_offline_replay_reports_and_rejects_invalid_paths() {
+    let temp = Temp::new();
+    let input = temp.write("source.jsonl", "{\"schema_version\":1,\"ts_ms\":10,\"poll_index\":1,\"orders_submitted\":false,\"targets\":[],\"observations\":[],\"preflight_errors\":[\"simulated timeout\"]}\n");
+    let replay = |out: &Path| {
+        run(cli()
+            .arg("global-paper")
+            .arg("--replay-snapshots")
+            .arg(&input)
+            .arg("--reports-dir")
+            .arg(out))
+    };
+    let directory = |output: std::process::Output| {
+        success(&output);
+        PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+    };
+    let a = directory(replay(&temp.0.join("a")));
+    let b = directory(replay(&temp.0.join("b")));
+    for file in ["state.json", "events.jsonl"] {
+        assert_eq!(
+            std::fs::read(a.join(file)).unwrap(),
+            std::fs::read(b.join(file)).unwrap()
+        );
+    }
+    let out = run(cli()
+        .args(["global-paper-report", "--run-dir"])
+        .arg(&a)
+        .arg("--json"));
+    success(&out);
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["poll_errors"], 1);
+    assert_eq!(r["stop"]["stop_reason"], "replay_complete");
+    assert!(!a.join(".lock").exists());
+    assert!(a.join("global_paper_report.md").exists());
+    refusal(&replay(Path::new("paper/reports")), "historical artifacts");
+    let dest = temp.0.join("bad");
+    let bad = temp.write("bad.json", r#"[{"canonical_asset":"BTC","long_venue":"hl_perp","short_venue":"okx_spot","target_notional_usd":1000}]"#);
+    refusal(
+        &run(cli()
+            .args(["global-paper", "--targets-file"])
+            .arg(bad)
+            .arg("--reports-dir")
+            .arg(&dest)),
+        "spot short",
+    );
+    assert!(!dest.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn global_paper_empty_book_exits_by_max_polls_or_sigterm() {
+    let temp = Temp::new();
+    let targets = temp.write("targets.json", "[]");
+    let parent = temp.0.join("runs");
+    let command = || {
+        let mut c = cli();
+        c.args(["global-paper", "--targets-file"])
+            .arg(&targets)
+            .arg("--reports-dir")
+            .arg(&parent);
+        c
+    };
+    let out = run(command().args(["--max-polls", "1"]));
+    success(&out);
+    let run_dir = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
+    assert!(!run_dir.join(".lock").exists());
+    let out = run(cli()
+        .args(["global-paper", "--targets-file"])
+        .arg(&targets)
+        .arg("--resume-dir")
+        .arg(&run_dir)
+        .args(["--max-polls", "1"]));
+    success(&out);
+    let resumed: Value =
+        serde_json::from_slice(&std::fs::read(run_dir.join("state.json")).unwrap()).unwrap();
+    assert_eq!(resumed["poll_count"], 2);
+    assert!(!run_dir.join(".lock").exists());
+    refusal(
+        &run(cli()
+            .args(["global-paper", "--targets-file"])
+            .arg(&targets)
+            .args(["--resume-dir", "paper/reports"])),
+        "historical artifacts",
+    );
+    let mut child = command()
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let ready = loop {
+        if std::fs::read_dir(&parent)
+            .unwrap()
+            .flatten()
+            .any(|e| e.path().join(".lock").exists())
+        {
+            break true;
+        }
+        if std::time::Instant::now() >= deadline || child.try_wait().unwrap().is_some() {
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    if !ready {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("paper process did not acquire lock");
+    }
+    assert!(Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap()
+        .success());
+    let out = child.wait_with_output().unwrap();
+    success(&out);
+    let signaled = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
+    assert!(!signaled.join(".lock").exists());
+    let summary: Value =
+        serde_json::from_slice(&std::fs::read(signaled.join("stop_summary.json")).unwrap())
+            .unwrap();
+    assert_eq!(summary["stop_reason"], "signal_sigterm");
+}

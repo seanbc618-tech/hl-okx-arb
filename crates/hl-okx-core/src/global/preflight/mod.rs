@@ -181,6 +181,14 @@ fn prepare(config: &Config, input: &[PositionSpec], cfg: &PreflightConfig) -> Re
         .collect()
 }
 
+pub(super) fn validate_targets(
+    config: &Config,
+    input: &[PositionSpec],
+    cfg: &PreflightConfig,
+) -> Result<()> {
+    prepare(config, input, cfg).map(|_| ())
+}
+
 fn select_quote<'a>(
     snapshots: &'a PreflightSnapshots,
     venue: &str,

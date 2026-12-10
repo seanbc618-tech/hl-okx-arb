@@ -505,3 +505,22 @@ settlement have zero net carry. Adjacent days touching zero contribute to the
 sign-flip denominator without adding a flip. Missing observations or
 inapplicable diagnostics render as null in JSON. A route with no complete
 day is classified as spiky with unavailable daily statistics.
+
+### Global paper trading
+
+```sh
+hl-okx-arb global-paper --targets-file targets.json --reports-dir /tmp/global-paper --max-polls 2
+hl-okx-arb global-paper --targets-file targets.json --resume-dir <RUN_DIR>
+hl-okx-arb global-paper --replay-snapshots <RUN_DIR>/snapshots.jsonl --reports-dir /tmp/paper-replay
+hl-okx-arb global-paper-report --run-dir <RUN_DIR> --json
+```
+
+Targets may be a position array with `target_notional_usd` or a portfolio
+report with `allocations` and `notional_usd`. Live mode defaults to 60-second
+polls and a 3,600-second run. Use `--duration-seconds` for longer sessions
+and `--stop-on-hard-circuit` to stop after a circuit trip. `--max-polls`
+counts polls in the current invocation. SIGINT and SIGTERM stop gracefully
+after the current poll. The runtime requires Unix directory locking and
+uses public data with zero orders. Replay uses the source directory's
+`config.json` when present and writes a fresh run. The report reads a
+completed run and writes JSON and Markdown there or into `--reports-dir`.

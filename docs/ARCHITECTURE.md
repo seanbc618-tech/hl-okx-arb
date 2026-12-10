@@ -343,3 +343,12 @@ The versioned checkpoint stores ledger and position floats as round-trip
 decimal strings to preserve their exact values across JSON serialization.
 A hard circuit stays latched across polls and restores. The engine has no
 network, filesystem, clock, or order-submission side effects.
+
+`global/paper/runtime.rs` drives public preflight on the union of targets and
+open positions. The snapshot JSONL is the durable poll journal. Every
+complete row is synced before its events and atomic state checkpoint are
+written. Resume holds an exclusive Unix directory lock and publishes the
+owner PID in `.lock`. It checks the checkpoint against journal replay,
+discards a partial final snapshot row, and regenerates the derived events
+and checkpoint. Offline replay and the completed-run tearsheet use the
+same engine without a market-data client.

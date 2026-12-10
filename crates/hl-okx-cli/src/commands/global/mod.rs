@@ -26,3 +26,6 @@ impl From<MinRegime> for hl_okx_core::global::regime::RegimeClass {
         }
     }
 }
+
+mod paper;
+pub(crate) use paper::*;

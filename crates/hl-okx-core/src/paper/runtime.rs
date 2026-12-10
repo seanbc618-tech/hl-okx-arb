@@ -86,6 +86,10 @@ mod os_support {
     }
 }
 
+pub(crate) fn pid_is_alive(pid: u32) -> bool {
+    os_support::pid_is_alive(pid)
+}
+
 fn now() -> i64 {
     Utc::now().timestamp_millis()
 }
@@ -185,10 +189,13 @@ pub(super) fn display(v: &Value) -> String {
         v => v.to_string(),
     }
 }
-fn persist(path: &Path, state: &State) -> Result<()> {
+pub(crate) fn persist(path: &Path, state: &impl serde::Serialize) -> Result<()> {
+    atomic_bytes(path, &serde_json::to_vec_pretty(state)?)
+}
+
+pub(crate) fn atomic_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::sync::atomic::AtomicU64;
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let bytes = serde_json::to_vec_pretty(state)?;
     let (tmp, mut file) = loop {
         let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
         let mut name = path.as_os_str().to_os_string();
@@ -201,7 +208,7 @@ fn persist(path: &Path, state: &State) -> Result<()> {
         }
     };
     let result = (|| -> Result<()> {
-        file.write_all(&bytes)?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&tmp, path)?;
